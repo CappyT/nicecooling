@@ -191,11 +191,15 @@ Before the daemon takes control, it SHALL save the BIOS snapshot of every writab
 - **THEN** it takes the snapshot, marks that Channel "manual at snapshot" and raises a Warning
 
 ### Requirement: Channel that the BIOS snapshot lacks
-With a lease, the daemon SHALL keep each entry of the snapshot unchanged and SHALL add an entry for each Channel that it lacks, except when the snapshot loaded from its last-known-good copy. A Channel whose `pwmN` or `pwmN_enable` is not writable, or with a writable attribute that cannot be read, SHALL get no entry. The daemon SHALL start without it, raise the Warning `no-bios-snapshot` for it and not control it.
+With a lease, the daemon SHALL keep each entry of the snapshot unchanged and SHALL add an entry for each Channel that it lacks, except when the snapshot loaded from its last-known-good copy, or when the snapshot has a chip with the same hwmon name that is not present. A Channel whose `pwmN` or `pwmN_enable` is not writable, or with a writable attribute that cannot be read, SHALL get no entry. The daemon SHALL start without it, raise the Warning `no-bios-snapshot` for it and not control it.
 
 #### Scenario: New Channel while a lease exists
 - **WHEN** a restore did not find a device, the lease stayed, and the next start finds a Channel that the snapshot lacks
 - **THEN** the daemon adds the entry of that Channel to the snapshot and can control it
+
+#### Scenario: USB chip that enumerated again under control
+- **WHEN** the daemon died while it controlled a USB chip, and the next start finds a lease, no chip at the old device path and a chip with the same hwmon name at another one
+- **THEN** the daemon adds no entry for the new chip, because its value can be a Duty of the daemon, and raises `no-bios-snapshot` for its Channels
 
 #### Scenario: Chip with a read-only Channel
 - **WHEN** the `corsair-psu` driver exposes `pwm1` and `pwm1_enable` with mode 0444 next to the `nct6798` chip

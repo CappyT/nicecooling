@@ -70,7 +70,30 @@ impl BiosSnapshot {
         channels.sort_by_key(|c| c.channel);
     }
 
-    /// Adds an entry for each Channel that has none and can be read. Returns the ids that it
+    /// The entry that a new start would add for a Channel. `present` holds every Channel of the
+    /// hardware. A chip with the name of a chip that is gone can be the same one at another path,
+    /// for example a USB chip that enumerated again. Its value can be a Duty of the daemon.
+    pub fn new_entry(&self, channel: &Channel, present: &[Channel]) -> io::Result<ChannelSnapshot> {
+        let name = &channel.device.hwmon_name;
+        let is_present = |c: &ChipSnapshot| {
+            present
+                .iter()
+                .any(|p| p.device.hwmon_name == *name && p.device.device_path == c.device_path)
+        };
+        if let Some(gone) = self
+            .chips
+            .iter()
+            .find(|c| c.hwmon_name == *name && !is_present(c))
+        {
+            return Err(io::Error::other(format!(
+                "{}: it can be the chip that was at {}",
+                channel.id, gone.device_path
+            )));
+        }
+        take_channel(channel)
+    }
+
+    /// Adds an entry for each Channel that has none and can get one. Returns the ids that it
     /// added.
     fn add_missing(&mut self, channels: &[Channel]) -> Vec<String> {
         let mut added = Vec::new();
@@ -78,7 +101,7 @@ impl BiosSnapshot {
             if self.channel(&channel.device, channel.number).is_some() {
                 continue;
             }
-            match take_channel(channel) {
+            match self.new_entry(channel, channels) {
                 Ok(entry) => {
                     self.insert(&channel.device, entry);
                     added.push(channel.id.clone());
@@ -725,6 +748,23 @@ mod tests {
         let kept = kept_without_channel_3(&env);
         set_mode(&env.fake.attr_path("nct6798", "pwm3_enable"), 0o444);
         assert_eq!(env.prepare(), [no_snapshot("nct6798_pwm3")]);
+        assert_eq!(read_snapshot(&env.store()).unwrap(), kept);
+    }
+
+    /// A USB chip that enumerated again under control has the same name at another device path. Its
+    /// value can be a Duty of the daemon.
+    #[test]
+    fn restart_with_lease_adds_no_channel_of_a_chip_that_replaces_another() {
+        let env = Env::new("replaced");
+        env.prepare();
+        env.lease().create("boot", 1).unwrap();
+        let mut kept = read_snapshot(&env.store()).unwrap();
+        kept.chips[0].device_path = "/devices/gone".into();
+        env.store().save(SNAPSHOT_FILE, &kept).unwrap();
+        let expected: Vec<_> = (1..=7)
+            .map(|n| no_snapshot(&format!("nct6798_pwm{n}")))
+            .collect();
+        assert_eq!(env.prepare(), expected);
         assert_eq!(read_snapshot(&env.store()).unwrap(), kept);
     }
 
