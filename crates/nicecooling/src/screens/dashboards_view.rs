@@ -672,7 +672,7 @@ impl ScreenView {
             return;
         }
         self.charts_pending = true;
-        self.chart_reads += 1;
+        self.chart_reads += keys.len();
         let asked = keys.clone();
         let task = cx
             .background_executor()
@@ -692,7 +692,7 @@ impl ScreenView {
         .detach();
     }
 
-    /// The count of the read tasks that this view started.
+    /// The count of the lines that this view asked the history store for.
     pub fn chart_reads(&self) -> usize {
         self.chart_reads
     }

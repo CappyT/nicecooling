@@ -563,13 +563,29 @@ fn chart_read_does_not_run_in_the_frame(cx: &mut TestAppContext) {
 #[gpui::test]
 fn two_chart_tiles_make_one_read(cx: &mut TestAppContext) {
     let dir = Dir::new("view-two");
+    // The title, the size and the limit of a Tile change nothing of what it reads.
+    let mut other = chart((0, 3));
+    (other.title, other.col_span) = ("Radiator".into(), 4);
+    other.warning = over(35.);
+    let mut desk = open(cx, &live(), one(vec![chart((0, 0)), other]));
+    store_history(&mut desk, &dir);
+    desk.draw();
+    assert_eq!(reads(&mut desk), 1);
+    let tiles = desk.tiles();
+    let runs = |index: usize| tiles[index].plot.clone().expect("a plot").runs;
+    assert!(!runs(0).is_empty());
+    assert_eq!(runs(0), runs(1), "both Tiles have the line of the one read");
+}
+
+#[gpui::test]
+fn two_time_spans_make_two_reads(cx: &mut TestAppContext) {
+    let dir = Dir::new("view-spans");
     let mut other = chart((0, 3));
     other.span_min = 5;
     let mut desk = open(cx, &live(), one(vec![chart((0, 0)), other]));
     store_history(&mut desk, &dir);
     desk.draw();
-    assert_eq!(reads(&mut desk), 1);
-    assert!(entry(&mut desk).is_some());
+    assert_eq!(reads(&mut desk), 2);
 }
 
 #[gpui::test]
