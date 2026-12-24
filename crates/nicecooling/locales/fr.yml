@@ -653,6 +653,24 @@ history:
   not_compacted: Le fichier n'a pas été compacté
   not_found: Capteur introuvable
   outside_limits: Valeurs hors des limites de l'axe
+  save: Enregistrer
+  view:
+    view: Vue
+    changed: (modifiée)
+    save: Enregistrer la vue
+    save_as: Enregistrer la vue sous
+    rename: Renommer la vue
+    delete: Supprimer la vue
+    too_many: 32 Vues existent. Supprimez une Vue pour en enregistrer une nouvelle.
+    too_many_series: Une Vue contient 32 séries au maximum.
+    newer: Le fichier des Vues vient d'une version plus récente de nicecooling.
+    none_loaded: Aucune Vue n'est chargée.
+    no_change: La Vue n'a aucune modification.
+    name: Nom
+    in_use: Une Vue avec ce nom existe.
+    delete_question: "Supprimer la Vue %{name} ?"
+    delete_note: Le graphique et l'historique ne changent pas.
+    damaged: Les Vues enregistrées ne peuvent pas être lues.
 profiles:
   list:
     title: Profils

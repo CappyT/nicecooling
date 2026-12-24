@@ -23,6 +23,7 @@ use crate::command::Command;
 use crate::dashboards::chart::{ChartEntry, ChartKey};
 use crate::history::query::{load_series, window_kind};
 use crate::history::request::{HistoryReply, NOT_RUNNING};
+use crate::history::views::ViewStore;
 use crate::history::{HistoryDb, OpenError};
 use crate::model::AppState;
 use crate::screens::alarms::AlarmsUi;
@@ -72,6 +73,8 @@ pub enum InputKey {
     ResponseDelay(String),
     /// An input of the Leakshield page. The first part of the key names the control.
     Ls(String),
+    /// The name in "Save view as" and "Rename view".
+    ViewName,
     /// The search of the dialog "Recorded sensors".
     RecordedSearch,
     /// An input of the group "Network" of the Settings screen.
@@ -152,6 +155,8 @@ pub struct ScreenView {
     pub(crate) history: HistoryUi,
     /// The menu "Chart" of the History screen and its dialogs.
     pub(crate) tools: ToolsUi,
+    /// The Views. `None` until the History screen reads the file.
+    pub(crate) views: Option<ViewStore>,
     pub(crate) profiles: ProfilesUi,
     pub(crate) graphs: GraphsUi,
     /// The question of "Delete" or "Remove" showed in the last frame.
@@ -274,6 +279,7 @@ impl ScreenView {
             loops: LoopsUi::default(),
             history: HistoryUi::default(),
             tools: ToolsUi::default(),
+            views: None,
             profiles: ProfilesUi::default(),
             graphs,
             graphs_dialog_shown: false,
@@ -745,6 +751,10 @@ impl ScreenView {
         if self.last_page.as_ref() != Some(&page) {
             if page == Page::Settings {
                 self.settings_ui = SettingsUi::default();
+            }
+            if page == Page::History {
+                let last = self.view_store(cx).last().cloned();
+                self.history.open(None, last.as_ref());
             }
             if matches!(page, Page::Settings | Page::History) {
                 self.read_history_store(cx);

@@ -13,13 +13,15 @@ use nicecooling::history::export::{ExportError, Outcome};
 use nicecooling::history::query::Resolution;
 use nicecooling::history::request::{HistoryHandle, HistoryRequests};
 use nicecooling::history::service::{HistoryService, StepInput};
+use nicecooling::history::views::{SaveError, ViewStore};
 use nicecooling::history::{HistoryDb, SampleRow};
 use nicecooling::i18n::{EN, IT};
 use nicecooling::screens::history::HistoryUi;
 use nicecooling::screens::history_tools::{
     ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, MenuEntry,
-    ToolsUi, chart_menu, delete_data_dialog, export_dialog, export_notice, export_row,
-    shown_columns,
+    ToolsUi, ViewCommand, ViewDialog, ViewMenu, chart_menu, confirm_view_dialog,
+    delete_data_dialog, export_dialog, export_notice, export_row, save_view, shown_columns,
+    view_dialog, view_menu,
 };
 use support::fixtures::full;
 
@@ -608,4 +610,202 @@ fn chart_commands_are_off_while_an_operation_runs() {
     assert!(tools.delete.is_some());
     drop(guard);
     assert_eq!(reasons(handle.busy()), [None, None]);
+}
+
+/// A store of Views in memory.
+fn store(names: &[&str]) -> ViewStore {
+    let mut store = ViewStore::default();
+    for name in names {
+        let ui = selecting(&["nct6798_temp1"]);
+        store.add(ui.as_view(name, &full())).unwrap();
+    }
+    store
+}
+
+/// The screen with the View "Loop temperatures" loaded.
+fn with_view() -> (HistoryUi, ViewStore) {
+    let store = store(&["Quiet", "Loop temperatures"]);
+    let mut ui = HistoryUi::default();
+    ui.load(store.get("Loop temperatures").unwrap());
+    (ui, store)
+}
+
+fn menu_of(ui: &HistoryUi, store: &ViewStore) -> ViewMenu {
+    view_menu(EN, ui, &full(), store)
+}
+
+fn view_reason(menu: &ViewMenu, command: ViewCommand) -> Option<&str> {
+    let found = menu.commands.iter().find(|entry| entry.0 == command);
+    found.expect("the command").2.as_deref()
+}
+
+/// Confirm the open dialog of the View menu.
+fn confirm(dialog: ViewDialog, ui: &mut HistoryUi, store: &mut ViewStore) -> Result<(), SaveError> {
+    let mut tools = ToolsUi {
+        view_dialog: Some(dialog),
+        ..ToolsUi::default()
+    };
+    let result = confirm_view_dialog(&mut tools, ui, store, &full());
+    assert_eq!(tools.view_dialog.is_none(), result.is_ok());
+    result
+}
+
+#[test]
+fn view_button_shows_the_name_and_changed() {
+    let none = menu_of(&HistoryUi::default(), &ViewStore::default());
+    assert_eq!((none.button.as_str(), none.changed), ("View", None));
+    assert_eq!(none.commands[0].2.as_deref(), Some("No View is loaded."));
+    let (mut ui, mut store) = with_view();
+    let menu = menu_of(&ui, &store);
+    assert_eq!(menu.button, "Loop temperatures");
+    assert_eq!(menu.changed, None);
+    assert_eq!(
+        menu.views,
+        [
+            ("Quiet".to_owned(), false),
+            ("Loop temperatures".to_owned(), true)
+        ]
+    );
+    assert_eq!(
+        view_reason(&menu, ViewCommand::Save),
+        Some("The View has no change.")
+    );
+    ui.toggle_sensor("loop_1_flow");
+    let menu = menu_of(&ui, &store);
+    assert_eq!(menu.button, "Loop temperatures");
+    assert_eq!(menu.changed.as_deref(), Some("(changed)"));
+    assert_eq!(view_reason(&menu, ViewCommand::Save), None);
+    save_view(&mut ui, &mut store, &full()).unwrap();
+    assert_eq!(menu_of(&ui, &store).changed, None);
+    assert_eq!(store.get("Loop temperatures").unwrap().series.len(), 2);
+}
+
+#[test]
+fn save_as_is_off_for_a_name_in_use() {
+    let (mut ui, mut store) = with_view();
+    let open = ViewDialog::SaveAs("loop Temperatures".into());
+    let dialog = view_dialog(EN, &open, &ui, &store);
+    assert_eq!(dialog.title, "Save view as");
+    assert!(!dialog.enabled);
+    assert_eq!(
+        dialog.reason.as_deref(),
+        Some("A View with this name exists.")
+    );
+    assert!(confirm(open, &mut ui, &mut store).is_err());
+    let empty = view_dialog(EN, &ViewDialog::SaveAs(" ".into()), &ui, &store);
+    assert_eq!((empty.enabled, empty.reason), (false, None));
+    ui.toggle_sensor("loop_1_flow");
+    confirm(ViewDialog::SaveAs(" New ".into()), &mut ui, &mut store).unwrap();
+    assert_eq!(ui.view.as_ref().unwrap().name, "New");
+    assert_eq!(store.last().unwrap().name, "New");
+    assert!(!ui.changed(&full()));
+}
+
+#[test]
+fn save_as_is_off_at_32_views() {
+    let names: Vec<String> = (0..32).map(|i| format!("View {i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let menu = menu_of(&selecting(&["nct6798_temp1"]), &store(&names));
+    assert_eq!(
+        view_reason(&menu, ViewCommand::SaveAs),
+        Some("32 Views exist. Delete a View to save a new one.")
+    );
+}
+
+#[test]
+fn save_as_is_off_at_33_series() {
+    let sensors: Vec<String> = (0..33).map(|i| format!("s{i}")).collect();
+    let mut sensors: Vec<&str> = sensors.iter().map(String::as_str).collect();
+    let menu = menu_of(&selecting(&sensors), &ViewStore::default());
+    assert_eq!(
+        view_reason(&menu, ViewCommand::SaveAs),
+        Some("A View holds 32 series at most.")
+    );
+    sensors.pop();
+    let menu = menu_of(&selecting(&sensors), &ViewStore::default());
+    assert_eq!(view_reason(&menu, ViewCommand::SaveAs), None);
+}
+
+#[test]
+fn rename_follows_the_name_rules() {
+    let (mut ui, mut store) = with_view();
+    let enabled = |name: &str| {
+        let open = ViewDialog::Rename(name.into());
+        view_dialog(EN, &open, &ui, &store).enabled
+    };
+    assert!(!enabled("quiet") && !enabled("") && !enabled(&"x".repeat(49)));
+    assert!(enabled("Loop temperatures") && enabled("LOOP temperatures"));
+    confirm(ViewDialog::Rename(" Water ".into()), &mut ui, &mut store).unwrap();
+    assert_eq!(menu_of(&ui, &store).button, "Water");
+    assert_eq!(menu_of(&ui, &store).changed, None);
+    assert_eq!(store.last().unwrap().name, "Water");
+}
+
+#[test]
+fn delete_view_asks_with_the_name_and_keeps_the_chart() {
+    let (mut ui, mut store) = with_view();
+    let dialog = view_dialog(EN, &ViewDialog::Delete, &ui, &store);
+    assert_eq!(dialog.title, "Delete the View Loop temperatures?");
+    assert_eq!(
+        dialog.note.as_deref(),
+        Some("The chart and the history do not change.")
+    );
+    assert_eq!(dialog.confirm, "Delete view");
+    assert_eq!(dialog.name, None);
+    confirm(ViewDialog::Delete, &mut ui, &mut store).unwrap();
+    assert_eq!(ui.selected, ["nct6798_temp1"]);
+    let menu = menu_of(&ui, &store);
+    assert_eq!(menu.button, "View");
+    assert_eq!(menu.views, [("Quiet".to_owned(), false)]);
+}
+
+/// The store of a file with this text, and the path of the file.
+fn views_file(name: &str, text: &str) -> (ViewStore, PathBuf) {
+    let path = std::env::temp_dir().join(format!(
+        "nicecooling-history-tools-{name}-{}.toml",
+        std::process::id()
+    ));
+    std::fs::write(&path, text).unwrap();
+    let store = ViewStore::load(&path);
+    std::fs::remove_file(&path).unwrap();
+    (store, path)
+}
+
+#[test]
+fn views_file_error_shows_the_path() {
+    let (store, path) = views_file("damaged", "views = 3");
+    let menu = menu_of(&selecting(&["nct6798_temp1"]), &store);
+    assert_eq!(
+        menu.error,
+        Some((
+            "The saved Views cannot be read.".to_owned(),
+            path.display().to_string()
+        ))
+    );
+    assert!(menu.views.is_empty());
+    assert_eq!(view_reason(&menu, ViewCommand::SaveAs), None);
+}
+
+#[test]
+fn newer_views_file_turns_save_off() {
+    let (store, _) = views_file("newer", "schema_version = 2");
+    let menu = menu_of(&selecting(&["nct6798_temp1"]), &store);
+    let text = Some("The Views file is from a newer version of nicecooling.");
+    assert_eq!(view_reason(&menu, ViewCommand::Save), text);
+    assert_eq!(view_reason(&menu, ViewCommand::SaveAs), text);
+    assert_eq!(menu.error, None);
+}
+
+#[test]
+fn view_commands_stay_on_while_an_operation_runs() {
+    let (handle, _requests) = HistoryHandle::channel();
+    let _guard = handle.begin();
+    let (mut ui, mut store) = with_view();
+    ui.toggle_sensor("loop_1_flow");
+    let chart = chart_menu(EN, &ui, true, handle.busy());
+    assert!(chart.iter().any(|entry| entry.reason.is_some()));
+    let menu = menu_of(&ui, &store);
+    assert!(menu.commands.iter().all(|entry| entry.2.is_none()));
+    save_view(&mut ui, &mut store, &full()).unwrap();
+    assert!(handle.busy());
 }

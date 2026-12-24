@@ -653,6 +653,24 @@ history:
   not_compacted: Die Datei wurde nicht verkleinert
   not_found: Sensor nicht gefunden
   outside_limits: Werte außerhalb der Achsengrenzen
+  save: Speichern
+  view:
+    view: Ansicht
+    changed: (geändert)
+    save: Ansicht speichern
+    save_as: Ansicht speichern unter
+    rename: Ansicht umbenennen
+    delete: Ansicht löschen
+    too_many: Es gibt 32 Ansichten. Lösche eine Ansicht, um eine neue zu speichern.
+    too_many_series: Eine Ansicht enthält höchstens 32 Datenreihen.
+    newer: Die Datei der Ansichten stammt von einer neueren Version von nicecooling.
+    none_loaded: Es ist keine Ansicht geladen.
+    no_change: Die Ansicht hat keine Änderung.
+    name: Name
+    in_use: Eine Ansicht mit diesem Namen existiert.
+    delete_question: "Die Ansicht %{name} löschen?"
+    delete_note: Das Diagramm und der Verlauf ändern sich nicht.
+    damaged: Die gespeicherten Ansichten können nicht gelesen werden.
 profiles:
   list:
     title: Profile

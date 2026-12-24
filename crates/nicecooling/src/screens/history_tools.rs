@@ -10,6 +10,7 @@ use crate::history::delete::{HistoryRange, RangeCount};
 use crate::history::export::{ExportError, Outcome, Plan, Request, plan_with};
 use crate::history::query::Resolution;
 use crate::history::request::{HistoryHandle, HistoryReply, HistoryRequest};
+use crate::history::views::{MAX_SERIES, NameError, Problem, SaveError, ViewStore};
 use crate::i18n::Locale;
 use crate::model::AppState;
 use crate::screens::Notice;
@@ -19,13 +20,197 @@ use crate::screens::format::{
 use crate::screens::history::{HistoryUi, SeriesModel, unit_of};
 use crate::screens::settings::{DeleteDialog, RowCount, send};
 
-/// The menu "Chart" and its open dialog.
+/// The View button, the menu "Chart" and their open dialog.
 #[derive(Default)]
 pub struct ToolsUi {
+    pub view_menu_open: bool,
+    pub view_dialog: Option<ViewDialog>,
     pub menu_open: bool,
     pub export: Option<ExportUi>,
     pub delete: Option<DeleteUi>,
     pub running: Option<ExportRunning>,
+}
+
+/// The open dialog of the View menu. The name is the text of its input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ViewDialog {
+    SaveAs(String),
+    Rename(String),
+    Delete,
+}
+
+/// A command of the View menu. The last two act on the loaded View.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewCommand {
+    Save,
+    SaveAs,
+    Rename,
+    Delete,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewMenu {
+    /// The text of the button: the name of the loaded View, or "View".
+    pub button: String,
+    /// "(changed)".
+    pub changed: Option<String>,
+    /// The name of each View, and whether it is the loaded one.
+    pub views: Vec<(String, bool)>,
+    /// Each command with its name, and the reason why it is off.
+    pub commands: Vec<(ViewCommand, String, Option<String>)>,
+    /// The row under the toolbar for a file that cannot be read: the text and the path.
+    pub error: Option<(String, String)>,
+}
+
+pub fn view_menu(locale: Locale, ui: &HistoryUi, state: &AppState, store: &ViewStore) -> ViewMenu {
+    let loaded = ui.view.as_ref().map(|view| view.name.as_str());
+    let changed = ui.changed(state);
+    let no_view = loaded.is_none().then_some("history.view.none_loaded");
+    let limit = |error: Result<(), SaveError>| match error {
+        Err(SaveError::Newer) => Some("history.view.newer"),
+        Err(SaveError::TooManyViews) => Some("history.view.too_many"),
+        Err(SaveError::TooManySeries) => Some("history.view.too_many_series"),
+        _ => None,
+    };
+    let newer = store.problem() == Some(&Problem::Newer);
+    let save = if newer {
+        Some("history.view.newer")
+    } else if ui.selected.len() > MAX_SERIES {
+        Some("history.view.too_many_series")
+    } else {
+        no_view.or((!changed).then_some("history.view.no_change"))
+    };
+    let commands = [
+        (ViewCommand::Save, "history.view.save", save),
+        (
+            ViewCommand::SaveAs,
+            "history.view.save_as",
+            limit(store.check_new(ui.selected.len())),
+        ),
+        (ViewCommand::Rename, "history.view.rename", no_view),
+        (ViewCommand::Delete, "history.view.delete", no_view),
+    ];
+    ViewMenu {
+        button: loaded.map_or_else(|| locale.tr("history.view.view"), str::to_owned),
+        changed: changed.then(|| locale.tr("history.view.changed")),
+        views: store
+            .views()
+            .iter()
+            .map(|view| (view.name.clone(), Some(view.name.as_str()) == loaded))
+            .collect(),
+        commands: commands
+            .into_iter()
+            .map(|(command, key, reason)| {
+                let reason = reason.map(|key| locale.tr(key));
+                (command, locale.tr(key), reason)
+            })
+            .collect(),
+        error: match store.problem() {
+            Some(Problem::Damaged(_)) => Some((
+                locale.tr("history.view.damaged"),
+                store
+                    .path()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default(),
+            )),
+            _ => None,
+        },
+    }
+}
+
+/// The dialog of a name, or the question of "Delete view".
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewDialogModel {
+    pub title: String,
+    /// The label and the text of the input. `None` for "Delete view".
+    pub name: Option<(String, String)>,
+    /// Why the name is refused.
+    pub reason: Option<String>,
+    /// "The chart and the history do not change."
+    pub note: Option<String>,
+    pub cancel: String,
+    pub confirm: String,
+    pub enabled: bool,
+}
+
+pub fn view_dialog(
+    locale: Locale,
+    dialog: &ViewDialog,
+    ui: &HistoryUi,
+    store: &ViewStore,
+) -> ViewDialogModel {
+    let loaded = ui.view.as_ref().map(|view| view.name.as_str());
+    let (title, name, own) = match dialog {
+        ViewDialog::SaveAs(name) => ("history.view.save_as", name, None),
+        ViewDialog::Rename(name) => ("history.view.rename", name, loaded),
+        ViewDialog::Delete => {
+            let name = loaded.unwrap_or_default();
+            return ViewDialogModel {
+                title: locale.fmt("history.view.delete_question", &[("name", name)]),
+                name: None,
+                reason: None,
+                note: Some(locale.tr("history.view.delete_note")),
+                cancel: locale.tr("history.cancel"),
+                confirm: locale.tr("history.view.delete"),
+                enabled: loaded.is_some(),
+            };
+        }
+    };
+    let checked = store.check_name(name, own);
+    ViewDialogModel {
+        title: locale.tr(title),
+        name: Some((locale.tr("history.view.name"), name.clone())),
+        reason: (checked == Err(NameError::InUse)).then(|| locale.tr("history.view.in_use")),
+        note: None,
+        cancel: locale.tr("history.cancel"),
+        confirm: locale.tr("history.save"),
+        enabled: checked.is_ok(),
+    }
+}
+
+/// "Save view": store the setup of the chart in the loaded View.
+pub fn save_view(
+    ui: &mut HistoryUi,
+    store: &mut ViewStore,
+    state: &AppState,
+) -> Result<(), SaveError> {
+    if let Some(name) = ui.view.as_ref().map(|view| view.name.clone()) {
+        let view = ui.as_view(&name, state);
+        store.replace(view.clone())?;
+        ui.view = Some(view);
+    }
+    Ok(())
+}
+
+/// The button "Save" or "Delete view" of the open dialog. The dialog stays open when the store
+/// refuses the change.
+pub fn confirm_view_dialog(
+    tools: &mut ToolsUi,
+    ui: &mut HistoryUi,
+    store: &mut ViewStore,
+    state: &AppState,
+) -> Result<(), SaveError> {
+    let loaded = ui.view.as_ref().map(|view| view.name.clone());
+    match (&tools.view_dialog, loaded) {
+        (Some(ViewDialog::SaveAs(name)), _) => {
+            store.add(ui.as_view(name, state))?;
+            ui.view = store.last().cloned();
+        }
+        (Some(ViewDialog::Rename(new)), Some(name)) => {
+            store.rename(&name, new)?;
+            if let Some(view) = &mut ui.view {
+                new.trim().clone_into(&mut view.name);
+            }
+        }
+        (Some(ViewDialog::Delete), Some(name)) => {
+            store.delete(&name)?;
+            // The chart stays as it is.
+            ui.view = None;
+        }
+        _ => {}
+    }
+    tools.view_dialog = None;
+    Ok(())
 }
 
 /// A command of the menu "Chart".

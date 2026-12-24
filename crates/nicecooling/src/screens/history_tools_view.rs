@@ -1,13 +1,15 @@
 //! The window of the menu "Chart" and its dialogs.
 
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, Div, FontWeight, SharedString, Window, div, px};
+use gpui::{
+    AnyElement, App, Context, Div, Focusable as _, FontWeight, SharedString, Window, div, px,
+};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::progress::Progress;
 use gpui_component::switch::Switch;
@@ -19,16 +21,21 @@ use crate::history::csv::system_offset;
 use crate::history::delete::count_range;
 use crate::history::export::{Export, ExportError, holds_samples, proposed_name};
 use crate::history::request::HistoryHandle;
+use crate::history::views::{SaveError, ViewStore, views_path};
 use crate::icons::{NcIcon, icon};
-use crate::screen_view::ScreenView;
+use crate::screen_view::{InputKey, ScreenView};
+use crate::screens::Notice;
 use crate::screens::controls::act;
 use crate::screens::history_tools::{
-    ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, chart_menu,
-    delete_data_dialog, export_dialog, export_notice, export_row, shown_columns,
+    ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, ViewCommand,
+    ViewDialog, ViewDialogModel, ViewMenu, chart_menu, confirm_view_dialog, delete_data_dialog,
+    export_dialog, export_notice, export_row, save_view, shown_columns, view_dialog,
 };
 use crate::screens::settings::StoreState;
 use crate::screens::settings_view::{delete_dialog, read_count};
-use crate::screens::ui::{caption, label, modal, popover, seg, seg_item, with_menu};
+use crate::screens::ui::{
+    caption, label, modal, popover, seg, seg_item, select_trigger, with_menu, with_popover,
+};
 use crate::tokens::Palette;
 
 /// The time between two looks at the progress of an export.
@@ -76,6 +83,207 @@ fn now_s() -> i64 {
 }
 
 impl ScreenView {
+    /// The Views, read from their file once.
+    pub(crate) fn view_store(&mut self, cx: &App) -> &mut ViewStore {
+        self.views.get_or_insert_with(|| {
+            let settings = self.model.read(cx).settings.path.as_deref();
+            settings.map_or_else(ViewStore::default, |path| {
+                ViewStore::load(&views_path(path))
+            })
+        })
+    }
+
+    /// The View button after the sensor picker, with the View menu.
+    pub(crate) fn view_button(
+        &mut self,
+        model: &ViewMenu,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let menu = self.tools.view_menu_open.then(|| {
+            let mut views = v_flex()
+                .id("history-views")
+                .max_h(px(300.))
+                .overflow_y_scroll();
+            for (index, (name, loaded)) in model.views.iter().enumerate() {
+                let load = name.clone();
+                views = views.child(
+                    Self::small_button(format!("history-view-{index}"), name.clone(), None)
+                        .ghost()
+                        .w_full()
+                        .justify_start()
+                        .when(*loaded, |item| {
+                            item.child(div().flex_1())
+                                .child(icon(NcIcon::Check, p.accent))
+                        })
+                        .on_click(act(&view, move |this, _, cx| {
+                            this.tools.view_menu_open = false;
+                            this.load_view(&load, cx);
+                        })),
+                );
+            }
+            let mut commands = v_flex();
+            if !model.views.is_empty() {
+                commands = commands
+                    .mt(px(4.))
+                    .pt(px(4.))
+                    .border_t_1()
+                    .border_color(p.border);
+            }
+            for (command, name, reason) in &model.commands {
+                let command = *command;
+                let id = format!("view-{command:?}").to_lowercase();
+                commands = commands.child(menu_item(id, name.clone(), reason.clone(), p).on_click(
+                    act(&view, move |this, _, cx| {
+                        this.tools.view_menu_open = false;
+                        this.view_command(command, cx);
+                    }),
+                ));
+            }
+            popover(p)
+                .w(px(280.))
+                .p(px(4.))
+                .child(views)
+                .child(commands)
+                .into_any_element()
+        });
+        let trigger = select_trigger(
+            "history-view",
+            model.button.clone(),
+            model.changed.clone().map(SharedString::from),
+            false,
+            true,
+            p.track,
+            window,
+            cx,
+        )
+        .on_click(act(&view, |this, _, _| {
+            this.tools.view_menu_open = !this.tools.view_menu_open;
+        }));
+        with_popover(trigger, menu, Self::dismiss(&view))
+            .w(px(190.))
+            .flex_none()
+            .into_any_element()
+    }
+
+    /// A click on a View loads it.
+    pub fn load_view(&mut self, name: &str, cx: &mut Context<Self>) {
+        let store = self.view_store(cx);
+        let Some(view) = store.get(name).cloned() else {
+            return;
+        };
+        let written = store.set_last(name);
+        self.history.load(&view);
+        self.show_save_error(written, cx);
+        cx.notify();
+    }
+
+    fn view_command(&mut self, command: ViewCommand, cx: &mut Context<Self>) {
+        let name = self.history.view.as_ref().map(|view| view.name.clone());
+        match command {
+            ViewCommand::Save => {
+                let state = self.state(cx);
+                self.view_store(cx);
+                if let Some(store) = &mut self.views {
+                    let saved = save_view(&mut self.history, store, &state);
+                    self.show_save_error(saved, cx);
+                }
+            }
+            ViewCommand::SaveAs => self.tools.view_dialog = Some(ViewDialog::SaveAs(String::new())),
+            ViewCommand::Rename => self.tools.view_dialog = name.map(ViewDialog::Rename),
+            ViewCommand::Delete => self.tools.view_dialog = name.map(|_| ViewDialog::Delete),
+        }
+        if matches!(command, ViewCommand::SaveAs | ViewCommand::Rename) {
+            self.focus_input = Some(InputKey::ViewName);
+        }
+    }
+
+    /// The button "Save" or "Delete view" of the open dialog of the View menu.
+    pub(crate) fn confirm_view_dialog(&mut self, cx: &mut Context<Self>) {
+        let state = self.state(cx);
+        self.view_store(cx);
+        if let Some(store) = &mut self.views {
+            let done = confirm_view_dialog(&mut self.tools, &mut self.history, store, &state);
+            self.show_save_error(done, cx);
+        }
+        cx.notify();
+    }
+
+    /// The write of the Views file failed. The menu and the dialog show every other reason.
+    fn show_save_error(&mut self, result: Result<(), SaveError>, cx: &App) {
+        if let Err(SaveError::Io(error)) = result {
+            let path = self.view_store(cx).path().unwrap_or(Path::new(""));
+            let text = format!("{}: {error}", path.display());
+            self.notices.push(Notice {
+                title: self.model.read(cx).locale.tr("history.file_error"),
+                text,
+                failure: true,
+            });
+        }
+    }
+
+    fn view_modal(
+        &mut self,
+        dialog: &ViewDialogModel,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let mut body: Vec<AnyElement> = Vec::new();
+        if let Some((name, value)) = &dialog.name {
+            let input = self.input(InputKey::ViewName, value, "", window, cx);
+            if self.focus_input == Some(InputKey::ViewName) {
+                self.focus_input = None;
+                let focus = input.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+            }
+            body.push(
+                v_flex()
+                    .gap(px(6.))
+                    .child(label(name.clone()))
+                    .child(Self::field_input(&input, None, false, p))
+                    .children(
+                        dialog
+                            .reason
+                            .clone()
+                            .map(|text| caption(text, p).text_color(p.alarm)),
+                    )
+                    .into_any_element(),
+            );
+        }
+        body.extend(
+            dialog
+                .note
+                .clone()
+                .map(|text| caption(text, p).into_any_element()),
+        );
+        let confirm = Self::button("history-view-confirm", dialog.confirm.clone());
+        let confirm = if dialog.name.is_some() {
+            confirm.primary()
+        } else {
+            confirm.danger()
+        };
+        modal(
+            dialog.title.clone(),
+            "",
+            body,
+            vec![
+                Self::button("history-view-cancel", dialog.cancel.clone())
+                    .on_click(act(&view, |this, _, _| this.tools.view_dialog = None))
+                    .into_any_element(),
+                confirm
+                    .disabled(!dialog.enabled)
+                    .on_click(act(&view, |this, _, cx| this.confirm_view_dialog(cx)))
+                    .into_any_element(),
+            ],
+            p,
+        )
+        .into_any_element()
+    }
+
     /// The menu button "Chart" at the end of the toolbar.
     pub(crate) fn chart_menu_button(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let locale = self.model.read(cx).locale;
@@ -149,6 +357,13 @@ impl ScreenView {
             .as_ref()
             .map(|ui| delete_data_dialog(locale, ui, now_s()));
         let mut dialogs = Vec::new();
+        if let Some(open) = self.tools.view_dialog.clone() {
+            self.view_store(cx);
+            if let Some(store) = &self.views {
+                let dialog = view_dialog(locale, &open, &self.history, store);
+                dialogs.push(self.view_modal(&dialog, p, window, cx));
+            }
+        }
         if let Some(dialog) = export {
             dialogs.push(self.export_modal(&dialog, p, window, cx));
         }
@@ -522,6 +737,7 @@ impl ScreenView {
 
     /// Close the dialogs of the history: Escape. It does not stop an export.
     pub(crate) fn close_history_dialogs(&mut self) {
+        self.tools.view_dialog = None;
         self.tools.export = None;
         self.tools.delete = None;
         self.settings_ui.confirm = None;

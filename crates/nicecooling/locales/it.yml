@@ -653,6 +653,24 @@ history:
   not_compacted: Il file non è stato compattato
   not_found: Sensore non trovato
   outside_limits: Valori fuori dai limiti dell'asse
+  save: Salva
+  view:
+    view: Vista
+    changed: (modificata)
+    save: Salva la vista
+    save_as: Salva la vista come
+    rename: Rinomina la vista
+    delete: Elimina la vista
+    too_many: Esistono 32 Viste. Elimina una Vista per salvarne una nuova.
+    too_many_series: Una Vista contiene al massimo 32 serie.
+    newer: Il file delle Viste è di una versione più recente di nicecooling.
+    none_loaded: Nessuna Vista è caricata.
+    no_change: La Vista non ha modifiche.
+    name: Nome
+    in_use: Esiste già una Vista con questo nome.
+    delete_question: "Eliminare la Vista %{name}?"
+    delete_note: Il grafico e la cronologia non cambiano.
+    damaged: Le Viste salvate non possono essere lette.
 profiles:
   list:
     title: Profili

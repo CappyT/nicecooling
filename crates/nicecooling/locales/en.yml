@@ -653,6 +653,24 @@ history:
   not_compacted: The file was not compacted
   not_found: Sensor not found
   outside_limits: Values outside the axis limits
+  save: Save
+  view:
+    view: View
+    changed: (changed)
+    save: Save view
+    save_as: Save view as
+    rename: Rename view
+    delete: Delete view
+    too_many: 32 Views exist. Delete a View to save a new one.
+    too_many_series: A View holds 32 series at most.
+    newer: The Views file is from a newer version of nicecooling.
+    none_loaded: No View is loaded.
+    no_change: The View has no change.
+    name: Name
+    in_use: A View with this name exists.
+    delete_question: "Delete the View %{name}?"
+    delete_note: The chart and the history do not change.
+    damaged: The saved Views cannot be read.
 profiles:
   list:
     title: Profiles

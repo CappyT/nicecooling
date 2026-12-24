@@ -4,11 +4,30 @@ use gpui::{Context, Entity, Window};
 use gpui_component::input::{InputEvent, InputState};
 
 use crate::command::Command;
+use crate::history::views::MAX_NAME;
 use crate::screen_view::{InputKey, ScreenView, with_screen_input};
+use crate::screens::history_tools::ViewDialog;
 
 /// A number as the user types it: a comma or a point.
 pub(crate) fn parse(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse().ok()
+}
+
+/// The text of an input of `max` characters at most: the input loses the characters after them.
+fn cut_input(
+    state: &Entity<InputState>,
+    value: String,
+    max: usize,
+    window: &mut Window,
+    cx: &mut Context<ScreenView>,
+) -> String {
+    let Some((end, _)) = value.char_indices().nth(max) else {
+        return value;
+    };
+    let text = value[..end].to_owned();
+    let kept = text.clone();
+    state.update(cx, |input, cx| input.set_value(kept, window, cx));
+    text
 }
 
 impl ScreenView {
@@ -98,6 +117,23 @@ impl ScreenView {
         }
         match key {
             InputKey::SensorSearch if changes => self.sensors.search = value,
+            InputKey::ViewName if changes => {
+                let name = cut_input(state, value, MAX_NAME, window, cx);
+                if let Some(ViewDialog::SaveAs(text) | ViewDialog::Rename(text)) =
+                    &mut self.tools.view_dialog
+                {
+                    *text = name;
+                }
+            }
+            InputKey::ViewName if enter => {
+                let named = matches!(
+                    self.tools.view_dialog,
+                    Some(ViewDialog::SaveAs(_) | ViewDialog::Rename(_))
+                );
+                if named {
+                    self.confirm_view_dialog(cx);
+                }
+            }
             InputKey::RecordedSearch if changes => {
                 if let Some(search) = self.settings_ui.recorded.as_mut() {
                     *search = value;

@@ -18,10 +18,11 @@ use crate::screens::history::{
     series_color,
 };
 use crate::screens::history_layout::{Ink, Shape, labels, layout};
+use crate::screens::history_tools::view_menu;
 use crate::screens::sensors_view::PickRow;
 use crate::screens::ui::{
-    TagKind, caption, card, heading, page, seg, seg_item, select_trigger, severity_icon, tag,
-    with_popover,
+    TagKind, caption, card, heading, notice_row, page, seg, seg_item, select_trigger,
+    severity_icon, tag, with_popover,
 };
 use crate::tokens::Palette;
 use crate::widgets::paint::{at, hatch, polygon, polyline, rect, trace};
@@ -42,6 +43,13 @@ impl ScreenView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let model = self.history_model(cx);
+        let view_menu = {
+            let state = self.state(cx);
+            let locale = self.model.read(cx).locale;
+            self.view_store(cx);
+            let store = self.views.clone().unwrap_or_default();
+            view_menu(locale, &self.history, &state, &store)
+        };
         let locale = self.model.read(cx).locale;
         let view = cx.entity();
 
@@ -126,6 +134,7 @@ impl ScreenView {
                     .w(px(190.))
                     .flex_none(),
             )
+            .child(self.view_button(&view_menu, p, window, cx))
             .child(ranges)
             .child(
                 h_flex()
@@ -163,6 +172,17 @@ impl ScreenView {
             .child(self.chart_menu_button(p, cx));
 
         let mut content = page().child(toolbar);
+        if let Some((text, path)) = &view_menu.error {
+            content = content.child(
+                notice_row("", true, p).rounded(px(12.)).child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(text.clone())
+                        .child(caption(path.clone(), p)),
+                ),
+            );
+        }
         content = content.children(self.export_progress(p, cx));
         if self.history_progress() {
             content = content.child(
