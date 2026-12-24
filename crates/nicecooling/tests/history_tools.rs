@@ -13,15 +13,15 @@ use nicecooling::history::export::{ExportError, Outcome};
 use nicecooling::history::query::Resolution;
 use nicecooling::history::request::{HistoryHandle, HistoryRequests};
 use nicecooling::history::service::{HistoryService, StepInput};
-use nicecooling::history::views::{SaveError, ViewStore};
+use nicecooling::history::views::{SaveError, SeriesColor, ViewStore};
 use nicecooling::history::{HistoryDb, SampleRow};
 use nicecooling::i18n::{EN, IT};
 use nicecooling::screens::history::HistoryUi;
 use nicecooling::screens::history_tools::{
-    ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, MenuEntry,
-    ToolsUi, ViewCommand, ViewDialog, ViewMenu, chart_menu, confirm_view_dialog,
-    delete_data_dialog, export_dialog, export_notice, export_row, save_view, shown_columns,
-    view_dialog, view_menu,
+    AxesUi, ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, Limit,
+    MenuEntry, StyleUi, ToolsUi, ViewCommand, ViewDialog, ViewMenu, axes_dialog, chart_menu,
+    confirm_view_dialog, delete_data_dialog, export_dialog, export_notice, export_row, save_view,
+    shown_columns, style_popover, view_dialog, view_menu,
 };
 use support::fixtures::full;
 
@@ -808,4 +808,175 @@ fn view_commands_stay_on_while_an_operation_runs() {
     assert!(menu.commands.iter().all(|entry| entry.2.is_none()));
     save_view(&mut ui, &mut store, &full()).unwrap();
     assert!(handle.busy());
+}
+
+#[test]
+fn chart_menu_has_the_axis_limits_entry() {
+    for (open, busy) in [(true, false), (false, false), (true, true)] {
+        let menu = chart_menu(EN, &selecting(&[]), open, busy);
+        let axes = entry(menu, ChartCommand::AxisLimits);
+        assert_eq!(axes.label, "Axis limits");
+        assert_eq!(axes.reason, None);
+    }
+}
+
+/// The style popover of the second of two sensors.
+fn styled() -> (HistoryUi, StyleUi) {
+    let ui = selecting(&["k10temp_tctl", "nct6798_temp1"]);
+    let style = StyleUi::new(&ui, "nct6798_temp1");
+    (ui, style)
+}
+
+#[test]
+fn style_popover_sets_4_px_and_the_fill() {
+    let (mut ui, mut style) = styled();
+    let model = style_popover(EN, &style, &ui);
+    assert_eq!(
+        model.widths,
+        [(1, false), (2, true), (3, false), (4, false)]
+    );
+    assert!(!model.fill);
+    let selected: Vec<bool> = model.swatches.iter().map(|swatch| swatch.1).collect();
+    assert_eq!(selected, [false, true, false, false, false, false]);
+    ui.setup_mut("nct6798_temp1").width = 4;
+    ui.setup_mut("nct6798_temp1").fill = true;
+    style.set_series_color(&mut ui, SeriesColor::Series(5));
+    let model = style_popover(EN, &style, &ui);
+    assert_eq!(model.widths[3], (4, true));
+    assert!(model.fill && model.swatches[5].1);
+    assert_eq!(ui.setup("k10temp_tctl"), Default::default());
+}
+
+#[test]
+fn bad_color_text_keeps_the_color_and_shows_the_text() {
+    let (mut ui, mut style) = styled();
+    style.set_custom_color(&mut ui, "#2190a4");
+    let model = style_popover(EN, &style, &ui);
+    assert_eq!((model.reason, model.caption), (None, None));
+    style.set_custom_color(&mut ui, "blue");
+    assert_eq!(ui.color_of("nct6798_temp1"), SeriesColor::Custom(0x21_90A4));
+    let model = style_popover(EN, &style, &ui);
+    assert_eq!(model.reason.as_deref(), Some("Enter a color as #RRGGBB."));
+    assert_eq!(model.custom, "blue");
+    // The popover shows the present color when it opens again.
+    assert_eq!(StyleUi::new(&ui, "nct6798_temp1").text, "#2190A4");
+}
+
+#[test]
+fn red_color_shows_the_caption_and_applies() {
+    let (mut ui, mut style) = styled();
+    style.set_custom_color(&mut ui, " #C01C28 ");
+    assert_eq!(ui.color_of("nct6798_temp1"), SeriesColor::Custom(0xC0_1C28));
+    let model = style_popover(EN, &style, &ui);
+    assert_eq!(
+        model.caption.as_deref(),
+        Some("Red and amber mark Alarms and Warnings.")
+    );
+    assert_eq!(model.reason, None);
+}
+
+/// The dialog of a chart with degC from 28 to 36 and % from 0 to 100.
+fn axes() -> (HistoryUi, AxesUi) {
+    let axes = AxesUi {
+        units: vec![("degC".into(), (28.0, 36.0)), ("%".into(), (0.0, 100.0))],
+        ..AxesUi::default()
+    };
+    (HistoryUi::default(), axes)
+}
+
+/// The dialog with the limits 20 to 45 for degC.
+fn fixed_axes() -> (HistoryUi, AxesUi) {
+    let (mut ui, mut axes) = axes();
+    axes.set_automatic(&mut ui, "degC", false);
+    axes.set_limit(&mut ui, "degC", Limit::Maximum, "45");
+    axes.set_limit(&mut ui, "degC", Limit::Minimum, "20");
+    assert_eq!(ui.limits["degC"], (20.0, 45.0));
+    (ui, axes)
+}
+
+#[test]
+fn axis_dialog_lists_each_unit_of_the_chart() {
+    let (mut ui, mut axes) = axes();
+    let dialog = axes_dialog(EN, &axes, &ui);
+    let units: Vec<&str> = dialog.rows.iter().map(|r| r.unit_text.as_str()).collect();
+    assert_eq!(units, ["°C", "%"]);
+    assert!(dialog.rows.iter().all(|row| row.automatic));
+    // "Automatic" off takes the limits that the axis shows.
+    axes.set_automatic(&mut ui, "degC", false);
+    assert_eq!(ui.limits["degC"], (28.0, 36.0));
+    let dialog = axes_dialog(EN, &axes, &ui);
+    assert!(!dialog.rows[0].automatic && dialog.rows[1].automatic);
+    assert_eq!(
+        (dialog.rows[0].min.as_str(), dialog.rows[0].max.as_str()),
+        ("28", "36")
+    );
+    axes.set_limit(&mut ui, "degC", Limit::Minimum, "20,25");
+    assert_eq!(ui.limits["degC"].0, 20.25);
+    assert_eq!(axes_dialog(IT, &axes, &ui).rows[0].min, "20,25");
+}
+
+#[test]
+fn minimum_50_above_maximum_45_keeps_the_limits() {
+    let (mut ui, mut axes) = fixed_axes();
+    for text in ["50", "45"] {
+        axes.set_limit(&mut ui, "degC", Limit::Minimum, text);
+        assert_eq!(ui.limits["degC"], (20.0, 45.0));
+        let row = &axes_dialog(EN, &axes, &ui).rows[0];
+        assert_eq!(row.min, text);
+        assert_eq!(
+            row.reason.as_deref(),
+            Some("The minimum must be below the maximum.")
+        );
+    }
+    axes.set_limit(&mut ui, "degC", Limit::Minimum, "30");
+    assert_eq!(axes_dialog(EN, &axes, &ui).rows[0].reason, None);
+}
+
+#[test]
+fn limit_2_000_000_is_refused_with_the_text() {
+    let (mut ui, mut axes) = fixed_axes();
+    for text in ["2000000", "warm", "", "NaN", "inf"] {
+        axes.set_limit(&mut ui, "degC", Limit::Maximum, text);
+        assert_eq!(ui.limits["degC"], (20.0, 45.0), "{text}");
+        assert_eq!(
+            axes_dialog(EN, &axes, &ui).rows[0].reason.as_deref(),
+            Some("Enter a number from -1 000 000 to 1 000 000.")
+        );
+    }
+    axes.set_limit(&mut ui, "degC", Limit::Maximum, "1000000");
+    assert_eq!(ui.limits["degC"], (20.0, 1_000_000.0));
+}
+
+#[test]
+fn automatic_switch_restores_the_axis() {
+    let (mut ui, mut axes) = fixed_axes();
+    axes.set_automatic(&mut ui, "degC", true);
+    assert!(ui.limits.is_empty());
+    assert!(axes_dialog(EN, &axes, &ui).rows[0].automatic);
+}
+
+#[gpui::test]
+fn click_on_the_row_still_hides_the_series(cx: &mut gpui::TestAppContext) {
+    let (screen, _) = Screen::open(cx);
+    let click = |cx: &mut gpui::TestAppContext, x: f32| {
+        let mut visual = gpui::VisualTestContext::from_window(screen.window.into(), cx);
+        let mark = visual.debug_bounds("color-mark-a").expect("the color mark");
+        let position = mark.center() + gpui::point(gpui::px(x), gpui::px(0.));
+        visual.simulate_click(position, gpui::Modifiers::default());
+        screen.draw(cx);
+    };
+    click(cx, 0.);
+    let (open, hidden) = screen.update(cx, |view, _| {
+        let hidden = view.history_ui().hidden.clone();
+        (view.tools_ui().style.clone(), hidden)
+    });
+    assert_eq!(open.map(|style| style.sensor), Some("a".to_owned()));
+    assert!(hidden.is_empty(), "the mark does not hide the Series");
+    // A click on the mark closes the popover again.
+    click(cx, 0.);
+    assert!(screen.update(cx, |view, _| view.tools_ui().style.is_none()));
+    click(cx, 200.);
+    let hidden = screen.update(cx, |view, _| view.history_ui().hidden.clone());
+    assert_eq!(hidden, ["a".to_owned()].into());
+    cx.update(|cx| cx.quit());
 }

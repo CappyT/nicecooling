@@ -671,6 +671,21 @@ history:
     delete_question: "Delete the View %{name}?"
     delete_note: The chart and the history do not change.
     damaged: The saved Views cannot be read.
+  close: Close
+  style:
+    color: Color
+    custom: Custom color
+    width: Line width
+    fill: Fill
+    not_a_color: "Enter a color as #RRGGBB."
+    red_or_amber: Red and amber mark Alarms and Warnings.
+  axes:
+    title: Axis limits
+    automatic: Automatic
+    minimum: Minimum
+    maximum: Maximum
+    not_below: The minimum must be below the maximum.
+    not_a_number: Enter a number from -1 000 000 to 1 000 000.
 profiles:
   list:
     title: Profiles

@@ -671,6 +671,21 @@ history:
     delete_question: "Die Ansicht %{name} löschen?"
     delete_note: Das Diagramm und der Verlauf ändern sich nicht.
     damaged: Die gespeicherten Ansichten können nicht gelesen werden.
+  close: Schließen
+  style:
+    color: Farbe
+    custom: Eigene Farbe
+    width: Linienbreite
+    fill: Füllung
+    not_a_color: "Gib eine Farbe als #RRGGBB ein."
+    red_or_amber: Rot und Bernstein kennzeichnen Alarme und Warnungen.
+  axes:
+    title: Achsengrenzen
+    automatic: Automatisch
+    minimum: Minimum
+    maximum: Maximum
+    not_below: Das Minimum muss unter dem Maximum liegen.
+    not_a_number: Gib eine Zahl von -1 000 000 bis 1 000 000 ein.
 profiles:
   list:
     title: Profile

@@ -321,6 +321,17 @@ impl HistoryUi {
         self.setups.get(sensor).cloned().unwrap_or_default()
     }
 
+    pub fn setup_mut(&mut self, sensor: &str) -> &mut SeriesSetup {
+        self.setups.entry(sensor.to_owned()).or_default()
+    }
+
+    /// The color of a selected sensor.
+    pub fn color_of(&self, sensor: &str) -> SeriesColor {
+        let index = self.selected.iter().position(|id| id == sensor);
+        let color = self.setups.get(sensor).and_then(|setup| setup.color);
+        color.unwrap_or(position_color(index.unwrap_or(0)))
+    }
+
     /// The name that the daemon reports, else the name that the View holds, else the id.
     pub(super) fn series_name(&self, state: &AppState, id: &str) -> String {
         if !is_reported(state, id)

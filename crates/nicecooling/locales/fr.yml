@@ -671,6 +671,21 @@ history:
     delete_question: "Supprimer la Vue %{name} ?"
     delete_note: Le graphique et l'historique ne changent pas.
     damaged: Les Vues enregistrées ne peuvent pas être lues.
+  close: Fermer
+  style:
+    color: Couleur
+    custom: Couleur personnalisée
+    width: Épaisseur de la ligne
+    fill: Remplissage
+    not_a_color: "Saisissez une couleur sous la forme #RRGGBB."
+    red_or_amber: Le rouge et l'ambre signalent les Alarmes et les Avertissements.
+  axes:
+    title: Limites des axes
+    automatic: Automatique
+    minimum: Minimum
+    maximum: Maximum
+    not_below: Le minimum doit être inférieur au maximum.
+    not_a_number: Saisissez un nombre de -1 000 000 à 1 000 000.
 profiles:
   list:
     title: Profils

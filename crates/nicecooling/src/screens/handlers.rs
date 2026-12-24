@@ -117,6 +117,16 @@ impl ScreenView {
         }
         match key {
             InputKey::SensorSearch if changes => self.sensors.search = value,
+            InputKey::SeriesColor if commits => {
+                if let Some(style) = &mut self.tools.style {
+                    style.set_custom_color(&mut self.history, &value);
+                }
+            }
+            InputKey::AxisLimit(unit, limit) if commits && edited => {
+                if let Some(axes) = &mut self.tools.axes {
+                    axes.set_limit(&mut self.history, unit, *limit, &value);
+                }
+            }
             InputKey::ViewName if changes => {
                 let name = cut_input(state, value, MAX_NAME, window, cx);
                 if let Some(ViewDialog::SaveAs(text) | ViewDialog::Rename(text)) =

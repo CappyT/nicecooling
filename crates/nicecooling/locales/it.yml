@@ -671,6 +671,21 @@ history:
     delete_question: "Eliminare la Vista %{name}?"
     delete_note: Il grafico e la cronologia non cambiano.
     damaged: Le Viste salvate non possono essere lette.
+  close: Chiudi
+  style:
+    color: Colore
+    custom: Colore personalizzato
+    width: Spessore della linea
+    fill: Riempimento
+    not_a_color: "Inserisci un colore come #RRGGBB."
+    red_or_amber: Rosso e ambra indicano Allarmi e Avvisi.
+  axes:
+    title: Limiti degli assi
+    automatic: Automatico
+    minimum: Minimo
+    maximum: Massimo
+    not_below: Il minimo deve essere sotto il massimo.
+    not_a_number: Inserisci un numero da -1 000 000 a 1 000 000.
 profiles:
   list:
     title: Profili

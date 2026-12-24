@@ -32,7 +32,7 @@ use crate::screens::dashboards::DashboardsUi;
 use crate::screens::first_run::FirstRunUi;
 use crate::screens::graphs::GraphsUi;
 use crate::screens::history::{ChartData, HistoryUi};
-use crate::screens::history_tools::{ToolsUi, reply_notice};
+use crate::screens::history_tools::{Limit, ToolsUi, reply_notice};
 use crate::screens::leakshield::LeakshieldUi;
 use crate::screens::loops::LoopsUi;
 use crate::screens::profiles::ProfilesUi;
@@ -73,6 +73,10 @@ pub enum InputKey {
     ResponseDelay(String),
     /// An input of the Leakshield page. The first part of the key names the control.
     Ls(String),
+    /// The custom color of the style popover.
+    SeriesColor,
+    /// A limit of the dialog "Axis limits", by unit.
+    AxisLimit(String, Limit),
     /// The name in "Save view as" and "Rename view".
     ViewName,
     /// The search of the dialog "Recorded sensors".

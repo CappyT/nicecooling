@@ -10,14 +10,16 @@ use crate::history::delete::{HistoryRange, RangeCount};
 use crate::history::export::{ExportError, Outcome, Plan, Request, plan_with};
 use crate::history::query::Resolution;
 use crate::history::request::{HistoryHandle, HistoryReply, HistoryRequest};
-use crate::history::views::{MAX_SERIES, NameError, Problem, SaveError, ViewStore};
+use crate::history::views::{
+    MAX_LIMIT, MAX_SERIES, MAX_WIDTH, NameError, Problem, SaveError, SeriesColor, ViewStore,
+};
 use crate::i18n::Locale;
 use crate::model::AppState;
 use crate::screens::Notice;
 use crate::screens::format::{
     clock, date_time, date_time_seconds, rows_text, size_text, unit_text,
 };
-use crate::screens::history::{HistoryUi, SeriesModel, unit_of};
+use crate::screens::history::{ChartModel, HistoryUi, SeriesModel, unit_of};
 use crate::screens::settings::{DeleteDialog, RowCount, send};
 
 /// The View button, the menu "Chart" and their open dialog.
@@ -25,6 +27,9 @@ use crate::screens::settings::{DeleteDialog, RowCount, send};
 pub struct ToolsUi {
     pub view_menu_open: bool,
     pub view_dialog: Option<ViewDialog>,
+    /// The style popover of a legend row.
+    pub style: Option<StyleUi>,
+    pub axes: Option<AxesUi>,
     pub menu_open: bool,
     pub export: Option<ExportUi>,
     pub delete: Option<DeleteUi>,
@@ -213,9 +218,233 @@ pub fn confirm_view_dialog(
     Ok(())
 }
 
+/// The open style popover: its Series and the text of the custom color.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StyleUi {
+    pub sensor: String,
+    pub text: String,
+    /// The text is no color.
+    pub refused: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StylePopover {
+    pub color_label: String,
+    /// The six series colors, and whether the Series has it.
+    pub swatches: Vec<(SeriesColor, bool)>,
+    pub custom_label: String,
+    pub custom: String,
+    /// "Enter a color as #RRGGBB."
+    pub reason: Option<String>,
+    /// "Red and amber mark Alarms and Warnings."
+    pub caption: Option<String>,
+    pub width_label: String,
+    /// 1 to 4 px, and whether the Series has it.
+    pub widths: Vec<(u8, bool)>,
+    pub fill_label: String,
+    pub fill: bool,
+}
+
+impl StyleUi {
+    pub fn new(ui: &HistoryUi, sensor: &str) -> Self {
+        let text = match ui.color_of(sensor) {
+            color @ SeriesColor::Custom(_) => color.into(),
+            SeriesColor::Series(_) => String::new(),
+        };
+        Self {
+            sensor: sensor.to_owned(),
+            text,
+            refused: false,
+        }
+    }
+
+    pub fn set_series_color(&mut self, ui: &mut HistoryUi, color: SeriesColor) {
+        ui.setup_mut(&self.sensor).color = Some(color);
+        self.text.clear();
+        self.refused = false;
+    }
+
+    /// The input of the custom color: a text that is no color changes nothing.
+    pub fn set_custom_color(&mut self, ui: &mut HistoryUi, text: &str) {
+        text.trim().clone_into(&mut self.text);
+        let color = SeriesColor::parse_custom(&self.text);
+        self.refused = color.is_none() && !self.text.is_empty();
+        if color.is_some() {
+            ui.setup_mut(&self.sensor).color = color;
+        }
+    }
+}
+
+pub fn style_popover(locale: Locale, style: &StyleUi, ui: &HistoryUi) -> StylePopover {
+    let color = ui.color_of(&style.sensor);
+    let setup = ui.setup(&style.sensor);
+    StylePopover {
+        color_label: locale.tr("history.style.color"),
+        swatches: (0..6)
+            .map(|index| {
+                let swatch = SeriesColor::Series(index);
+                (swatch, swatch == color)
+            })
+            .collect(),
+        custom_label: locale.tr("history.style.custom"),
+        custom: style.text.clone(),
+        reason: style
+            .refused
+            .then(|| locale.tr("history.style.not_a_color")),
+        caption: (!style.refused && color.is_red_or_amber())
+            .then(|| locale.tr("history.style.red_or_amber")),
+        width_label: locale.tr("history.style.width"),
+        widths: (1..=MAX_WIDTH)
+            .map(|width| (width, width == setup.width))
+            .collect(),
+        fill_label: locale.tr("history.style.fill"),
+        fill: setup.fill,
+    }
+}
+
+/// One of the two limits of an axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Limit {
+    Minimum,
+    Maximum,
+}
+
+/// Why the dialog refuses a limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitError {
+    NotBelow,
+    NotANumber,
+}
+
+/// The open dialog "Axis limits".
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AxesUi {
+    /// Each unit of the charts, with the limits that its axis showed when the dialog opened.
+    pub units: Vec<(String, (f64, f64))>,
+    /// The unit, the limit and the text that the dialog refused.
+    pub refused: Option<(String, Limit, String, LimitError)>,
+}
+
+impl AxesUi {
+    pub fn new(charts: &[ChartModel]) -> Self {
+        let axes = charts.iter().flat_map(|chart| &chart.axes);
+        Self {
+            units: axes
+                .map(|axis| (axis.unit.clone(), (axis.min, axis.max)))
+                .collect(),
+            refused: None,
+        }
+    }
+
+    /// The switch "Automatic". When it goes off, the axis keeps the limits that it shows.
+    pub fn set_automatic(&mut self, ui: &mut HistoryUi, unit: &str, on: bool) {
+        self.refused = None;
+        if on {
+            ui.limits.remove(unit);
+        } else if let Some((_, shown)) = self.units.iter().find(|(other, _)| other == unit) {
+            ui.limits.insert(unit.to_owned(), *shown);
+        }
+    }
+
+    /// The input of a limit. A refused text changes nothing.
+    pub fn set_limit(&mut self, ui: &mut HistoryUi, unit: &str, limit: Limit, text: &str) {
+        self.refused = None;
+        let Some((min, max)) = ui.limits.get(unit).copied() else {
+            return;
+        };
+        let value = text.trim().replace(',', ".").parse::<f64>().ok();
+        let checked = match value.filter(|v| (-MAX_LIMIT..=MAX_LIMIT).contains(v)) {
+            None => Err(LimitError::NotANumber),
+            Some(value) => {
+                let (min, max) = match limit {
+                    Limit::Minimum => (value, max),
+                    Limit::Maximum => (min, value),
+                };
+                if min < max {
+                    Ok((min, max))
+                } else {
+                    Err(LimitError::NotBelow)
+                }
+            }
+        };
+        match checked {
+            Ok(limits) => {
+                ui.limits.insert(unit.to_owned(), limits);
+            }
+            Err(error) => {
+                self.refused = Some((unit.to_owned(), limit, text.to_owned(), error));
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AxisRow {
+    pub unit: String,
+    pub unit_text: String,
+    pub automatic: bool,
+    /// The texts of the two inputs.
+    pub min: String,
+    pub max: String,
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AxesDialog {
+    pub title: String,
+    pub automatic: String,
+    pub minimum: String,
+    pub maximum: String,
+    pub rows: Vec<AxisRow>,
+    pub close: String,
+}
+
+pub fn axes_dialog(locale: Locale, axes: &AxesUi, ui: &HistoryUi) -> AxesDialog {
+    // Every decimal shows: a confirm of the same text then keeps the limit.
+    let comma = locale.decimal(0.5, 1).contains(',');
+    let number = |value: f64| {
+        let text = value.to_string();
+        if comma { text.replace('.', ",") } else { text }
+    };
+    let rows = axes.units.iter().map(|(unit, shown)| {
+        let limits = ui.limits.get(unit);
+        let (min, max) = limits.unwrap_or(shown);
+        let mut row = AxisRow {
+            unit: unit.clone(),
+            unit_text: unit_text(unit).to_owned(),
+            automatic: limits.is_none(),
+            min: number(*min),
+            max: number(*max),
+            reason: None,
+        };
+        if let Some((refused, limit, text, error)) = &axes.refused
+            && refused == unit
+        {
+            match limit {
+                Limit::Minimum => row.min.clone_from(text),
+                Limit::Maximum => row.max.clone_from(text),
+            }
+            row.reason = Some(locale.tr(match error {
+                LimitError::NotBelow => "history.axes.not_below",
+                LimitError::NotANumber => "history.axes.not_a_number",
+            }));
+        }
+        row
+    });
+    AxesDialog {
+        title: locale.tr("history.axes.title"),
+        automatic: locale.tr("history.axes.automatic"),
+        minimum: locale.tr("history.axes.minimum"),
+        maximum: locale.tr("history.axes.maximum"),
+        rows: rows.collect(),
+        close: locale.tr("history.close"),
+    }
+}
+
 /// A command of the menu "Chart".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChartCommand {
+    AxisLimits,
     Export,
     Delete,
 }
@@ -267,6 +496,7 @@ pub fn chart_menu(locale: Locale, ui: &HistoryUi, open: bool, busy: bool) -> Vec
     };
     let export = blocked.or((!shown).then_some("history.select_to_export"));
     [
+        (ChartCommand::AxisLimits, "history.axes.title", None),
         (ChartCommand::Export, "history.export.title", export),
         (ChartCommand::Delete, "history.delete.title", blocked),
     ]

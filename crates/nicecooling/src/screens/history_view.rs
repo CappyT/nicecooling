@@ -240,8 +240,13 @@ impl ScreenView {
                     );
                     for series_index in &chart.series {
                         if let Some(series) = model.series.get(*series_index) {
-                            chart_card =
-                                chart_card.child(self.legend_row(*series_index, series, p, cx));
+                            chart_card = chart_card.child(self.legend_row(
+                                *series_index,
+                                series,
+                                p,
+                                window,
+                                cx,
+                            ));
                         }
                     }
                     content = content.child(chart_card);
@@ -270,11 +275,12 @@ impl ScreenView {
         index: usize,
         series: &SeriesModel,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let view = cx.entity();
         let sensor = series.sensor.clone();
-        let color = series_color(series.color, p);
+        let mark = self.color_mark(series, p, window, cx);
         h_flex()
             .id(("legend", index))
             .w_full()
@@ -295,27 +301,25 @@ impl ScreenView {
                     cx.notify();
                 })
             })
+            .child(mark)
             .child(
-                div()
-                    .w(px(16.))
-                    .h(px(3.))
-                    .flex_none()
-                    .rounded_full()
-                    .bg(color),
-            )
-            .child(
-                h_flex()
+                v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(9.))
-                    .child(heading(series.legend.name.clone()).truncate())
-                    .children(
-                        series
-                            .legend
-                            .tags
-                            .iter()
-                            .map(|text| tag(text.clone(), TagKind::Neutral, p)),
-                    ),
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .gap(px(9.))
+                            .child(heading(series.legend.name.clone()).truncate())
+                            .children(
+                                series
+                                    .legend
+                                    .tags
+                                    .iter()
+                                    .map(|text| tag(text.clone(), TagKind::Neutral, p)),
+                            ),
+                    )
+                    .children(series.legend.caption.clone().map(|text| caption(text, p))),
             )
             .child(div().flex_none().child(series.legend.value.clone()))
             .child(caption(series.legend.extremes.clone(), p).flex_none())

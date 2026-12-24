@@ -26,15 +26,18 @@ use crate::icons::{NcIcon, icon};
 use crate::screen_view::{InputKey, ScreenView};
 use crate::screens::Notice;
 use crate::screens::controls::act;
+use crate::screens::history::{SeriesModel, series_color};
 use crate::screens::history_tools::{
-    ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, ViewCommand,
-    ViewDialog, ViewDialogModel, ViewMenu, chart_menu, confirm_view_dialog, delete_data_dialog,
-    export_dialog, export_notice, export_row, save_view, shown_columns, view_dialog,
+    AxesDialog, AxesUi, ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning,
+    ExportUi, Limit, StylePopover, StyleUi, ViewCommand, ViewDialog, ViewDialogModel, ViewMenu,
+    axes_dialog, chart_menu, confirm_view_dialog, delete_data_dialog, export_dialog, export_notice,
+    export_row, save_view, shown_columns, style_popover, view_dialog,
 };
 use crate::screens::settings::StoreState;
 use crate::screens::settings_view::{delete_dialog, read_count};
 use crate::screens::ui::{
-    caption, label, modal, popover, seg, seg_item, select_trigger, with_menu, with_popover,
+    caption, label, modal, modal_of, popover, seg, seg_item, select_trigger, with_menu,
+    with_popover,
 };
 use crate::tokens::Palette;
 
@@ -284,6 +287,239 @@ impl ScreenView {
         .into_any_element()
     }
 
+    /// "Axis limits": open the dialog for the units of the shown charts.
+    pub fn open_axes(&mut self, cx: &mut Context<Self>) {
+        let model = self.history_model(cx);
+        self.tools.axes = Some(AxesUi::new(&model.charts));
+        cx.notify();
+    }
+
+    fn axes_modal(
+        &mut self,
+        dialog: &AxesDialog,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let mut body: Vec<AnyElement> = Vec::new();
+        for row in &dialog.rows {
+            let mut limits = h_flex().gap(px(12.));
+            for (limit, name, value) in [
+                (Limit::Minimum, &dialog.minimum, &row.min),
+                (Limit::Maximum, &dialog.maximum, &row.max),
+            ] {
+                let key = InputKey::AxisLimit(row.unit.clone(), limit);
+                let input = self.input(key, value, "", window, cx);
+                limits = limits.child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(caption(name.clone(), p))
+                        .child(
+                            Self::field_input(&input, None, true, p)
+                                .disabled(row.automatic)
+                                .when(row.automatic, |input| input.opacity(0.5)),
+                        ),
+                );
+            }
+            let (view, unit) = (view.clone(), row.unit.clone());
+            body.push(
+                v_flex()
+                    .gap(px(6.))
+                    .child(
+                        h_flex()
+                            .gap(px(12.))
+                            .child(
+                                label(row.unit_text.clone())
+                                    .flex_1()
+                                    .font_weight(FontWeight::BOLD),
+                            )
+                            .child(div().flex_none().child(dialog.automatic.clone()))
+                            .child(
+                                Switch::new(SharedString::from(format!("axis-auto-{unit}")))
+                                    .checked(row.automatic)
+                                    .on_click(move |on, _, cx| {
+                                        let on = *on;
+                                        view.update(cx, |this, cx| {
+                                            if let Some(axes) = &mut this.tools.axes {
+                                                axes.set_automatic(&mut this.history, &unit, on);
+                                            }
+                                            cx.notify();
+                                        })
+                                    }),
+                            ),
+                    )
+                    .child(limits)
+                    .children(
+                        row.reason
+                            .clone()
+                            .map(|text| caption(text, p).text_color(p.alarm)),
+                    )
+                    .into_any_element(),
+            );
+        }
+        modal_of(
+            480.,
+            dialog.title.clone(),
+            "",
+            body,
+            vec![
+                Self::button("history-axes-close", dialog.close.clone())
+                    .on_click(act(&view, |this, _, _| this.tools.axes = None))
+                    .into_any_element(),
+            ],
+            p,
+        )
+        .into_any_element()
+    }
+
+    /// The color mark of a legend row, with the style popover under it.
+    pub(crate) fn color_mark(
+        &mut self,
+        series: &SeriesModel,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let sensor = series.sensor.clone();
+        let open = self
+            .tools
+            .style
+            .clone()
+            .filter(|style| style.sensor == sensor);
+        let popover = open.map(|style| {
+            let locale = self.model.read(cx).locale;
+            let model = style_popover(locale, &style, &self.history);
+            self.style_popover(&model, p, window, cx)
+        });
+        let is_open = popover.is_some();
+        let mark = div()
+            .id(SharedString::from(format!("color-mark-{sensor}")))
+            .debug_selector({
+                let name = format!("color-mark-{sensor}");
+                move || name
+            })
+            .w(px(24.))
+            .h(px(22.))
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .w_full()
+                    .h(px(f32::from(series.width).max(3.)))
+                    .rounded_full()
+                    .bg(series_color(series.color, p)),
+            )
+            // The row under the mark hides the Series: this click does not reach it.
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                view.update(cx, |this, cx| {
+                    this.tools.style = (!is_open).then(|| StyleUi::new(&this.history, &sensor));
+                    cx.notify();
+                });
+            });
+        with_popover(mark, popover, Self::dismiss(&cx.entity()))
+            .flex_none()
+            .into_any_element()
+    }
+
+    fn style_popover(
+        &mut self,
+        model: &StylePopover,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let mut swatches = h_flex().gap(px(6.));
+        for (color, selected) in &model.swatches {
+            let color = *color;
+            swatches = swatches.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "swatch-{}",
+                        String::from(color)
+                    )))
+                    .size(px(24.))
+                    .rounded(px(6.))
+                    .bg(series_color(color, p))
+                    .border_2()
+                    .border_color(if *selected {
+                        p.accent_bg
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .cursor_pointer()
+                    .on_click(act(&view, move |this, _, _| {
+                        if let Some(style) = &mut this.tools.style {
+                            style.set_series_color(&mut this.history, color);
+                        }
+                    })),
+            );
+        }
+        let input = self.input(InputKey::SeriesColor, &model.custom, "#RRGGBB", window, cx);
+        let mut widths = seg("style-width", p, window, cx);
+        for (width, selected) in &model.widths {
+            let width = *width;
+            widths = widths.child(
+                seg_item(
+                    SharedString::from(format!("style-width-{width}")),
+                    width.to_string(),
+                    *selected,
+                    true,
+                    p,
+                    window,
+                    cx,
+                )
+                .px(px(10.))
+                .on_click(act(&view, move |this, _, _| {
+                    if let Some(style) = &this.tools.style {
+                        this.history.setup_mut(&style.sensor).width = width;
+                    }
+                })),
+            );
+        }
+        let fill = Switch::new("style-fill").checked(model.fill).on_click({
+            let view = view.clone();
+            move |on, _, cx| {
+                let on = *on;
+                view.update(cx, |this, cx| {
+                    if let Some(style) = &this.tools.style {
+                        this.history.setup_mut(&style.sensor).fill = on;
+                    }
+                    cx.notify();
+                })
+            }
+        });
+        popover(p)
+            .id("style-popover")
+            .w(px(280.))
+            .p(px(12.))
+            .gap(px(9.))
+            .debug_selector(|| "style-popover".to_owned())
+            // A press in the popover is no click on the legend row.
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(caption(model.color_label.clone(), p))
+            .child(swatches)
+            .child(caption(model.custom_label.clone(), p))
+            .child(Self::field_input(&input, None, true, p))
+            .children(
+                model
+                    .reason
+                    .clone()
+                    .map(|text| caption(text, p).text_color(p.alarm)),
+            )
+            .children(model.caption.clone().map(|text| caption(text, p)))
+            .child(dialog_row(
+                model.width_label.clone(),
+                h_flex().gap(px(6.)).child(widths).child(caption("px", p)),
+            ))
+            .child(dialog_row(model.fill_label.clone(), fill))
+            .into_any_element()
+    }
+
     /// The menu button "Chart" at the end of the toolbar.
     pub(crate) fn chart_menu_button(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let locale = self.model.read(cx).locale;
@@ -303,6 +539,7 @@ impl ScreenView {
                     move |this, _, cx| {
                         this.tools.menu_open = false;
                         match command {
+                            ChartCommand::AxisLimits => this.open_axes(cx),
                             ChartCommand::Export => this.open_export(cx),
                             ChartCommand::Delete => this.open_delete_data(cx),
                         }
@@ -363,6 +600,10 @@ impl ScreenView {
                 let dialog = view_dialog(locale, &open, &self.history, store);
                 dialogs.push(self.view_modal(&dialog, p, window, cx));
             }
+        }
+        if let Some(axes) = &self.tools.axes {
+            let dialog = axes_dialog(locale, axes, &self.history);
+            dialogs.push(self.axes_modal(&dialog, p, window, cx));
         }
         if let Some(dialog) = export {
             dialogs.push(self.export_modal(&dialog, p, window, cx));
@@ -738,6 +979,7 @@ impl ScreenView {
     /// Close the dialogs of the history: Escape. It does not stop an export.
     pub(crate) fn close_history_dialogs(&mut self) {
         self.tools.view_dialog = None;
+        self.tools.axes = None;
         self.tools.export = None;
         self.tools.delete = None;
         self.settings_ui.confirm = None;
