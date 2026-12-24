@@ -439,6 +439,10 @@ A chart Tile SHALL draw each Tile limit that it has as a dashed horizontal line 
 - **WHEN** the line of that Tile passed 36 ten minutes ago and the newest live value is 33
 - **THEN** the Tile is in no limit state
 
+#### Scenario: Very large limit
+- **WHEN** a chart Tile has a warning limit above 3333333333333333333333 and its sensor has the value 31.4
+- **THEN** the chart draws with 8 grid lines or fewer and the app stays in use
+
 ### Requirement: Sensor without a value
 A Tile whose sensor has no value SHALL show "--" without a unit and the icon of a missing value. A gauge and a bar SHALL have no filled part. The line of a chart SHALL end where the value stopped. The Tile SHALL be in no limit state. The other Tiles SHALL stay live.
 

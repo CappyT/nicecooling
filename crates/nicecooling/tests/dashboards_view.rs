@@ -532,6 +532,24 @@ fn chart_tile_has_its_line_after_the_first_read(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn chart_with_an_extreme_limit_draws(cx: &mut TestAppContext) {
+    let dir = Dir::new("view-extreme");
+    for limit in [3_333_333_333_333_333_333_333., -1e17, f64::MAX, f64::MIN] {
+        // With the value labels of the axis, and without them.
+        let mut tiles = vec![chart((0, 0)), chart((0, 3))];
+        tiles[1].row_span = 2;
+        for tile in &mut tiles {
+            tile.warning = over(limit);
+        }
+        let mut desk = open(cx, &live(), one(tiles));
+        assert!(desk.find("tile-0-3").is_some(), "{limit:e} with no line");
+        store_history(&mut desk, &dir);
+        desk.draw();
+        assert!(entry(&mut desk).expect("a read").2 >= 100, "{limit:e}");
+    }
+}
+
+#[gpui::test]
 fn chart_read_does_not_run_in_the_frame(cx: &mut TestAppContext) {
     let dir = Dir::new("view-frame");
     let mut desk = open(cx, &live(), one(vec![chart((0, 0))]));

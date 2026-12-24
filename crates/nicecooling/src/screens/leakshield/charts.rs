@@ -243,17 +243,35 @@ fn nice_step(span: f64) -> f64 {
         }
 }
 
+/// The largest value of an axis. The difference of two numbers of this size is finite.
+const AXIS_MAX: f64 = f64::MAX / 8.0;
+/// The smallest span of an axis, relative to the size of its values. An `f64` has about 16
+/// digits, so a step of a smaller span can be lost in the value.
+const AXIS_SPAN: f64 = 1e-9;
+/// More steps than `nice_step` gives: `powf` can round a step down.
+const AXIS_STEPS: usize = 8;
+
 /// The lowest grid value, the step and the number of steps of a value axis for `low..high`.
+/// Each result is finite for each finite value: a Tile limit is a free number of the user.
 pub fn value_axis(low: f64, high: f64) -> (f64, f64, usize) {
-    let (low, high) = if high - low < 1e-9 {
-        (low - 1.0, high + 1.0)
+    let low = low.clamp(-AXIS_MAX, AXIS_MAX);
+    let high = high.clamp(-AXIS_MAX, AXIS_MAX);
+    let span = AXIS_SPAN * low.abs().max(high.abs());
+    let (low, high) = if high - low < span.max(1e-9) {
+        let pad = span.max(1.0);
+        (low - pad, high + pad)
     } else {
         (low, high)
     };
     let step = nice_step(high - low);
     let first = (low / step).floor() * step;
-    let count = (((high - first) / step).ceil() as usize).max(1);
+    let count = (((high - first) / step).ceil() as usize).clamp(1, AXIS_STEPS);
     (first, step, count)
+}
+
+/// The place of a value on its axis: 0 at the lowest grid value, 1 at the highest one.
+pub fn axis_place(value: f64, (first, step, count): (f64, f64, usize)) -> f32 {
+    ((value - first) / (step * count as f64)).clamp(0.0, 1.0) as f32
 }
 
 fn tick_text(value: f64, step: f64) -> String {
@@ -299,8 +317,7 @@ pub fn time_chart(chart: TimeChart, color: Hsla, p: &Palette) -> AnyElement {
             } else {
                 (0.0, 1.0, 3)
             };
-            let last = first + step * count as f64;
-            let y = |v: f64| bottom - ((v - first) / (last - first)) as f32 * (bottom - top);
+            let y = |v: f64| bottom - axis_place(v, (first, step, count)) * (bottom - top);
             let x = |t: f64| {
                 if t1 > t0 {
                     left + ((t - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32 * (right - left)

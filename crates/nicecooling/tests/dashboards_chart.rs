@@ -9,6 +9,7 @@ use nicecooling::history::db::HistoryDb;
 use nicecooling::history::query::{ChartPoint, Resolution, SeriesData, time_buckets};
 use nicecooling::i18n::EN;
 use nicecooling::screens::dashboards::{Plot, TileView};
+use nicecooling::screens::leakshield::charts::{axis_place, value_axis};
 use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::{NOW_US, full};
 use support::graphs::Dir;
@@ -322,4 +323,90 @@ fn chart_of_3x2_has_no_axis_label() {
     assert!(!plot(None, 3, 3).y_labels);
     assert!(!plot(None, 6, 2).y_labels);
     assert!(plot(None, 4, 3).y_labels);
+}
+
+/// The axis has a few steps, and every number of it is finite.
+fn check_axis(low: f64, high: f64) {
+    let (first, step, count) = value_axis(low, high);
+    let last = first + step * count as f64;
+    let text = format!("{low:e} to {high:e}: {first:e} + {count} x {step:e}");
+    assert!((1..=8).contains(&count), "{text}");
+    assert!(first.is_finite() && step.is_finite(), "{text}");
+    assert!((last - first).is_finite() && last > first, "{text}");
+    for value in [low, high, -f64::MAX, f64::MAX] {
+        let place = axis_place(value, (first, step, count));
+        assert!(
+            (0.0..=1.0).contains(&place),
+            "{value:e} is at {place} in {text}"
+        );
+    }
+}
+
+#[test]
+fn axis_of_extreme_values_has_a_few_steps() {
+    let sizes = [
+        1e9,
+        1e15,
+        9_007_199_254_740_993.0,
+        1e17,
+        3_333_333_333_333_333_333_333.0,
+        1e100,
+        1e300,
+        f64::MAX,
+    ];
+    for size in sizes {
+        for value in [size, -size] {
+            check_axis(value, value);
+            check_axis(value.min(31.4), value.max(31.4));
+            check_axis(value, f64::from_bits(value.to_bits() + 1).max(value));
+            check_axis(
+                value.min(value * 1.000_000_1),
+                value.max(value * 1.000_000_1),
+            );
+        }
+        check_axis(-size, size);
+    }
+    // Every whole number of 9 between 17 and 40 digits, and its neighbors.
+    for power in 17..40 {
+        let value = 10f64.powi(power) / 3.0;
+        check_axis(value, value);
+        check_axis(31.4, value);
+    }
+}
+
+#[test]
+fn axis_of_a_very_small_span_has_a_few_steps() {
+    for base in [0.0, 31.4, -31.4, 450.0, 2840.0] {
+        for span in [
+            0.0,
+            f64::MIN_POSITIVE,
+            1e-300,
+            1e-12,
+            9e-10,
+            1.1e-9,
+            1e-8,
+            1e-3,
+        ] {
+            check_axis(base, base + span);
+            check_axis(base - span, base);
+        }
+    }
+}
+
+#[test]
+fn place_on_the_axis() {
+    let axis = value_axis(212.0, 350.0);
+    assert_eq!(axis_place(200.0, axis), 0.0);
+    assert_eq!(axis_place(275.0, axis), 0.5);
+    assert_eq!(axis_place(350.0, axis), 1.0);
+}
+
+#[test]
+fn axis_of_normal_values_does_not_change() {
+    assert_eq!(value_axis(212.0, 350.0), (200.0, 50.0, 3));
+    assert_eq!(value_axis(300.0, 300.0), (299.0, 1.0, 2));
+    assert_eq!(value_axis(0.0, 0.0), (-1.0, 1.0, 2));
+    assert_eq!(value_axis(2840.0, 2840.0), (2839.0, 1.0, 2));
+    assert_eq!(value_axis(31.0, 40.0), (30.0, 5.0, 2));
+    assert_eq!(value_axis(-20.0, 12_000.0), (-5000.0, 5000.0, 4));
 }
