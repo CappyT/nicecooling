@@ -4,6 +4,7 @@
 
 use crate::history::query::{ChartPoint, Resolution};
 use crate::history::views::SeriesColor;
+use crate::i18n::Locale;
 use crate::model::Severity;
 use crate::screens::history::{Axis, ChartModel, HistoryModel, SeriesModel, Side};
 
@@ -52,7 +53,7 @@ pub enum Shape {
 pub struct AxisLabels {
     pub side: Side,
     pub unit: String,
-    /// The decimals that keep two ticks different.
+    /// The decimals that the ticks need.
     pub digits: usize,
     /// The y and the value of each tick, from the top.
     pub ticks: Vec<(f32, f64)>,
@@ -205,6 +206,30 @@ fn series_shapes(series: &SeriesModel, axis: &Axis, scale: &Scale, shapes: &mut 
     }
 }
 
+/// The decimals of the ticks: as many as the four steps from `min` to `max` need, and at most the
+/// ones that show 1% of a step.
+fn tick_digits(min: f64, max: f64) -> usize {
+    let step = (max - min) / 4.0;
+    let most = (2.0 - step.log10().floor()).clamp(0.0, 6.0) as usize;
+    (0..most)
+        .find(|digits| {
+            let scale = 10_f64.powi(*digits as i32);
+            [min, step].iter().all(|value| {
+                let scaled = value * scale;
+                (scaled - scaled.round()).abs() < 1e-6 * step * scale
+            })
+        })
+        .unwrap_or(most)
+}
+
+/// The labels of the ticks of an axis.
+pub fn tick_texts(axis: &AxisLabels, locale: Locale) -> Vec<String> {
+    axis.ticks
+        .iter()
+        .map(|(_, value)| locale.decimal(*value, axis.digits))
+        .collect()
+}
+
 /// The middle of the widest gap, for a label of `width` px. `None` when no gap has room for it.
 pub fn gap_label_place(shapes: &[Shape], width: f32) -> Option<f32> {
     shapes
@@ -229,7 +254,7 @@ pub fn labels(model: &HistoryModel, chart: &ChartModel, size: (f32, f32)) -> Lab
             .map(|axis| AxisLabels {
                 side: axis.side,
                 unit: axis.unit_text.clone(),
-                digits: usize::from(axis.max - axis.min < 8.0),
+                digits: tick_digits(axis.min, axis.max),
                 ticks: (0..=4)
                     .map(|step| {
                         let fraction = f64::from(step) / 4.0;

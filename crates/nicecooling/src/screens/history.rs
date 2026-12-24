@@ -495,25 +495,31 @@ pub struct HistoryModel {
     pub notes: Vec<Note>,
 }
 
-/// A nice y range for a unit.
-fn nice_range(min: f64, max: f64) -> (f64, f64) {
+/// The limits of an automatic axis: four equal steps of 1, 2, 2.5 or 5 times a power of ten that hold
+/// the values. The least step is 0.5.
+pub fn nice_range(min: f64, max: f64) -> (f64, f64) {
     if !min.is_finite() || !max.is_finite() {
         return (0.0, 1.0);
     }
-    let span = (max - min).max(1.0);
-    let step = if span > 200.0 {
-        50.0
-    } else if span > 50.0 {
-        10.0
-    } else if span > 10.0 {
-        5.0
-    } else {
-        1.0
-    };
-    (
-        (min / step).floor() * step - step,
-        (max / step).ceil() * step + step,
-    )
+    let mut decade = 0.1;
+    loop {
+        for factor in [1.0, 2.0, 2.5, 5.0] {
+            let step = decade * factor;
+            if step < 0.5 {
+                continue;
+            }
+            // The middle step is nearest to the middle of the values.
+            let mut low = ((min + max) / 2.0 / step).round() - 2.0;
+            if min >= 0.0 {
+                low = low.max(0.0);
+            }
+            let (low, high) = (low * step, (low + 4.0) * step);
+            if low <= min && max <= high {
+                return (low, high);
+            }
+        }
+        decade *= 10.0;
+    }
 }
 
 impl HistoryModel {

@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Bounds, Context, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, ScrollEvent, SharedString, Window, canvas, div, px, size,
+    AnyElement, Bounds, Context, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, SharedString, Window, canvas, div, px, size,
 };
 use gpui_component::{Disableable as _, h_flex, v_flex};
 
@@ -17,20 +17,21 @@ use crate::screens::history::{
     ChartModel, HistoryModel, HistoryState, SeriesModel, Side, missing_rows, picker_rows_with,
     series_color,
 };
-use crate::screens::history_layout::{Ink, Shape, gap_label_place, labels, layout};
+use crate::screens::history_layout::{Ink, Shape, gap_label_place, labels, layout, tick_texts};
 use crate::screens::history_tools::{NoteMenu, NoteUi, note_tooltip, time_at, view_menu};
 use crate::screens::leakshield::charts::{paint_text, row_center, shape_with};
 use crate::screens::sensors_view::PickRow;
 use crate::screens::ui::{
     TagKind, Tip as _, caption, card, heading, notice_of, page, seg, seg_item, select_trigger,
-    severity_icon, tag, with_popover,
+    severity_icon, tag, text_width, with_popover,
 };
 use crate::tokens::Palette;
 use crate::widgets::paint::{at, hatch, polygon, polyline, rect, trace};
 
 const CHART_HEIGHT: f32 = 340.0;
-const LEFT: f32 = 44.0;
-const RIGHT: f32 = 44.0;
+/// The least width of the column of the values at each side of a plot, and its gap to the plot.
+const VALUES: f32 = 44.0;
+const VALUES_GAP: f32 = 8.0;
 /// The row over the plot: the units and the icons of the markers.
 const TOP: f32 = 22.0;
 const BOTTOM: f32 = 26.0;
@@ -232,13 +233,27 @@ impl ScreenView {
             }
             HistoryState::Ready => {
                 // Each chart is a card: the plot, then the legend rows of its series.
+                // Every chart has the same columns: one place of the pointer is one time.
+                let columns = [Side::Left, Side::Right].map(|side| {
+                    let texts = model
+                        .charts
+                        .iter()
+                        .flat_map(|chart| labels(&model, chart, (1.0, 1.0)).axes)
+                        .filter(|axis| axis.side == side)
+                        .flat_map(|axis| tick_texts(&axis, locale));
+                    texts
+                        .map(|text| text_width(window, &text, 12., FontWeight::NORMAL))
+                        .fold(VALUES - VALUES_GAP, f32::max)
+                        .ceil()
+                        + VALUES_GAP
+                });
                 for (index, chart) in model.charts.iter().enumerate() {
                     let mut chart_card = card(p).child(
                         div()
                             .px(px(18.))
                             .pt(px(12.))
                             .pb(px(12.))
-                            .child(self.history_chart(index, chart, &model, p, cx)),
+                            .child(self.history_chart(index, chart, &model, columns, p, cx)),
                     );
                     for series_index in &chart.series {
                         if let Some(series) = model.series.get(*series_index) {
@@ -334,6 +349,7 @@ impl ScreenView {
         index: usize,
         chart: &ChartModel,
         model: &HistoryModel,
+        [left, right]: [f32; 2],
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -408,8 +424,8 @@ impl ScreenView {
             .id(("history-area", index))
             .debug_selector(move || format!("history-plot-{index}"))
             .absolute()
-            .left(px(LEFT))
-            .right(px(RIGHT))
+            .left(px(left))
+            .right(px(right))
             .top(px(TOP))
             .bottom(px(BOTTOM))
             .child(paint);
@@ -426,12 +442,17 @@ impl ScreenView {
         let labels = labels(model, chart, (1.0, CHART_HEIGHT - TOP - BOTTOM));
         // The y axes: one for each unit, at most two.
         for axis in &labels.axes {
-            for (y, value) in &axis.ticks {
+            let column = match axis.side {
+                Side::Left => left,
+                Side::Right => right,
+            };
+            for ((y, _), text) in axis.ticks.iter().zip(tick_texts(axis, locale)) {
                 let label = div()
                     .absolute()
                     .top(px(TOP - 8.0 + y))
-                    .w(px(LEFT - 8.0))
-                    .child(locale.decimal(*value, axis.digits));
+                    .w(px(column - VALUES_GAP))
+                    .whitespace_nowrap()
+                    .child(text);
                 frame = frame.child(match axis.side {
                     Side::Left => label.left(px(0.)).text_right(),
                     Side::Right => label.right(px(0.)),
@@ -444,8 +465,8 @@ impl ScreenView {
                 .debug_selector(move || selector)
                 .child(axis.unit.clone());
             frame = frame.child(match axis.side {
-                Side::Left => title.left(px(LEFT + 6.0)),
-                Side::Right => title.right(px(RIGHT + 6.0)),
+                Side::Left => title.left(px(left + 6.0)),
+                Side::Right => title.right(px(right + 6.0)),
             });
         }
         // The x axis: 5 times.
@@ -459,8 +480,8 @@ impl ScreenView {
             frame = frame.child(
                 div()
                     .absolute()
-                    .left(px(LEFT))
-                    .right(px(RIGHT))
+                    .left(px(left))
+                    .right(px(right))
                     .bottom(px(4.))
                     .child(
                         div()
@@ -480,8 +501,8 @@ impl ScreenView {
                 div()
                     .id(("marker", marker_index))
                     .absolute()
-                    .left(px(LEFT))
-                    .right(px(RIGHT))
+                    .left(px(left))
+                    .right(px(right))
                     .top(px(0.))
                     .child(
                         div()
@@ -595,8 +616,8 @@ impl ScreenView {
         // The icon of a Note is over the plot: a click on it opens the Note.
         let mut icons = div()
             .absolute()
-            .left(px(LEFT))
-            .right(px(RIGHT))
+            .left(px(left))
+            .right(px(right))
             .bottom(px(BOTTOM))
             .h(px(20.));
         for (note, x) in model.notes.iter().zip(&labels.notes) {
@@ -631,8 +652,8 @@ impl ScreenView {
             .child(
                 div()
                     .absolute()
-                    .left(px(LEFT))
-                    .right(px(RIGHT))
+                    .left(px(left))
+                    .right(px(right))
                     .top(px(TOP))
                     .h(px(0.))
                     .children(menu),

@@ -19,7 +19,9 @@ use crate::screens::format::{clock, date_time, unit_text};
 use crate::screens::history::{
     ChartModel, HistoryModel, HistoryUi, SeriesModel, Side, series_color,
 };
-use crate::screens::history_layout::{Ink, Labels, Shape, gap_label_place, layout};
+use crate::screens::history_layout::{
+    Ink, Labels, Shape, gap_label_place, labels, layout, tick_texts,
+};
 use crate::screens::history_tools::range_text;
 use crate::tokens::Palette;
 
@@ -34,7 +36,7 @@ const CONTENT: (f32, f32) = (1824.0, 984.0);
 const TITLE_HEIGHT: f32 = 64.0;
 /// Between two charts, and between the last chart and the legend.
 const GAP: f32 = 24.0;
-/// The columns of the value labels, the row over the plot with the units and the marker icons, and
+/// The least width of the columns of the value labels, the row over the plot with the units and the marker icons, and
 /// the row of the times.
 const VALUE_WIDTH: f32 = 72.0;
 const UNIT_HEIGHT: f32 = 24.0;
@@ -222,9 +224,8 @@ impl Svg<'_> {
                 Side::Right => (width + 8.0, "start"),
             };
             self.label((x, -14.0), 16.0, anchor, dim, &axis.unit);
-            for (y, value) in &axis.ticks {
-                let value = locale.decimal(*value, axis.digits);
-                self.label((x, y + 5.5), 16.0, anchor, dim, &value);
+            for ((y, _), text) in axis.ticks.iter().zip(tick_texts(axis, locale)) {
+                self.label((x, y + 5.5), 16.0, anchor, dim, &text);
             }
         }
         let dates = model.window.1 - model.window.0 > 2 * 24 * 3600;
@@ -261,12 +262,21 @@ impl Svg<'_> {
     }
 
     fn chart(&mut self, model: &HistoryModel, chart: &ChartModel, y: f32, height: f32, l: Locale) {
+        // A figure is wider than the mean character.
+        let columns = [Side::Left, Side::Right].map(|side| {
+            let axes = labels(model, chart, (1.0, 1.0)).axes;
+            let texts = axes.iter().filter(|axis| axis.side == side);
+            texts
+                .flat_map(|axis| tick_texts(axis, l))
+                .map(|text| text.chars().count() as f32 * 16.0 * 0.62 + 8.0)
+                .fold(VALUE_WIDTH, f32::max)
+        });
         let size = (
-            CONTENT.0 - 2.0 * VALUE_WIDTH,
+            CONTENT.0 - columns[0] - columns[1],
             height - UNIT_HEIGHT - TIME_HEIGHT,
         );
         let drawn = layout(model, chart, size);
-        let place = (MARGIN + VALUE_WIDTH, y + UNIT_HEIGHT);
+        let place = (MARGIN + columns[0], y + UNIT_HEIGHT);
         self.line(format_args!(
             r#"<g class="chart" transform="translate({} {})">"#,
             place.0, place.1

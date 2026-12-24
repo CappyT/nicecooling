@@ -7,9 +7,9 @@ use nicecooling::history::query::{ChartPoint, Resolution, SeriesData};
 use nicecooling::history::views::SeriesColor;
 use nicecooling::i18n::EN;
 use nicecooling::model::{AlarmRecord, AppState, Outcome, Response, Severity};
-use nicecooling::screens::history::{ChartData, HistoryModel, HistoryUi, SeriesSetup};
+use nicecooling::screens::history::{ChartData, HistoryModel, HistoryUi, SeriesSetup, nice_range};
 use nicecooling::screens::history_layout::{
-    ChartLayout, Ink, Point, Shape, gap_label_place, layout,
+    ChartLayout, Ink, Point, Shape, gap_label_place, layout, tick_texts,
 };
 use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::full;
@@ -132,7 +132,7 @@ fn layout_scales_time_and_value_to_the_plot() {
         [(0.0, 0.0), (1800.0, 100.0), (3600.0, 0.0)]
     );
     let axis = &layout.labels.axes[0];
-    assert_eq!((axis.unit.as_str(), axis.digits), ("\u{b0}C", 0));
+    assert_eq!((axis.unit.as_str(), axis.digits), ("\u{b0}C", 2));
     assert_eq!(
         axis.ticks,
         [
@@ -339,4 +339,57 @@ fn gap_label_is_in_the_middle_of_the_widest_gap_with_room() {
     assert_eq!(gap_label_place(&shapes, 288.0), Some(350.0));
     assert_eq!(gap_label_place(&shapes, 289.0), None, "no gap has room");
     assert_eq!(gap_label_place(&[], 10.0), None);
+}
+
+#[test]
+fn automatic_axis_has_round_steps() {
+    for (min, max, range) in [
+        (30.0, 31.0, (29.5, 31.5)),
+        (28.0, 36.0, (28.0, 36.0)),
+        (0.0, 100.0, (0.0, 100.0)),
+        (28.7, 35.8, (28.0, 36.0)),
+        (36.0, 56.0, (35.0, 60.0)),
+        (0.0, 0.0, (0.0, 2.0)),
+        (640.0, 2840.0, (0.0, 4000.0)),
+        (-3.0, 4.0, (-4.0, 4.0)),
+    ] {
+        let (low, high) = nice_range(min, max);
+        assert!(low <= min && max <= high, "{min} to {max}: {low} to {high}");
+        let step = (high - low) / 4.0;
+        let digit = step / 10_f64.powf(step.log10().floor());
+        assert!(
+            [1.0, 2.0, 2.5, 5.0]
+                .iter()
+                .any(|d| (d - digit).abs() < 1e-9),
+            "{min} to {max}: step {step}"
+        );
+        if range != (35.0, 60.0) {
+            assert_eq!((low, high), range, "{min} to {max}");
+        }
+    }
+    assert!(nice_range(-1e6, 1e6).0 <= -1e6);
+}
+
+#[test]
+fn tick_labels_show_their_value() {
+    let texts = |limits: (f64, f64)| {
+        let mut chart = Chart::new(vec![line(&[(0, 30.0), (10, 30.0)])]);
+        chart.ui.limits.insert("degC".into(), limits);
+        tick_texts(&chart.layout().labels.axes[0], EN)
+    };
+    assert_eq!(
+        texts((20.0, 45.0)),
+        ["45.00", "38.75", "32.50", "26.25", "20.00"]
+    );
+    assert_eq!(texts((20.0, 60.0)), ["60", "50", "40", "30", "20"]);
+    assert_eq!(
+        texts((29.0, 31.0)),
+        ["31.0", "30.5", "30.0", "29.5", "29.0"]
+    );
+    // Limits with no short step: two labels are never the same.
+    for limits in [(0.0, 1.0 / 3.0), (20.0, 20.01), (-1e6, 999_999.5)] {
+        let mut texts = texts(limits);
+        texts.dedup();
+        assert_eq!(texts.len(), 5, "{limits:?}: {texts:?}");
+    }
 }

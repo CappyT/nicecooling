@@ -329,7 +329,7 @@ fn png_corner_pixel_has_the_background_color_of_the_theme() {
 
 #[test]
 fn png_has_pixels_in_the_color_of_the_series() {
-    let mut ui = selecting(&FOUR);
+    let mut ui = selecting(&FOUR[..1]);
     let setup = ui.setup_mut(FOUR[0]);
     setup.color = Some(SeriesColor::Custom(0x3A_944A));
     setup.width = 4;
@@ -428,4 +428,16 @@ fn svg_gap_label_is_in_the_gap_or_away() {
     let mut model = model_of(&selecting(&FOUR), &full(), Resolution::Samples);
     model.gap_label = "x".repeat(80);
     assert!(!plain_svg(&model).contains(&"x".repeat(80)), "no room");
+}
+
+#[test]
+fn svg_column_of_the_values_has_room_for_long_labels() {
+    let mut ui = selecting(&FOUR[..1]);
+    ui.limits.insert("degC".into(), (-999_999.5, 1_000_000.0));
+    let svg = document(&ui);
+    let chart = lines(&svg, "class=\"chart\"")[0];
+    let start = chart.find("translate(").unwrap() + 10;
+    let x: f32 = chart[start..].split(' ').next().unwrap().parse().unwrap();
+    // "-999 999.500" at 16 px needs more than the 72 px of a short label.
+    assert!(x > 48.0 + 72.0 + 10.0, "{chart}");
 }

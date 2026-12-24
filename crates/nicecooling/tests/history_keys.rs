@@ -507,3 +507,18 @@ fn unit_labels_are_over_the_plot(cx: &mut TestAppContext) {
         assert!(place.bottom() <= plot.top(), "{unit}: {place:?}, {plot:?}");
     }
 }
+
+#[gpui::test]
+fn plot_makes_room_for_long_tick_labels(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "long-ticks", Language::English);
+    let desk = &mut rig.desk;
+    let before = desk.at("history-plot-0");
+    desk.view(|view, _| {
+        let limits = &mut view.history_ui().limits;
+        limits.insert("degC".into(), (-999_999.5, 1_000_000.0));
+    });
+    desk.draw();
+    let after = desk.at("history-plot-0");
+    assert!(after.left() > before.left() + gpui::px(10.));
+    assert_eq!(after.right(), before.right(), "the other axis is the same");
+}
