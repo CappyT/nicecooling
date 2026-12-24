@@ -33,6 +33,8 @@ impl MinuteAcc {
 /// A range that the user deleted. Its samples can still wait in the event channel.
 struct Deleted {
     range: HistoryRange,
+    /// The channel was empty once after the delete. One event can still be on its way then.
+    waited: bool,
     /// `None`: all sensors.
     scope: Option<Vec<String>>,
 }
@@ -161,7 +163,11 @@ impl HistoryWriter {
         range: HistoryRange,
         scope: Option<Vec<String>>,
     ) -> rusqlite::Result<(u64, u64)> {
-        let deleted = Deleted { range, scope };
+        let deleted = Deleted {
+            range,
+            waited: false,
+            scope,
+        };
         self.pending
             .retain(|row| !(range.contains(row.t) && deleted.holds(&row.sensor)));
         self.minutes
@@ -169,6 +175,13 @@ impl HistoryWriter {
         let rows = delete::delete_range(&self.db, range, deleted.scope.as_deref());
         self.deleted.push(deleted);
         rows
+    }
+
+    /// No event waits in the channel. The samples from before a delete are then behind, and a clock
+    /// that is set back can give a new sample a time of a deleted range.
+    pub(super) fn channel_empty(&mut self) {
+        self.deleted
+            .retain_mut(|deleted| !std::mem::replace(&mut deleted.waited, true));
     }
 
     /// Empty the store and the memory at the time `now`. A sample from before that time that
@@ -185,6 +198,7 @@ impl HistoryWriter {
                 from: i64::MIN,
                 to: now - 1,
             },
+            waited: false,
             scope: None,
         });
         self.db.delete_all(with_notes)

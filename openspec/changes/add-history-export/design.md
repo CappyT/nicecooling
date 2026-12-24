@@ -270,7 +270,7 @@ The range is the shown range. The scope is "Shown series" or "All series". The d
 
 The service thread runs the delete (H5). It first drops, from its memory, the Samples of the range that are not yet in the store and the minute sums that overlap the range.
 
-It also keeps the range and the scope. It drops each later Sample of the scope with a time in the range. Reason: events of the range can still wait in the event channel (H18). It forgets the range when a Sample with a later time arrives. A range that ends at the present time then leaves nothing that a later batch writes back.
+It also keeps the range and the scope. It drops each later Sample of the scope with a time in the range. Reason: events of the range can still wait in the event channel (H18). It forgets the range when a Sample with a later time arrives, and when no event waits in the channel: a clock that is set back can give new Samples a time of the range. A range that ends at the present time then leaves nothing that a later batch writes back.
 
 The minute in progress at the end of the range gets a new Minute row from the Samples after the range. That row holds only Samples that the user did not delete.
 

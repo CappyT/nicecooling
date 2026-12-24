@@ -1006,3 +1006,24 @@ fn range_delete_that_fails_in_the_middle_keeps_the_other_series() {
     let done = rig.request(request(T0, T0 + 599), T0 + 601).unwrap();
     assert_eq!((done.samples, done.minutes), (600, 10));
 }
+
+#[test]
+fn clock_set_back_after_a_delete_keeps_the_new_samples() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    rig.event(T0, T0);
+    rig.request(HistoryRequest::DeleteHistory { notes: false }, T0 + 50)
+        .unwrap();
+    rig.service.channel_empty();
+    // The event of the second before the delete was on its way.
+    rig.event(T0 + 49, T0 + 50);
+    rig.service.channel_empty();
+    // The clock goes back by 40 s.
+    for t in 11..=40 {
+        rig.event(T0 + t, T0 + t);
+        rig.service.channel_empty();
+    }
+    rig.service.step(StepInput::NoEvent, T0 + 60);
+    assert_eq!(sample_times(&path, "a"), (11..=40).collect::<Vec<_>>());
+}

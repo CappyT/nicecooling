@@ -220,6 +220,9 @@ pub fn spawn_history(
                 monotonic_s: started.elapsed().as_secs() as i64,
             };
             service.step(input, clock);
+            if events.is_empty() {
+                service.channel_empty();
+            }
         }
     });
 }

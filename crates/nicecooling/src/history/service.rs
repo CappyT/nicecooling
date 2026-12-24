@@ -153,6 +153,13 @@ impl HistoryService {
         }
     }
 
+    /// The caller found no waiting event after a step.
+    pub fn channel_empty(&mut self) {
+        if let Ok(writer) = &mut self.writer {
+            writer.channel_empty();
+        }
+    }
+
     fn record(&mut self, event: &DaemonEvent) {
         let (Ok(writer), DaemonEvent::Sensors(sample)) = (&mut self.writer, event) else {
             return;
