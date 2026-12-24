@@ -388,6 +388,7 @@ impl ScreenView {
 
         let mut area = div()
             .id(("history-area", index))
+            .debug_selector(move || format!("history-plot-{index}"))
             .absolute()
             .left(px(LEFT))
             .right(px(RIGHT))

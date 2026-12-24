@@ -718,7 +718,17 @@ pub fn with_popover(
     popover: Option<AnyElement>,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    anchored(control, popover, false, close)
+    anchored(control, popover, false, false, close)
+}
+
+/// `with_popover` for a control that can be near the lower edge of the window: the popover moves
+/// so that all of it is in the window.
+pub fn with_popover_in_window(
+    control: impl IntoElement,
+    popover: Option<AnyElement>,
+    close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    anchored(control, popover, false, true, close)
 }
 
 /// A control with its menu under it, at the right edge of the control. `close` is the one
@@ -728,13 +738,14 @@ pub fn with_menu(
     menu: Option<AnyElement>,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    anchored(control, menu, true, close)
+    anchored(control, menu, true, false, close)
 }
 
 fn anchored(
     control: impl IntoElement,
     popover: Option<AnyElement>,
     right: bool,
+    fit: bool,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
     let control_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
@@ -749,26 +760,28 @@ fn anchored(
         })
         .child(control)
         .children(popover.map(|popover| {
-            deferred(
-                div()
-                    .absolute()
-                    .top(relative(1.))
-                    .map(|place| {
-                        if right {
-                            place.right_0()
-                        } else {
-                            place.left_0()
-                        }
-                    })
-                    .pt(px(3.))
-                    .on_mouse_down_out(move |event, window, cx| {
-                        if !control_bounds.get().contains(&event.position) {
-                            close(event, window, cx);
-                        }
-                    })
-                    .child(popover),
-            )
-            .with_priority(1)
+            let place = div().absolute().top(relative(1.)).map(|place| {
+                if right {
+                    place.right_0()
+                } else {
+                    place.left_0()
+                }
+            });
+            let close = move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+                if !control_bounds.get().contains(&event.position) {
+                    close(event, window, cx);
+                }
+            };
+            let place = if fit {
+                place.child(
+                    gpui::anchored()
+                        .snap_to_window_with_margin(px(8.))
+                        .child(div().pt(px(3.)).on_mouse_down_out(close).child(popover)),
+                )
+            } else {
+                place.pt(px(3.)).on_mouse_down_out(close).child(popover)
+            };
+            deferred(place).with_priority(1)
         }))
 }
 

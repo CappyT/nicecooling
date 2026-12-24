@@ -260,3 +260,37 @@ fn card_history_fits_in_each_language_at_1100_px(cx: &mut TestAppContext) {
         fits(desk, "modal-dialog", &buttons, language);
     }
 }
+
+#[gpui::test]
+fn popovers_of_the_chart_stay_in_the_window(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "popover-place", Language::English);
+    let desk = &mut rig.desk;
+    let inside = |desk: &mut Desk, name: &str| {
+        let place = desk.at(name);
+        assert!(
+            place.left() >= gpui::px(0.)
+                && place.right() <= gpui::px(1100.)
+                && place.bottom() <= gpui::px(700.),
+            "{name}: {place:?}"
+        );
+    };
+    // The last legend row is at the lower edge.
+    desk.click("color-mark-nct6798_pwm6");
+    inside(desk, "style-popover");
+    // A press in the popover keeps it open, and a second click on the mark closes it.
+    let corner = desk.at("style-popover").origin + gpui::point(gpui::px(6.), gpui::px(6.));
+    desk.visual.simulate_click(corner, gpui::Modifiers::none());
+    desk.draw();
+    assert!(desk.find("style-popover").is_some());
+    desk.keys("escape");
+    assert!(desk.find("style-popover").is_none());
+    // A secondary click at the right edge of the plot.
+    let plot = desk.at("history-plot-0");
+    let corner = gpui::point(plot.right() - gpui::px(4.), plot.center().y);
+    desk.visual
+        .simulate_mouse_down(corner, gpui::MouseButton::Right, gpui::Modifiers::none());
+    desk.draw();
+    inside(desk, "history-add-note");
+    desk.click("history-add-note");
+    assert!(desk.find("modal-dialog").is_some());
+}
