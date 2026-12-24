@@ -535,6 +535,17 @@ impl ScreenView {
         cx.notify();
     }
 
+    /// "Close" of the dialog "Axis limits". A button takes no focus, so the last typed limit still
+    /// waits in its input. The dialog stays open when it refuses this limit.
+    fn close_axes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = matches!(self.edited, Some(InputKey::AxisLimit(..)));
+        self.leave_input(window, cx);
+        let refused = |axes: &AxesUi| axes.refused.is_some();
+        if !(typed && self.tools.axes.as_ref().is_some_and(refused)) {
+            self.tools.axes = None;
+        }
+    }
+
     fn axes_modal(
         &mut self,
         dialog: &AxesDialog,
@@ -550,6 +561,7 @@ impl ScreenView {
                 (Limit::Minimum, &dialog.minimum, &row.min),
                 (Limit::Maximum, &dialog.maximum, &row.max),
             ] {
+                let name_of_input = format!("axis-{}-{limit:?}", row.unit);
                 let key = InputKey::AxisLimit(row.unit.clone(), limit);
                 let input = self.input(key, value, "", window, cx);
                 limits = limits.child(
@@ -558,9 +570,11 @@ impl ScreenView {
                         .min_w_0()
                         .child(caption(name.clone(), p))
                         .child(
-                            Self::field_input(&input, None, true, p)
-                                .disabled(row.automatic)
-                                .when(row.automatic, |input| input.opacity(0.5)),
+                            div().debug_selector(move || name_of_input).child(
+                                Self::field_input(&input, None, true, p)
+                                    .disabled(row.automatic)
+                                    .when(row.automatic, |input| input.opacity(0.5)),
+                            ),
                         ),
                 );
             }
@@ -607,7 +621,7 @@ impl ScreenView {
             body,
             vec![
                 Self::button("history-axes-close", dialog.close.clone())
-                    .on_click(act(&view, |this, _, _| this.tools.axes = None))
+                    .on_click(act(&view, |this, window, cx| this.close_axes(window, cx)))
                     .into_any_element(),
             ],
             p,

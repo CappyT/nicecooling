@@ -372,3 +372,40 @@ fn new_window_shows_the_export_and_cancels_it(cx: &mut TestAppContext) {
     let busy = model.read_with(cx, |app, _| app.history.as_ref().unwrap().busy());
     assert!(!busy);
 }
+
+/// Replace the text of an input, as a user does. The input keeps the focus.
+fn type_into(desk: &mut Desk, input: &str, text: &str) {
+    desk.click(input);
+    desk.keys("ctrl-a");
+    desk.visual.simulate_input(text);
+    desk.draw();
+}
+
+#[gpui::test]
+fn close_of_axis_limits_keeps_the_typed_limit(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "axes-close", Language::English);
+    let desk = &mut rig.desk;
+    desk.view(|view, cx| {
+        view.history_ui().limits.insert("degC".into(), (20.0, 45.0));
+        view.open_axes(cx);
+    });
+    desk.draw();
+    type_into(desk, "axis-degC-Maximum", "50");
+    desk.click("history-axes-close");
+    assert!(desk.find("modal-dialog").is_none());
+    let limits = desk.view(|view, _| view.history_ui().limits["degC"]);
+    assert_eq!(limits, (20.0, 50.0));
+
+    // A limit that the dialog refuses keeps it open with the reason. A second "Close" closes it.
+    desk.view(|view, cx| view.open_axes(cx));
+    desk.draw();
+    type_into(desk, "axis-degC-Maximum", "5");
+    desk.click("history-axes-close");
+    assert!(desk.find("modal-dialog").is_some());
+    let refused = desk.view(|view, _| view.tools_ui().axes.as_ref().unwrap().refused.is_some());
+    assert!(refused);
+    desk.click("history-axes-close");
+    assert!(desk.find("modal-dialog").is_none());
+    let limits = desk.view(|view, _| view.history_ui().limits["degC"]);
+    assert_eq!(limits, (20.0, 50.0));
+}
