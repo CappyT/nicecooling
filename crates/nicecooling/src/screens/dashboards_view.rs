@@ -166,6 +166,18 @@ impl ScreenView {
         }
     }
 
+    /// The text of the grid for a screen reader: the selected Tile, else the Dashboard.
+    pub fn grid_text(&self, tiles: &[TileView], cx: &App) -> String {
+        let selected = self.dashboards.selected.and_then(|index| tiles.get(index));
+        selected.map_or_else(
+            || {
+                let shown = self.model.read(cx).dashboards.shown();
+                shown.map_or_else(String::new, |dashboard| dashboard.name.clone())
+            },
+            |tile| tile.accessible.clone(),
+        )
+    }
+
     fn drags_tile(&self) -> bool {
         matches!(
             self.drag,
@@ -465,10 +477,12 @@ impl ScreenView {
             menu_list("add-menu", rows.collect(), p, window, cx)
         });
 
-        let command = |id: &str, icon: NcIcon, tip: &str, on: bool| {
+        let command = |id: &str, icon: NcIcon, name: &str, on: bool| {
+            let name = locale.tr(name);
             Self::icon_button(id.to_owned(), icon)
+                .accessibility_label(name.clone())
                 .disabled(!on)
-                .tip(locale.tr(tip))
+                .tip(name)
         };
         let undo = command(
             "dashboard-undo",
@@ -960,6 +974,8 @@ impl ScreenView {
         let mut grid = div()
             .id("dashboard-grid")
             .debug_selector(|| "dashboard-grid".to_owned())
+            .role(gpui::Role::ListBox)
+            .aria_label(self.grid_text(&tiles, cx))
             .relative()
             .w_full()
             .h(px(rows_height(rows)))
@@ -1130,8 +1146,13 @@ impl ScreenView {
         ground
             .id(SharedString::from(name))
             .debug_selector(move || selector)
-            .role(gpui::Role::Label)
+            .role(gpui::Role::ListBoxOption)
             .aria_label(tile.accessible.clone())
+            .aria_selected(self.dashboards.selected == Some(index))
+            // The grid keeps the focus: a screen reader reads the selected Tile.
+            .when(self.dashboards.selected == Some(index), |element| {
+                element.aria_active_descendant()
+            })
             .absolute()
             .left(px(left) + offset.x)
             .top(px(top) + offset.y)

@@ -1362,6 +1362,17 @@ fn direction_select_has_room_for_its_words(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui::test]
+fn grid_text_is_the_text_of_the_selected_tile(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), one(values(&[(0, 0), (3, 0)])));
+    let text =
+        |desk: &mut Desk| desk.view(|view, cx| view.grid_text(&view.dashboard_tiles(cx), cx));
+    assert_eq!(text(&mut desk), "Main loop");
+    desk.focus_grid();
+    desk.keys("right");
+    assert_eq!(text(&mut desk), "Water temperature 31 °C.");
+}
+
 #[test]
 fn tile_file_of_the_tests_is_valid() {
     let boards = one(every_kind());

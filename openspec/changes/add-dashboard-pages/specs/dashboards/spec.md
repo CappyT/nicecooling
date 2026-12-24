@@ -410,15 +410,11 @@ A Tile in the warning state SHALL have the Warning tint of the theme as its grou
 - **THEN** the Tile uses the dark values of the Alarm tokens
 
 ### Requirement: Text of a limit state
-The state of a Tile limit SHALL never be a color alone. A Tile in a limit state SHALL give the limit as a text, with the decimals of the Tile and the unit: in its tooltip and in its accessible text always, and as a caption on the Tile when the Tile has 2 rows or more. When the caption does not fit in the inside width, it SHALL have the sign ">" for "above" and "<" for "below" in place of the word. When it still does not fit, its text SHALL get smaller. The caption SHALL NOT cut the limit value or its unit.
+The state of a Tile limit SHALL never be a color alone. A Tile in a limit state SHALL give the limit as a text, with the decimals of the Tile and the unit: in its tooltip and in its accessible text always, and as a caption on the Tile when the Tile has 2 rows or more.
 
 #### Scenario: Caption on a tall Tile
 - **WHEN** a value Tile of 3x2 with 1 decimal is over its warning limit above 35 on a sensor in `degC`
 - **THEN** the Tile shows the caption "above 35.0 °C"
-
-#### Scenario: Caption with no room for its words
-- **WHEN** the window is 1100 px wide, the app is in French and a gauge Tile of 2x2 is over its alarm limit above 400 on a sensor in `mbar`
-- **THEN** the Tile shows the caption "> 400 mbar"
 
 #### Scenario: Tile of one row
 - **WHEN** a value Tile of 3x1 is over that limit
@@ -427,6 +423,13 @@ The state of a Tile limit SHALL never be a color alone. A Tile in a limit state 
 #### Scenario: Accessible text
 - **WHEN** a Tile "Water temperature" shows 36.2 °C and is over that limit
 - **THEN** its accessible text is "Water temperature 36.2 °C. Warning limit: above 35.0 °C."
+
+### Requirement: Limit caption that does not fit
+When the caption of a limit state does not fit in the inside width, it SHALL have the sign ">" for "above" and "<" for "below" in place of the word. When it still does not fit, its text SHALL get smaller. The caption SHALL NOT cut the limit value or its unit.
+
+#### Scenario: Caption with no room for its words
+- **WHEN** the window is 1100 px wide, the app is in French and a gauge Tile of 2x2 is over its alarm limit above 400 on a sensor in `mbar`
+- **THEN** the Tile shows the caption "> 400 mbar"
 
 ### Requirement: A Tile limit is not an Alarm
 A Tile limit SHALL change the look of its Tile only. It SHALL NOT raise an Alarm or a Warning, SHALL NOT run an alarm response, SHALL NOT show a notification, SHALL NOT open the window and SHALL NOT change the tray icon, the status bar, the sidebar or the list of active Alarms. The Tile settings SHALL say this.
@@ -773,15 +776,7 @@ In Edit mode a drag of the handle at the lower right corner of the selected Tile
 - **THEN** the Tile has 8 rows
 
 ### Requirement: Keyboard selection in the grid
-The grid SHALL be one focus stop. Left and Right SHALL select the previous and the next Tile in reading order. Up and Down SHALL select the nearest Tile above and below that shares a column with the selected Tile. Tab SHALL leave the grid. The grid SHALL take the focus when a menu or a dialog of the screen closes, and the shell SHALL take it when the element with the focus is no longer on the page, so a key always works. Outside Edit mode, Enter on a Tile with a sensor SHALL open History with that sensor selected. The selected Tile SHALL have the focus ring. The grid SHALL scroll so that the selected Tile shows.
-
-#### Scenario: Key after a menu closed
-- **WHEN** the user picks a Dashboard in the menu "More" with Enter and then presses Right
-- **THEN** the first Tile of that Dashboard is selected
-
-#### Scenario: Key after the screen changed
-- **WHEN** the grid has the focus and the user presses Alt+3 and then Alt+4
-- **THEN** the fourth screen shows
+The grid SHALL be one focus stop. Left and Right SHALL select the previous and the next Tile in reading order. Up and Down SHALL select the nearest Tile above and below that shares a column with the selected Tile. Tab SHALL leave the grid. Outside Edit mode, Enter on a Tile with a sensor SHALL open History with that sensor selected. The selected Tile SHALL have the focus ring. The grid SHALL scroll so that the selected Tile shows.
 
 #### Scenario: Selected Tile out of view
 - **WHEN** the window is 1100x700, the Tile at row 0 is selected and the user presses Down until a Tile at row 12 is selected
@@ -813,6 +808,28 @@ Left at the first Tile and Right at the last Tile SHALL change nothing. Up and D
 #### Scenario: Two Tiles below
 - **WHEN** a Tile on the columns 0 to 5 of row 0 is selected, row 1 holds a Tile on the columns 0 to 2 and a Tile on the columns 3 to 5, and the user presses Down
 - **THEN** the Tile on the columns 0 to 2 is selected
+
+### Requirement: Names and roles for a screen reader
+Each control of the screen SHALL have a role and a name for a screen reader, also a button with only an icon. The grid SHALL give the accessible text of the selected Tile, and the name of the Dashboard while no Tile is selected.
+
+#### Scenario: Selected Tile
+- **WHEN** the grid has the focus and the user selects the Tile "Water temperature" with the value 31 °C
+- **THEN** the name of the grid is "Water temperature 31 °C."
+
+#### Scenario: Button with an icon
+- **WHEN** Edit mode is on
+- **THEN** the names of the two icon buttons of the toolbar are "Undo" and "Redo"
+
+### Requirement: Keyboard after a closed menu or a new screen
+The grid SHALL take the focus when a menu or a dialog of the screen closes. The shell SHALL take the focus when the element with the focus is no longer on the page. So a key always works without a press of the mouse.
+
+#### Scenario: Key after a menu closed
+- **WHEN** the user picks a Dashboard in the menu "More" with Enter and then presses Right
+- **THEN** the first Tile of that Dashboard is selected
+
+#### Scenario: Key after the screen changed
+- **WHEN** the grid has the focus and the user presses Alt+3 and then Alt+4
+- **THEN** the fourth screen shows
 
 ### Requirement: Keyboard move of a Tile
 In Edit mode, Alt with an arrow key SHALL move the selected Tile to the next free place in that direction. This is the place one cell further when every cell of the Tile there is free. Otherwise it is the first place further in that direction where every cell of the Tile is free, over the Tiles in the way. With no such place, the Tile SHALL stay.

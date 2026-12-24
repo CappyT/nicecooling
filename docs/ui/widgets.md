@@ -57,6 +57,7 @@ Draws the Tiles of one Dashboard on a grid of 12 columns, with rows of 60 px and
 - After each key the page scrolls so that the selected Tile shows. A drag does not scroll, and no key but Escape works during a drag.
 - A number that is too wide drops the decimals that do not fit. With 0 decimals its text gets smaller until it fits. No digit before the decimal point is hidden.
 - Tooltip, on a hover only: the name of the sensor, the value with all its decimals, the Tile limits, the age, the range of a gauge or a bar, and the time span of a chart.
+- Roles: the grid is a list box and each Tile is an option of it. The grid has the text of the selected Tile, or the name of the Dashboard with no selected Tile. A tab, "More" and the rows of a menu have their roles, and "Undo" and "Redo" have a name.
 - Accessible text of a Tile: its title, its value with all its decimals and its limit state. "Water temperature 36.2 °C. Warning limit: above 35.0 °C."
 
 ## Ring gauge

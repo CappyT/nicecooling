@@ -370,11 +370,20 @@ pub(crate) fn tab_strip(
         keyboard_control(tab, &focus, 6., p.accent_bg, focused)
     };
 
-    let mut row = h_flex().flex_1().min_w_0().pl(px(18.)).gap(px(TAB_GAP));
+    let mut row = h_flex()
+        .id("tab-list")
+        .role(gpui::Role::TabList)
+        .flex_1()
+        .min_w_0()
+        .pl(px(18.))
+        .gap(px(TAB_GAP));
     for (index, label) in strip.labels.iter().take(shown).enumerate() {
         let pick = pick.clone();
         row = row.child(
             tab(&format!("tab-{index}"), index == strip.selected, window, cx)
+                .role(gpui::Role::Tab)
+                .aria_label(label.clone())
+                .aria_selected(index == strip.selected)
                 .when(index == strip.selected, |tab| {
                     tab.child(div().debug_selector(|| "tab-selected".to_owned()))
                 })
@@ -386,6 +395,9 @@ pub(crate) fn tab_strip(
         let hidden = strip.selected >= shown;
         let toggle = toggle_more.clone();
         let more = tab("tab-more", hidden, window, cx)
+            .role(gpui::Role::Button)
+            .aria_label(strip.more.clone())
+            .aria_expanded(strip.more_open)
             .when(hidden, |tab| {
                 tab.child(div().debug_selector(|| "tab-selected".to_owned()))
             })
@@ -467,6 +479,7 @@ pub(crate) fn menu_list(
     let mut list = popover(p)
         .id(key)
         .debug_selector(move || id.to_owned())
+        .role(gpui::Role::Menu)
         .min_w(px(180.))
         .p(px(4.))
         .track_focus(&group)
@@ -496,6 +509,12 @@ pub(crate) fn menu_list(
         let line = h_flex()
             .id(id)
             .debug_selector(move || name)
+            .role(match row.checked {
+                Some(_) => gpui::Role::MenuItemRadio,
+                None => gpui::Role::MenuItem,
+            })
+            .aria_label(row.label.clone())
+            .when_some(row.checked, |line, on| line.aria_selected(on))
             .h(px(30.))
             .px(px(10.))
             .gap(px(8.))
