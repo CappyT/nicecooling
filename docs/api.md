@@ -315,7 +315,7 @@ The sensor has the object path `/io/github/cappyt/NiceCooling1/sensor/graph_<n>`
 - The id is `graph_<n>`. The counter `graph_sensor_next` starts at 1 and the daemon adds 1 at each create. A deleted id never returns.
 - A new id is larger than every Graph id that the state still names: a Graph sensor, a Curve Input of a Profile, the sensor of a rule, a Software sensor slot and a user name. A downgrade drops the Graph sensors and the counter but keeps these names, so an old id must not come back for a new sensor.
 - The counter never wraps. At 4294967295 the daemon gives that id once, and the next create fails with `InvalidArgument`.
-- The `Sensor` properties are const. After `SetDefinition` the daemon removes the object and adds it again, with `InterfacesRemoved` and `InterfacesAdded`. The call returns before the change. A client reads the new name, unit and `Kind` from the new object.
+- The `Sensor` properties are const. `SetDefinition` removes the `Sensor` interface of the object and adds it again, with `InterfacesRemoved` and `InterfacesAdded`, before it returns. A client then reads the new name, unit and `Kind`. The `GraphSensor` interface stays, so its methods take calls at any time.
 - A name that the user set with `SetName` stays after `SetDefinition`. `SetDefinition` with an empty name sets the default name to the id.
 
 ### Values
@@ -468,7 +468,7 @@ busctl call io.github.cappyt.NiceCooling1 /io/github/cappyt/NiceCooling1 io.gith
 busctl call io.github.cappyt.NiceCooling1 /io/github/cappyt/NiceCooling1 io.github.cappyt.NiceCooling1.Manager SetGraphSensorValues 'a(sbd)' 1 graph_1 false 0
 ```
 
-Change the name and the unit of the Graph sensor. The daemon removes the object and adds it again:
+Change the name and the unit of the Graph sensor. The daemon removes the `Sensor` interface and adds it again:
 
 ```busctl
 busctl call io.github.cappyt.NiceCooling1 /io/github/cappyt/NiceCooling1/sensor/graph_1 io.github.cappyt.NiceCooling1.GraphSensor SetDefinition 'ss' "Loop water" degC

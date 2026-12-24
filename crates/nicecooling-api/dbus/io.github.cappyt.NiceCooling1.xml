@@ -144,8 +144,8 @@
     </method>
   </interface>
 
-  <!-- Also on /io/github/cappyt/NiceCooling1/sensor/<sensor id> when Origin is graph. After
-       SetDefinition the daemon removes the object and adds it again. -->
+  <!-- Also on /io/github/cappyt/NiceCooling1/sensor/<sensor id> when Origin is graph.
+       SetDefinition removes the Sensor interface and adds it again before it returns. -->
   <interface name="io.github.cappyt.NiceCooling1.GraphSensor">
     <!-- Changes the default name and the unit. Fails with InUse when a change of the unit meets a
          Software sensor slot that holds the sensor. A new unit clears the value of the sensor. -->

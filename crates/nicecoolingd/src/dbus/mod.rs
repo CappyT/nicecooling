@@ -109,6 +109,22 @@ pub(crate) async fn unregister_sensor(server: &ObjectServer, id: &str) -> zbus::
     remove_if_present::<sensor::Sensor>(server, path).await
 }
 
+/// Removes the `Sensor` interface of a sensor and adds it again, so that a client reads the new
+/// values of its constant properties. The other interface of the object stays: its methods take
+/// calls during the replace.
+pub(crate) async fn replace_sensor(
+    server: &ObjectServer,
+    hub: &Arc<Hub>,
+    id: &str,
+) -> zbus::Result<()> {
+    let path = object(Kind::Sensor, id);
+    remove_if_present::<sensor::Sensor>(server, path.clone()).await?;
+    server
+        .at(path, sensor::Sensor::new(hub.clone(), id.to_owned()))
+        .await?;
+    Ok(())
+}
+
 async fn remove_if_present<I: zbus::object_server::Interface>(
     server: &ObjectServer,
     path: OwnedObjectPath,

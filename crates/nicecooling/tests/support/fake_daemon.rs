@@ -1338,6 +1338,19 @@ fn denied(error: fdo::Error) -> ApiError {
     ApiError::ZBus(error.into())
 }
 
+fn graph_sensor(shared: &Arc<Shared>, id: &str, name: &str, unit: &str) -> Sensor {
+    Sensor {
+        id: id.into(),
+        name: name.into(),
+        default_name: name.into(),
+        kind: graph_sensor_kind(unit).unwrap_or("other").into(),
+        unit: unit.into(),
+        origin: "graph",
+        driver: String::new(),
+        shared: shared.clone(),
+    }
+}
+
 async fn register_graph_sensor(
     server: &ObjectServer,
     shared: &Arc<Shared>,
@@ -1347,19 +1360,7 @@ async fn register_graph_sensor(
 ) -> zbus::Result<()> {
     let object = path(&format!("sensor/{id}"));
     server
-        .at(
-            object.clone(),
-            Sensor {
-                id: id.into(),
-                name: name.into(),
-                default_name: name.into(),
-                kind: graph_sensor_kind(unit).unwrap_or("other").into(),
-                unit: unit.into(),
-                origin: "graph",
-                driver: String::new(),
-                shared: shared.clone(),
-            },
-        )
+        .at(object.clone(), graph_sensor(shared, id, name, unit))
         .await?;
     server
         .at(
@@ -1403,13 +1404,12 @@ impl GraphSensor {
         if graph_sensor_kind(unit).is_none() {
             return Err(ApiError::invalid(format!("the unit {unit} is not allowed")));
         }
-        // As the daemon does: the object goes and comes back after the reply.
-        let (server, shared, id) = (server.clone(), self.shared.clone(), self.id.clone());
-        let (name, unit) = (name.to_owned(), unit.to_owned());
-        self.shared.spawn(async move {
-            let _ = unregister_graph_sensor(&server, &id).await;
-            let _ = register_graph_sensor(&server, &shared, &id, &name, &unit).await;
-        });
+        // As the daemon does: the `Sensor` interface goes and comes back before the reply.
+        let object = path(&format!("sensor/{}", self.id));
+        let _ = server.remove::<Sensor, _>(object.clone()).await;
+        let _ = server
+            .at(object, graph_sensor(&self.shared, &self.id, name, unit))
+            .await;
         Ok(())
     }
 
@@ -1880,10 +1880,8 @@ impl FakeDaemon {
         Self { conn, shared }
     }
 
-    /// Wait for the work that the fake does after a reply. `SetDefinition` removes the object of
-    /// a Graph sensor and adds it again after it answered, and `Delete` removes it after it
-    /// answered. A call to that object in between fails with `UnknownObject` or
-    /// `UnknownInterface`, so a test waits here before its next call to the sensor.
+    /// Wait for the work that the fake does after a reply: `Delete` removes the object of a Graph
+    /// sensor after it answered.
     pub async fn settle(&self) {
         let tasks = std::mem::take(&mut *self.shared.tasks.lock().expect("tasks"));
         for task in tasks {

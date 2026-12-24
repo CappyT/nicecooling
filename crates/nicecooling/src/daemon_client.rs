@@ -1039,7 +1039,7 @@ impl DaemonClient {
         Ok(last_element(path.as_str()))
     }
 
-    /// The daemon removes the object and adds it again: the id stays.
+    /// The daemon removes the `Sensor` interface and adds it again: the id stays.
     pub async fn set_graph_sensor_definition(
         &self,
         sensor: &str,

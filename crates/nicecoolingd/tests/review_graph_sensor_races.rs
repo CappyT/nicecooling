@@ -85,8 +85,7 @@ fn pwm1_raw(rig: &Rig) -> String {
 
 /// `SetDefinition` and `Delete` of one Graph sensor at the same time, from two clients, 200 times.
 /// After both calls settle, a removed sensor has no object, and a sensor that stays has its two
-/// interfaces. The swap task of `SetDefinition` registers `Sensor` without a check that the sensor
-/// still exists, so a `Delete` between its two steps can leave an object for a sensor that is gone.
+/// interfaces. The `Delete` always finds the object: `SetDefinition` replaces `Sensor` only.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn set_definition_and_delete_leave_no_ghost_object() {
     let rig = Rig::start().await;
@@ -118,6 +117,9 @@ async fn set_definition_and_delete_leave_no_ghost_object() {
             set.as_ref().map_err(error_name),
             delete.as_ref().map_err(error_name)
         );
+        if delete.is_err() {
+            problems.push(format!("{outcome}: the Delete met no object"));
+        }
         match (exists, interfaces) {
             (false, Some(interfaces)) => {
                 problems.push(format!(
@@ -158,27 +160,23 @@ async fn values_calls_during_set_definition_all_succeed() {
         })
     };
     let graph = graph_on(&rig.client, "graph_1").await;
-    let mut gaps = 0;
     for n in 0..20 {
-        match graph.set_definition(&format!("A{n}"), "degC").await {
-            Ok(()) => {}
-            Err(e) if error_name(&e).starts_with("org.freedesktop.DBus.Error.Unknown") => gaps += 1,
-            Err(e) => panic!("{e}"),
-        }
+        graph
+            .set_definition(&format!("A{n}"), "degC")
+            .await
+            .unwrap();
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let failures = sender.await.unwrap();
-    eprintln!("SetDefinition calls that met the swap gap of the call before: {gaps}");
     assert!(failures.is_empty(), "{failures:?}");
     rig.step(1).await;
     assert_eq!(tick_value(&mut rig, "graph_1"), Some(199.0));
 }
 
-/// A client reads `Sensor.Unit` at once after the reply of `SetDefinition`. Pins the measured
-/// count of reads that meet the gap between `InterfacesRemoved` and `InterfacesAdded`, which the
-/// spec does not state. The test prints the count and checks only the end state.
+/// A client reads `Sensor.Unit` at once after the reply of `SetDefinition`: the object is there
+/// with the new unit, because the replace ends before the reply.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn reading_a_reader_can_meet_the_swap_gap() {
+async fn a_read_after_the_reply_gets_the_new_unit() {
     let rig = Rig::start().await;
     manager_on(&rig.client)
         .await
@@ -192,19 +190,11 @@ async fn reading_a_reader_can_meet_the_swap_gap() {
         .build()
         .await
         .unwrap();
-    let (mut old, mut new, mut gap) = (0, 0, 0);
     for n in 0..40 {
         let unit = if n % 2 == 0 { "rpm" } else { "degC" };
         graph.set_definition("A", unit).await.unwrap();
-        match reader.unit().await {
-            Ok(u) if u == unit => new += 1,
-            Ok(_) => old += 1,
-            Err(_) => gap += 1,
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(reader.unit().await.unwrap(), unit, "call {n}");
     }
-    eprintln!("reads after the reply: new unit {new}, old unit {old}, no object {gap}");
-    assert_eq!(reader.unit().await.unwrap(), "degC");
 }
 
 /// Two apps (two users, or two instances) send values for one id. Pins the current result, which

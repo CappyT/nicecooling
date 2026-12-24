@@ -200,25 +200,23 @@ async fn set_definition_keeps_the_id_and_replaces_the_object() {
         gone.args().unwrap().object_path,
         path(Kind::Sensor, "graph_1").as_ref()
     );
-    // The two interfaces come back, one signal for each.
-    let mut interfaces = Vec::new();
-    while interfaces.len() < 2 {
-        let back = timeout(Duration::from_secs(5), added.next())
-            .await
-            .unwrap()
-            .unwrap();
-        let args = back.args().unwrap();
-        assert_eq!(args.object_path, path(Kind::Sensor, "graph_1").as_ref());
-        interfaces.extend(args.interfaces_and_properties.keys().map(|k| k.to_string()));
-    }
-    interfaces.sort();
     assert_eq!(
-        interfaces,
-        [
-            "io.github.cappyt.NiceCooling1.GraphSensor",
-            "io.github.cappyt.NiceCooling1.Sensor"
-        ]
+        gone.args().unwrap().interfaces.as_ref(),
+        ["io.github.cappyt.NiceCooling1.Sensor"]
     );
+    // Only `Sensor` goes and comes back: `GraphSensor` takes calls all the time.
+    let back = timeout(Duration::from_secs(5), added.next())
+        .await
+        .unwrap()
+        .unwrap();
+    let args = back.args().unwrap();
+    assert_eq!(args.object_path, path(Kind::Sensor, "graph_1").as_ref());
+    let interfaces: Vec<_> = args
+        .interfaces_and_properties
+        .keys()
+        .map(|k| k.to_string())
+        .collect();
+    assert_eq!(interfaces, ["io.github.cappyt.NiceCooling1.Sensor"]);
     let proxy = sensor(&rig, "graph_1").await;
     assert_eq!(proxy.id().await.unwrap(), "graph_1");
     assert_eq!(proxy.name().await.unwrap(), "Flow");

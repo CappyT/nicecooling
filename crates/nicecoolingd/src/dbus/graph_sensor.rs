@@ -33,21 +33,18 @@ impl GraphSensor {
             .authorize(connection, &header, "GraphSensor", "SetDefinition", None)
             .await?;
         self.hub.set_graph_definition(&self.id, name, unit)?;
-        // The properties of a Sensor object are constant. The object goes and comes back after the
-        // reply, so a client reads the new name, unit and Kind. The call runs on the interface
-        // that goes away.
-        let (server, hub, id) = (server.clone(), self.hub.clone(), self.id.clone());
-        self.hub.spawn(async move {
-            let _ = super::unregister_sensor(&server, &id).await;
-            if let Err(e) = super::register_sensor(&server, &hub, &id).await {
-                eprintln!("nicecoolingd: cannot register the sensor {id} again: {e}");
-            }
-            // A Delete between the two steps removed the objects before the add above: remove them
-            // again. A Delete after this check removes them itself.
-            if !hub.is_graph_sensor(&id) {
-                let _ = super::unregister_sensor(&server, &id).await;
-            }
-        });
+        // The definition is stored: a failure here does not fail the call.
+        if let Err(e) = super::replace_sensor(server, &self.hub, &self.id).await {
+            eprintln!(
+                "nicecoolingd: cannot register the sensor {} again: {e}",
+                self.id
+            );
+        }
+        // A Delete during the replace removed the objects before the add: remove them again. A
+        // Delete after this check removes them itself.
+        if !self.hub.is_graph_sensor(&self.id) {
+            let _ = super::unregister_sensor(server, &self.id).await;
+        }
         Ok(())
     }
 
