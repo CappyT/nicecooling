@@ -38,7 +38,7 @@ A new integration test file of the app is under `crates/nicecooling/tests/` and 
   - the rule of the spec requirement "Changes are stored at once": the app writes the file at most once per second.
 
   Verify: `rg -c 'dashboards.toml.bad' docs/storage.md` prints 1 or more, `rg -c '^\| .(col|row|col_span|row_span|span_min). \|' docs/storage.md` prints 5, `rg -c 'at most once per second' docs/storage.md` prints 1 or more, and `python3 -I tools/re/check-identifiers.py` exits 0.
-- [ ] 1.3 Create `crates/nicecooling/src/dashboards/mod.rs` and `crates/nicecooling/tests/dashboards.rs`. Modify `crates/nicecooling/src/lib.rs` (module line). The model holds:
+- [x] 1.3 Create `crates/nicecooling/src/dashboards/mod.rs` and `crates/nicecooling/tests/dashboards.rs`. Modify `crates/nicecooling/src/lib.rs` (module line). The model holds:
   - `Dashboard`: a name and a list of `Tile`.
   - `Tile`: one struct with every field of the TOML form. `sensor`, `title` and `text` are texts. `min`, `max` and the value of a Tile limit are `f64`. `warning` and `alarm` are `Option<TileLimit>`. A field that the kind does not use holds its default.
   - `Kind`: `Value`, `Gauge`, `Bar`, `Chart` and `Text`.
