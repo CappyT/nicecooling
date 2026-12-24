@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use super::delete::{MIN_FREE_BYTES, has_space_to_compact, should_compact};
 use super::notes::{MAX_NOTES, note_text};
 use super::prefs::HistoryPrefs;
+use super::prune::prune;
 use super::request::{Done, HistoryReply, HistoryRequest, HistoryRequests};
 use super::{HistoryDb, HistoryWriter, OpenError};
 use crate::model::{AppState, DaemonEvent, FLAG_NO_VALUE};
@@ -129,7 +130,7 @@ impl HistoryService {
             StepInput::Event(_) | StepInput::Lost => self.newest.unwrap_or(clock_s),
         };
         while let Some(message) = self.requests.next() {
-            let reply = self.answer(message.request, now, clock_s);
+            let reply = self.answer(message.request, clock_s);
             // The guard goes first: the window reads the state of the operation at the reply.
             drop(message.guard);
             let _ = message.reply.send(reply);
@@ -161,28 +162,34 @@ impl HistoryService {
         }
     }
 
-    fn answer(&mut self, request: HistoryRequest, now: i64, clock_s: i64) -> HistoryReply {
+    fn answer(&mut self, request: HistoryRequest, clock_s: i64) -> HistoryReply {
         let writer = self.writer.as_mut().map_err(|error| error.clone())?;
-        let is_period = matches!(
-            request,
-            HistoryRequest::SetSamplePeriod(_) | HistoryRequest::SetMinutePeriod(_)
-        );
-        let is_note = matches!(
-            request,
+        // Only a delete that the user confirmed compacts the file.
+        let confirmed = match &request {
+            HistoryRequest::SetSamplePeriod { delete_before, .. }
+            | HistoryRequest::SetMinutePeriod { delete_before, .. } => delete_before.is_some(),
+            HistoryRequest::DeleteRange { .. } | HistoryRequest::DeleteHistory { .. } => true,
             HistoryRequest::AddNote { .. }
-                | HistoryRequest::EditNote { .. }
-                | HistoryRequest::DeleteNote { .. }
-        );
+            | HistoryRequest::EditNote { .. }
+            | HistoryRequest::DeleteNote { .. } => false,
+        };
         let (samples, minutes, notes) = match request {
-            HistoryRequest::SetSamplePeriod(period) => writer
+            // The key first: when its write fails, no row goes.
+            HistoryRequest::SetSamplePeriod {
+                period,
+                delete_before,
+            } => writer
                 .db()
                 .set_sample_period(period)
-                .and_then(|()| writer.prune_now(now))
+                .and_then(|()| prune(writer.db(), delete_before, None))
                 .map(rows),
-            HistoryRequest::SetMinutePeriod(period) => writer
+            HistoryRequest::SetMinutePeriod {
+                period,
+                delete_before,
+            } => writer
                 .db()
                 .set_minute_period(period)
-                .and_then(|()| writer.prune_now(now))
+                .and_then(|()| prune(writer.db(), None, delete_before))
                 .map(rows),
             HistoryRequest::DeleteRange { range, scope } => writer
                 .delete_range(range, scope)
@@ -214,8 +221,7 @@ impl HistoryService {
             samples,
             minutes,
             notes,
-            // A period that removes no row had no confirmation: the file keeps its size.
-            not_compacted: (!is_note && (!is_period || samples + minutes > 0))
+            not_compacted: confirmed
                 .then(|| self.compaction.run(writer.db()))
                 .flatten(),
         })

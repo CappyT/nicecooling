@@ -122,7 +122,7 @@ Reason: the periods stay with the data that they keep. `AppSettings::load` gives
 The service thread is the only writer of the two keys (H5):
 
 - The writer open writes the default of each key that the file does not hold. So a new file and a version 1 file get `48h` and `1y`. These defaults remove no row that would stay without them: the app that wrote a file with no key pruned at 48 hours and 365 days.
-- A change in the Settings screen is a period request (H3). The service thread writes the key and then prunes, in one request.
+- A change in the Settings screen is a period request (H3). The service thread writes the key and then deletes the rows that the user confirmed, in one request.
 - The service thread reads both keys before each prune.
 
 A stored value that is not a choice is not valid. It comes from an edit of the file by hand, or from another version of the app with other choices.
@@ -169,9 +169,9 @@ Rejected: the two periods in the table `[history]` of `settings.toml`. A user wh
 
 A change to a shorter period removes rows at the next prune. The app counts these rows first and shows the count in a confirmation, as for every other delete (owner decision 4). The dialog shows a counting state until the count is there.
 
-After the confirmation the app window sends a period request with the new period to the service thread. The service thread looks at its requests once per second (H5), so the delete starts within 2 s. It writes the key of the period (H2) and then prunes, in this order. So no prune runs with a period that the user did not confirm, and a write of the key that fails deletes nothing.
+After the confirmation the app window sends a period request to the service thread. The request holds the new period and the time that the count used: the rows from before this time are the rows that the dialog named. The service thread looks at its requests once per second (H5), so the delete starts within 2 s. It writes the key of the period (H2) and then deletes these rows, in this order. So no prune runs with a period that the user did not confirm, and a write of the key that fails deletes nothing.
 
-A change that removes no row, and a change to a longer period, send the period request with no question. A longer period restores nothing: the store grows from that time on.
+A change that removes no row, and a change to a longer period, send the period request with no question. Such a request writes the key, deletes no row and does not compact the file. A longer period restores nothing: the store grows from that time on. Rows that are older than the new period leave at the next prune of the schedule.
 
 Rejected: apply the setting and let the hourly prune delete the rows. The user would lose up to 29 days of Samples with no count and no question.
 

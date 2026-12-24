@@ -71,6 +71,20 @@ fn minute(sensor: &str, t: i64) -> MinuteRow {
     }
 }
 
+fn keep_samples(period: SamplePeriod, delete_before: Option<i64>) -> HistoryRequest {
+    HistoryRequest::SetSamplePeriod {
+        period,
+        delete_before,
+    }
+}
+
+fn keep_minutes(period: MinutePeriod, delete_before: Option<i64>) -> HistoryRequest {
+    HistoryRequest::SetMinutePeriod {
+        period,
+        delete_before,
+    }
+}
+
 fn reader(path: &Path) -> HistoryDb {
     HistoryDb::open_reader(path).unwrap().expect("a store")
 }
@@ -237,7 +251,7 @@ fn period_request_prunes_with_the_new_period() {
         )
         .unwrap();
     let mut rig = Rig::new(&path);
-    let reply = rig.request(HistoryRequest::SetSamplePeriod(SamplePeriod::Day), T0);
+    let reply = rig.request(keep_samples(SamplePeriod::Day, Some(T0 - DAY)), T0);
     assert_eq!(
         reply,
         Ok(Done {
@@ -258,20 +272,21 @@ fn period_request_with_a_longer_period_removes_nothing() {
     HistoryDb::open(&path)
         .unwrap()
         .write_batch(
-            &[sample("a", T0 - 47 * 3600)],
-            &[minute("a", T0 - 364 * DAY)],
+            // The last prune was some time ago: rows are older than the old and the new period.
+            &[sample("a", T0 - 47 * 3600), sample("a", T0 - 8 * DAY)],
+            &[minute("a", T0 - 364 * DAY), minute("a", T0 - 800 * DAY)],
         )
         .unwrap();
     let mut rig = Rig::new(&path);
     for request in [
-        HistoryRequest::SetSamplePeriod(SamplePeriod::Week),
-        HistoryRequest::SetMinutePeriod(MinutePeriod::TwoYears),
+        keep_samples(SamplePeriod::Week, None),
+        keep_minutes(MinutePeriod::TwoYears, None),
     ] {
         assert_eq!(rig.request(request, T0), Ok(Done::default()));
     }
     let db = reader(&path);
-    assert_eq!(db.count("samples").unwrap(), 1);
-    assert_eq!(db.count("minutes").unwrap(), 1);
+    assert_eq!(db.count("samples").unwrap(), 2);
+    assert_eq!(db.count("minutes").unwrap(), 2);
 }
 
 #[test]
@@ -289,7 +304,7 @@ fn period_request_for_a_key_that_is_not_valid_starts_its_prune_again() {
     assert_eq!(reader(&path).count("samples").unwrap(), 1);
     // The user confirms the default.
     let reply = rig.request(
-        HistoryRequest::SetSamplePeriod(SamplePeriod::default()),
+        keep_samples(SamplePeriod::default(), Some(T0 + 1 - 2 * DAY)),
         T0 + 1,
     );
     assert_eq!(reply.unwrap().samples, 1);
@@ -773,7 +788,7 @@ fn period_request_that_leaves_enough_free_pages_compacts() {
     let before = pages(&path).0;
     let now = T0 + 25_000 + DAY;
     let done = rig
-        .request(HistoryRequest::SetSamplePeriod(SamplePeriod::Day), now)
+        .request(keep_samples(SamplePeriod::Day, Some(now - DAY)), now)
         .unwrap();
     assert_eq!((done.samples, done.not_compacted), (25_000, None));
     let (file, free) = pages(&path);
@@ -880,4 +895,111 @@ fn reader_works_after_a_compaction() {
     assert_eq!(done.not_compacted, None);
     assert_eq!(pages(&path).1, 0, "the file is compact");
     assert_eq!(reader.samples("a", 0, i64::MAX).unwrap().len(), 25_000);
+}
+
+#[test]
+fn period_request_deletes_the_rows_that_were_counted() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let counted = T0 - DAY;
+    let rows: Vec<_> = (-5..5).map(|i| sample("a", counted + i)).collect();
+    HistoryDb::open(&path)
+        .unwrap()
+        .write_batch(&rows, &[minute("a", T0 - 400 * DAY)])
+        .unwrap();
+    let count = count_older_than(&reader(&path), Table::Samples, counted).unwrap();
+    let mut rig = Rig::new(&path);
+    // The user reads the dialog for one minute.
+    let done = rig
+        .request(keep_samples(SamplePeriod::Day, Some(counted)), T0 + 60)
+        .unwrap();
+    assert_eq!((done.samples, done.minutes), (count, 0));
+    assert_eq!(sample_times(&path, "a").first(), Some(&(counted - T0)));
+}
+
+#[test]
+fn longer_period_does_not_compact() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 50_000);
+    let mut rig = Rig::with_compaction(
+        &path,
+        |_| Ok(u64::MAX / 4),
+        |_| panic!("the user confirmed no delete"),
+    );
+    // Earlier prunes left enough free pages for a compaction.
+    let db = HistoryDb::open(&path).unwrap();
+    db.connection()
+        .execute("DELETE FROM samples WHERE t < ?1", [T0 + 25_000])
+        .unwrap();
+    drop(db);
+    let (file, free) = pages(&path);
+    assert!(delete::should_compact(file, free, 64_000));
+    let now = T0 + 50_000 + 8 * DAY;
+    let done = rig
+        .request(keep_samples(SamplePeriod::Week, None), now)
+        .unwrap();
+    assert_eq!(done, Done::default());
+    assert_eq!(reader(&path).count("samples").unwrap(), 25_000);
+}
+
+#[test]
+fn period_key_that_cannot_be_written_deletes_nothing() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 600);
+    let mut rig = Rig::new(&path);
+    HistoryDb::open(&path)
+        .unwrap()
+        .connection()
+        .execute_batch(
+            "CREATE TRIGGER no_write BEFORE INSERT ON meta WHEN NEW.key = 'sample_period'
+             BEGIN SELECT RAISE(ABORT, 'no write'); END",
+        )
+        .unwrap();
+    let error = rig
+        .request(keep_samples(SamplePeriod::Day, Some(T0 + 600)), T0 + 600)
+        .unwrap_err();
+    assert!(error.contains("no write"), "{error}");
+    assert!(!rig.handle.busy());
+    let db = reader(&path);
+    assert_eq!(db.count("samples").unwrap(), 600);
+    assert_eq!(db.sample_period().unwrap(), Some(SamplePeriod::TwoDays));
+}
+
+#[test]
+fn range_delete_that_fails_in_the_middle_keeps_the_other_series() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a", "b"], 0, 600);
+    let mut rig = Rig::with_compaction(
+        &path,
+        |_| Ok(u64::MAX / 4),
+        |_| panic!("a failed delete does not compact"),
+    );
+    let db = HistoryDb::open(&path).unwrap();
+    db.connection()
+        .execute_batch(
+            "CREATE TRIGGER no_delete BEFORE DELETE ON minutes WHEN OLD.series = 2
+             BEGIN SELECT RAISE(ABORT, 'no delete'); END",
+        )
+        .unwrap();
+    let request = |from: i64, to: i64| HistoryRequest::DeleteRange {
+        range: HistoryRange { from, to },
+        scope: None,
+    };
+    let error = rig.request(request(T0, T0 + 599), T0 + 600).unwrap_err();
+    assert!(error.contains("no delete"), "{error}");
+    assert!(!rig.handle.busy());
+    assert!(sample_times(&path, "a").is_empty());
+    // The rows of a series go together: its Samples stay with its Minute rows.
+    assert_eq!(sample_times(&path, "b").len(), 600);
+    assert_eq!(minute_rows(&path, "b").len(), 10);
+    // The user starts it again.
+    db.connection()
+        .execute_batch("DROP TRIGGER no_delete")
+        .unwrap();
+    let mut rig = Rig::new(&path);
+    let done = rig.request(request(T0, T0 + 599), T0 + 601).unwrap();
+    assert_eq!((done.samples, done.minutes), (600, 10));
 }

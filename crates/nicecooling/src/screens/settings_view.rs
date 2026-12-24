@@ -13,7 +13,6 @@ use gpui_component::spinner::Spinner;
 use gpui_component::switch::Switch;
 use gpui_component::{Disableable as _, h_flex, v_flex};
 
-use crate::app::now_us;
 use crate::command::Command;
 use crate::graphs::channel::GraphCommand;
 use crate::history::HistoryDb;
@@ -511,7 +510,9 @@ impl ScreenView {
             PeriodStep::Nothing => {}
             PeriodStep::Sent(answer) => self.await_history(answer, cx),
             PeriodStep::Count(change) => {
-                let before = (now_us() / 1_000_000) as i64 - change.seconds() as i64;
+                let Some(before) = self.settings_ui.confirm.as_ref().map(|c| c.before) else {
+                    return;
+                };
                 let count = cx.background_executor().spawn(async move {
                     read_count(&path, |db| count_older_than(db, change.table(), before))
                 });

@@ -1923,3 +1923,20 @@ fn compaction_that_did_not_run_shows_the_message_with_the_reason() {
     assert!(notice.failure, "it stays until the user closes it");
     assert_eq!(reply_notice(EN, &Ok(Done::default())), None);
 }
+
+#[test]
+fn confirm_sends_the_time_that_was_counted() {
+    let mut history = History::new();
+    let mut ui = default_store();
+    ui.pick_period(DAY, &history.handle);
+    let before = ui.confirm.as_ref().unwrap().before;
+    assert!((now_s() - 24 * 3600 - before).abs() <= 2, "{before}");
+    HistoryDb::open(&history.path())
+        .unwrap()
+        .write_batch(&[sample(before - 1), sample(before)], &[])
+        .unwrap();
+    ui.counted(DAY, Ok(1), &history.handle);
+    let answer = ui.confirm_period(&history.handle).unwrap();
+    history.step();
+    assert_eq!(answer.try_recv().unwrap().unwrap().samples, 1);
+}

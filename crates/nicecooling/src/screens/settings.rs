@@ -5,6 +5,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 
+use crate::app::now_us;
 use crate::app_settings::{HINT_APPINDICATOR, SettingsStore};
 use crate::graphs::secrets::PasswordEdit;
 use crate::history::HistoryDb;
@@ -681,10 +682,16 @@ impl PeriodChange {
         }
     }
 
-    fn request(self) -> HistoryRequest {
+    fn request(self, delete_before: Option<i64>) -> HistoryRequest {
         match self {
-            Self::Sample(period) => HistoryRequest::SetSamplePeriod(period),
-            Self::Minute(period) => HistoryRequest::SetMinutePeriod(period),
+            Self::Sample(period) => HistoryRequest::SetSamplePeriod {
+                period,
+                delete_before,
+            },
+            Self::Minute(period) => HistoryRequest::SetMinutePeriod {
+                period,
+                delete_before,
+            },
         }
     }
 
@@ -730,6 +737,8 @@ pub enum RowCount<T> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PeriodConfirm {
     pub change: PeriodChange,
+    /// The rows from before this Unix time are counted, and then deleted.
+    pub before: i64,
     pub rows: RowCount<u64>,
 }
 
@@ -803,11 +812,12 @@ impl SettingsUi {
         match stored {
             Some(stored) if stored == change.seconds() => PeriodStep::Nothing,
             Some(stored) if stored < change.seconds() => {
-                send(change.request(), history).map_or(PeriodStep::Nothing, PeriodStep::Sent)
+                send(change.request(None), history).map_or(PeriodStep::Nothing, PeriodStep::Sent)
             }
             _ => {
                 self.confirm = Some(PeriodConfirm {
                     change,
+                    before: (now_us() / 1_000_000) as i64 - change.seconds() as i64,
                     rows: RowCount::Counting,
                 });
                 PeriodStep::Count(change)
@@ -829,7 +839,7 @@ impl SettingsUi {
         match rows {
             Ok(0) => {
                 self.confirm = None;
-                return send(change.request(), history);
+                return send(change.request(None), history);
             }
             Ok(rows) => confirm.rows = RowCount::Rows(rows),
             Err(error) => confirm.rows = RowCount::Failed(error),
@@ -842,7 +852,7 @@ impl SettingsUi {
         let confirm = self
             .confirm
             .take_if(|confirm| matches!(confirm.rows, RowCount::Rows(_)) && !history.busy())?;
-        send(confirm.change.request(), history)
+        send(confirm.change.request(Some(confirm.before)), history)
     }
 }
 

@@ -141,9 +141,13 @@ impl HistoryWriter {
     /// Prune at once with the two periods of the database. A stored period that is not a choice
     /// deletes nothing. Returns the number of deleted rows of each table.
     pub fn prune_now(&mut self, now: i64) -> rusqlite::Result<(usize, usize)> {
-        let samples = self.db.sample_period()?.map(|period| period.seconds());
-        let minutes = self.db.minute_period()?.map(|period| period.seconds());
-        let removed = prune(&mut self.db, now, samples, minutes)?;
+        let samples = self.db.sample_period()?;
+        let minutes = self.db.minute_period()?;
+        let removed = prune(
+            &self.db,
+            samples.map(|period| now - period.seconds() as i64),
+            minutes.map(|period| now - period.seconds() as i64),
+        )?;
         self.last_prune = Some(now);
         Ok(removed)
     }

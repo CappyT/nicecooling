@@ -10,9 +10,17 @@ use super::prefs::{MinutePeriod, SamplePeriod};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum HistoryRequest {
-    /// Write the period, then prune with it.
-    SetSamplePeriod(SamplePeriod),
-    SetMinutePeriod(MinutePeriod),
+    /// Write the period. Then delete the Samples from before `delete_before`, a Unix time: the
+    /// user confirmed the number of these rows. `None` deletes no row.
+    SetSamplePeriod {
+        period: SamplePeriod,
+        delete_before: Option<i64>,
+    },
+    /// As `SetSamplePeriod`, for the Minute rows.
+    SetMinutePeriod {
+        period: MinutePeriod,
+        delete_before: Option<i64>,
+    },
     /// Delete the rows of a range.
     DeleteRange {
         range: HistoryRange,

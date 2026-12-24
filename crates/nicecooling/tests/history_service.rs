@@ -89,6 +89,21 @@ fn sample(t: i64) -> SampleRow {
     }
 }
 
+fn keep_samples(period: SamplePeriod, delete_before: Option<i64>) -> HistoryRequest {
+    HistoryRequest::SetSamplePeriod {
+        period,
+        delete_before,
+    }
+}
+
+/// A change of the Minute period that deletes no row.
+fn keep_minutes(period: MinutePeriod) -> HistoryRequest {
+    HistoryRequest::SetMinutePeriod {
+        period,
+        delete_before: None,
+    }
+}
+
 /// The one reply that is there after the step.
 fn reply(answer: &Receiver<HistoryReply>) -> HistoryReply {
     answer.try_recv().expect("a reply")
@@ -129,7 +144,7 @@ fn period_request_writes_the_key_and_prunes_in_the_next_step() {
         .unwrap();
     let mut rig = rig(&path);
     let answer = rig.handle.send(
-        HistoryRequest::SetSamplePeriod(SamplePeriod::TwoDays),
+        keep_samples(SamplePeriod::TwoDays, Some(now - 2 * DAY)),
         rig.handle.begin(),
     );
     assert_eq!(reader(&path).count("samples").unwrap(), 2);
@@ -141,10 +156,9 @@ fn period_request_writes_the_key_and_prunes_in_the_next_step() {
             ..Done::default()
         })
     );
-    let answer = rig.handle.send(
-        HistoryRequest::SetMinutePeriod(MinutePeriod::FiveYears),
-        rig.handle.begin(),
-    );
+    let answer = rig
+        .handle
+        .send(keep_minutes(MinutePeriod::FiveYears), rig.handle.begin());
     rig.service.step(StepInput::NoEvent, now + 1);
     assert_eq!(reply(&answer), Ok(Done::default()));
     let db = reader(&path);
@@ -157,14 +171,13 @@ fn period_request_writes_the_key_and_prunes_in_the_next_step() {
 fn reply_reaches_the_sender() {
     let dir = Dir::new();
     let mut rig = rig(&dir.database());
-    let first = rig.handle.send(
-        HistoryRequest::SetSamplePeriod(SamplePeriod::Week),
-        rig.handle.begin(),
-    );
+    let first = rig
+        .handle
+        .send(keep_samples(SamplePeriod::Week, None), rig.handle.begin());
     let second = rig
         .handle
         .clone()
-        .send(HistoryRequest::SetMinutePeriod(MinutePeriod::Month), None);
+        .send(keep_minutes(MinutePeriod::Month), None);
     assert!(first.try_recv().is_err(), "no reply before the step");
     assert!(rig.handle.busy());
     rig.service.step(StepInput::NoEvent, T0);
@@ -177,10 +190,7 @@ fn reply_reaches_the_sender() {
 fn send_without_a_service_thread_gives_an_error() {
     let (handle, requests) = HistoryHandle::channel();
     drop(requests);
-    let answer = handle.send(
-        HistoryRequest::SetSamplePeriod(SamplePeriod::Day),
-        handle.begin(),
-    );
+    let answer = handle.send(keep_samples(SamplePeriod::Day, None), handle.begin());
     let text = reply(&answer).unwrap_err();
     assert!(!text.is_empty());
     assert!(!handle.busy());
@@ -248,10 +258,9 @@ fn newer_database_records_nothing_and_answers_with_the_error() {
     for t in T0..T0 + 25 {
         rig.service.step(StepInput::Event(&event(t)), t);
     }
-    let answer = rig.handle.send(
-        HistoryRequest::SetSamplePeriod(SamplePeriod::Day),
-        rig.handle.begin(),
-    );
+    let answer = rig
+        .handle
+        .send(keep_samples(SamplePeriod::Day, None), rig.handle.begin());
     rig.service.step(StepInput::NoEvent, T0 + 25);
     let text = reply(&answer).unwrap_err();
     assert!(text.contains("version 3"), "{text}");
