@@ -4225,6 +4225,7 @@ dependencies = [
  "nicecooling-graph",
  "notify-rust",
  "rcgen",
+ "resvg 0.46.0",
  "rumqttc",
  "rusqlite",
  "rust-i18n",

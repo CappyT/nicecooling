@@ -25,6 +25,7 @@ rumqttc.workspace = true
 rusqlite.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
+resvg.workspace = true
 rust-i18n.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
