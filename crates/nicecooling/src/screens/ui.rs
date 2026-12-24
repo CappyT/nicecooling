@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, BoxShadow, Corners, Decorations, Div, ElementId, FocusHandle,
-    FontWeight, Global, Hsla, KeyDownEvent, MouseDownEvent, Pixels, Point, SharedString, Stateful,
-    Window, WindowId, canvas, deferred, div, point, px, relative, rgba,
+    AnyElement, App, Bounds, BoxShadow, Corners, Decorations, Div, Element, ElementId, FocusHandle,
+    FontWeight, Global, GlobalElementId, Hsla, InspectorElementId, KeyDownEvent, LayoutId,
+    MouseDownEvent, Pixels, Point, SharedString, Stateful, Window, WindowId, canvas, deferred, div,
+    point, px, relative, rgba,
 };
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{Icon, Sizable as _, h_flex, v_flex};
@@ -718,17 +719,7 @@ pub fn with_popover(
     popover: Option<AnyElement>,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    anchored(control, popover, false, false, close)
-}
-
-/// `with_popover` for a control that can be near the lower edge of the window: the popover moves
-/// so that all of it is in the window.
-pub fn with_popover_in_window(
-    control: impl IntoElement,
-    popover: Option<AnyElement>,
-    close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
-) -> Div {
-    anchored(control, popover, false, true, close)
+    anchored(control, popover, false, close)
 }
 
 /// A control with its menu under it, at the right edge of the control. `close` is the one
@@ -738,14 +729,13 @@ pub fn with_menu(
     menu: Option<AnyElement>,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    anchored(control, menu, true, false, close)
+    anchored(control, menu, true, close)
 }
 
 fn anchored(
     control: impl IntoElement,
     popover: Option<AnyElement>,
     right: bool,
-    fit: bool,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
     let control_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
@@ -772,16 +762,8 @@ fn anchored(
                     close(event, window, cx);
                 }
             };
-            let place = if fit {
-                place.child(
-                    gpui::anchored()
-                        .snap_to_window_with_margin(px(8.))
-                        .child(div().pt(px(3.)).on_mouse_down_out(close).child(popover)),
-                )
-            } else {
-                place.pt(px(3.)).on_mouse_down_out(close).child(popover)
-            };
-            deferred(place).with_priority(1)
+            let place = place.pt(px(3.)).on_mouse_down_out(close).child(popover);
+            deferred(in_shell(place)).with_priority(1)
         }))
 }
 
@@ -1227,4 +1209,90 @@ pub fn notice_of(content: Div, warning: bool, p: &Palette) -> Div {
             icon(NcIcon::Info, p.accent)
         })
         .child(content.flex_1().min_w_0())
+}
+
+/// The least px between a popover that had to move and the edge of the app.
+const SHELL_MARGIN: f32 = 8.;
+
+/// An element that moves so that all of it is inside `shell_bounds`. `gpui::anchored` compares with
+/// the viewport, which holds the shadow of the window too.
+pub fn in_shell(child: impl IntoElement) -> InShell {
+    InShell(child.into_any_element())
+}
+
+pub struct InShell(AnyElement);
+
+impl IntoElement for InShell {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for InShell {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.0.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let shell = shell_bounds(window, cx);
+        // An element that is larger than the shell keeps its left and its upper edge.
+        let moved = |start: Pixels, end: Pixels, low: Pixels, high: Pixels| {
+            let margin = px(SHELL_MARGIN);
+            let back = if end > high {
+                high - margin - end
+            } else {
+                px(0.)
+            };
+            if start + back < low {
+                low + margin - start
+            } else {
+                back
+            }
+        };
+        let offset = point(
+            moved(bounds.left(), bounds.right(), shell.left(), shell.right()).round(),
+            moved(bounds.top(), bounds.bottom(), shell.top(), shell.bottom()).round(),
+        );
+        window.with_element_offset(offset, |window| self.0.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        (): &mut (),
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0.paint(window, cx);
+    }
 }

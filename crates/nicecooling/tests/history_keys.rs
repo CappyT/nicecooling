@@ -264,13 +264,20 @@ fn card_history_fits_in_each_language_at_1100_px(cx: &mut TestAppContext) {
 fn popovers_of_the_chart_stay_in_the_window(cx: &mut TestAppContext) {
     let mut rig = Rig::open(cx, "popover-place", Language::English);
     let desk = &mut rig.desk;
+    // The shadow of a window with client-side decorations is a part of the viewport.
+    desk.frame.update(&mut desk.visual, |frame, cx| {
+        frame.shadow = gpui::Edges::all(20.);
+        cx.notify();
+    });
+    desk.draw();
     let inside = |desk: &mut Desk, name: &str| {
-        let place = desk.at(name);
+        let (place, shell) = (desk.at(name), desk.at("window-frame"));
         assert!(
-            place.left() >= gpui::px(0.)
-                && place.right() <= gpui::px(1100.)
-                && place.bottom() <= gpui::px(700.),
-            "{name}: {place:?}"
+            place.left() >= shell.left()
+                && place.right() <= shell.right()
+                && place.top() >= shell.top()
+                && place.bottom() <= shell.bottom(),
+            "{name}: {place:?} in {shell:?}"
         );
     };
     // The last legend row is at the lower edge.

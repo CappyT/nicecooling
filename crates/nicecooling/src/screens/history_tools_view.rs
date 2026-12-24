@@ -34,8 +34,8 @@ use crate::screens::history_tools::{
 use crate::screens::settings::StoreState;
 use crate::screens::settings_view::{delete_dialog, read_count};
 use crate::screens::ui::{
-    caption, label, modal, modal_of, popover, seg, seg_item, select_trigger, with_menu,
-    with_popover, with_popover_in_window,
+    caption, in_shell, label, modal, modal_of, popover, seg, seg_item, select_trigger, with_menu,
+    with_popover,
 };
 use crate::tokens::Palette;
 
@@ -317,19 +317,14 @@ impl ScreenView {
             },
         ));
         Some(
-            deferred(
+            deferred(in_shell(
                 div()
                     .absolute()
                     .left(relative(menu.x))
                     .top(px(menu.y))
-                    .child(
-                        gpui::anchored().snap_to_window_with_margin(px(8.)).child(
-                            div()
-                                .on_mouse_down_out(Self::dismiss(&view))
-                                .child(popover(p).w(px(220.)).p(px(4.)).child(item)),
-                        ),
-                    ),
-            )
+                    .on_mouse_down_out(Self::dismiss(&view))
+                    .child(popover(p).w(px(220.)).p(px(4.)).child(item)),
+            ))
             .with_priority(1)
             .into_any_element(),
         )
@@ -678,7 +673,7 @@ impl ScreenView {
                     cx.notify();
                 });
             });
-        with_popover_in_window(mark, popover, Self::dismiss(&cx.entity()))
+        with_popover(mark, popover, Self::dismiss(&cx.entity()))
             .flex_none()
             .into_any_element()
     }
