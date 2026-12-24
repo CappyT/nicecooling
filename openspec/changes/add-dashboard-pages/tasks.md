@@ -102,7 +102,7 @@ A new integration test file of the app is under `crates/nicecooling/tests/` and 
   - `AppSettings` and `SettingsStore` get no field.
 
   Verify: in `crates/nicecooling/tests/app.rs` the new tests `tick_writes_a_marked_dashboard_store`, `tick_writes_at_most_once_per_second` and `quit_writes_a_marked_dashboard_store` pass. In `crates/nicecooling/tests/dashboards_store.rs` the new tests `settings_file_keeps_its_bytes`, `dashboards_file_keeps_its_bytes_on_a_settings_change` and `settings_toml_gets_no_dashboard_key` pass. The tests in `crates/nicecooling/tests/settings.rs` (existing) pass.
-- [ ] 1.7 Checkpoint. Verify: the checkpoint command exits 0.
+- [x] 1.7 Checkpoint. Verify: the checkpoint command exits 0.
 
 ## 2. Tile values, limit states, missing values, chart data and the generator
 
@@ -156,7 +156,7 @@ A new integration test file of the app is under `crates/nicecooling/tests/` and 
   - The maximum of the pressure gauge is `GAUGE_MAX`.
 
   Verify: the new tests `loop_with_every_part_gives_5_tiles`, `places_of_the_5_tiles_and_2_fans`, `five_fans_use_row_3`, `ten_fans_give_8_fan_tiles`, `loop_without_a_leakshield_has_no_pressure_and_no_fill_level`, `places_without_a_leakshield`, `loop_with_no_sensor_gives_a_dashboard_with_no_tile`, `pump_without_a_speed_sensor_gives_no_tile`, `pump_of_another_loop_gets_no_pump_tile`, `part_whose_sensor_is_not_in_the_list_gives_no_tile`, `fans_are_the_channels_on_the_water_temperature`, `derived_input_counts_as_the_water_temperature`, `derived_of_a_derived_is_no_match`, `graph_sensor_input_is_no_match`, `fixed_channel_with_an_old_input_is_no_fan`, `no_curve_on_the_water_gives_all_fan_channels`, `pump_channel_of_another_loop_is_no_fan`, `channel_tiles_take_the_channel_name`, `channel_name_of_64_characters_is_cut_to_40`, `generated_tiles_take_the_decimals_of_their_unit`, `generator_sets_no_tile_limit`, `second_dashboard_of_a_loop_is_main_loop_2`, `long_loop_name_keeps_room_for_its_number`, `generated_dashboard_passes_the_valid_check` and `empty_dashboard_takes_the_lowest_free_number` pass.
-- [ ] 2.6 Checkpoint. Verify: the checkpoint command exits 0.
+- [x] 2.6 Checkpoint. Verify: the checkpoint command exits 0.
 
 ## 3. Screen file, comps and the design system
 
@@ -184,7 +184,7 @@ A new integration test file of the app is under `crates/nicecooling/tests/` and 
 
   Verify: `rg -c 'Tile limit' docs/ui/DESIGN.md` prints 1 or more, `rg -c '^## (Tile grid|Ring gauge)' docs/ui/widgets.md` prints 2, `rg -c 'Tile grid keeps' docs/ui/widgets.md` prints 1, `rg -c 'The Dashboards still work' docs/ui/screens/app-shell.md` prints 1, and `rg -l 'Dashboard' docs/ui/components.md docs/ui/screens/app-shell.md docs/ui/screens/loops.md` prints 3 files.
 - [x] 3.4 Gate: the owner reads `docs/ui/screens/dashboards.md`, the two comps and the edits of task 3.3, and approves them, as for the screens of `add-nicecooling-v1`. Sections 4 and 5 do not start before this gate. Verify: the owner approves these files in the thread. Approved by the owner on 2026-12-24.
-- [ ] 3.5 Checkpoint. Verify: the checkpoint command exits 0.
+- [x] 3.5 Checkpoint. Verify: the checkpoint command exits 0.
 
 ## 4. Dashboards screen: navigation and view
 
@@ -241,7 +241,7 @@ In this section, tests put Dashboards into the Dashboard store with `set`. The v
   - After a key that changes the selection, the view calls `scroll_offset` of task 1.4 and sets the offset of the handle. The top of a Tile in the scroll content is: the top of the grid bounds, less the top of the bounds of the handle, less the y of the offset of the handle, plus the y of the Tile in the grid. The y of the offset of the handle is 0 or negative: it is the offset of task 1.4 with a minus sign.
 
   Verify: the new tests `click_on_a_tile_opens_history_with_its_sensor`, `text_tile_takes_no_click`, `right_selects_the_next_tile_in_reading_order`, `down_selects_the_tile_that_shares_a_column`, `arrow_with_no_selection_selects_the_first_tile`, `enter_opens_history`, `tab_leaves_the_grid`, `selected_tile_at_row_12_scrolls_into_view`, `other_screens_keep_their_scroll_position`, `tooltip_has_the_name_the_value_the_limit_and_the_age`, `tooltip_shows_the_decimals_that_the_tile_dropped`, `drag_outside_edit_mode_moves_no_tile`, `alarm_opens_the_overview_from_a_dashboard` and `poweroff_banner_shows_above_the_tab_strip` pass.
-- [ ] 4.6 Checkpoint. Verify: the checkpoint command exits 0.
+- [x] 4.6 Checkpoint. Verify: the checkpoint command exits 0.
 
 ## 5. Edit mode, Tile settings, Dashboard commands and the generator command
 
@@ -299,7 +299,7 @@ In this section, tests put Dashboards into the Dashboard store with `set`. The v
 
   Verify: the tests in `crates/nicecooling/tests/loops.rs` (existing, modified) pass. In that file the new tests of the model `loop_menu_has_create_a_dashboard`, `create_is_off_at_16_dashboards`, `create_is_off_for_a_newer_file` and `create_is_on_while_the_daemon_is_offline` pass. In `crates/nicecooling/tests/dashboards_edit.rs` the new tests `create_from_a_loop_opens_the_new_dashboard` and `loop_rename_keeps_the_generated_dashboard` pass.
 - [x] 5.7 Check that a Dashboard sends nothing to the daemon. Modify `crates/nicecooling/tests/dashboards_edit.rs`. Verify: the new test `dashboard_commands_send_no_command` passes. After a new Dashboard, a generated Dashboard, an add, a move, a resize, a settings change, a delete of a Tile and a delete of a Dashboard, the test gets no command from the window. `git diff --stat main -- crates/nicecoolingd crates/nicecooling-api crates/nicecooling-core crates/nicecooling-protocol docs/api.md` prints nothing.
-- [ ] 5.8 Checkpoint. Verify: the checkpoint command exits 0, and `env -u DISPLAY -u WAYLAND_DISPLAY cargo test -p nicecooling` exits 0.
+- [x] 5.8 Checkpoint. Verify: the checkpoint command exits 0, and `env -u DISPLAY -u WAYLAND_DISPLAY cargo test -p nicecooling` exits 0.
 
 ## 6. Documents
 
@@ -310,7 +310,7 @@ In this section, tests put Dashboards into the Dashboard store with `set`. The v
 
   Verify: `rg -c 'dashboards.toml' docs/app.md` prints 2 or more, `rg -c '^## Dashboards' docs/app.md` prints 1, and `rg -c '^#+ Downgrade' docs/app.md` prints 1.
 - [x] 6.2 Modify `openspec/changes/add-nicecooling-v1/specs/desktop-app/spec.md`: add one requirement "Dashboards" that names the screen, the file `dashboards.toml` and the capability `dashboards`, with one scenario. Remove no requirement. The requirement "App settings" keeps its text. Verify: `openspec validate add-nicecooling-v1 --strict` exits 0, and `rg -c '^### Requirement: Dashboards' openspec/changes/add-nicecooling-v1/specs/desktop-app/spec.md` prints 1.
-- [ ] 6.3 Checkpoint. Verify: the checkpoint command exits 0 and `openspec validate --all --strict` exits 0.
+- [x] 6.3 Checkpoint. Verify: the checkpoint command exits 0 and `openspec validate --all --strict` exits 0.
 
 ## 7. MANUAL checks with the owner
 
