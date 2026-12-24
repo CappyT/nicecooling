@@ -830,7 +830,7 @@ In Edit mode, Alt with an arrow key SHALL move the selected Tile to the next fre
 - **THEN** the Tile is at row 2
 
 ### Requirement: Keyboard commands of Edit mode
-In Edit mode, on the selected Tile: Shift+Right and Shift+Down SHALL make it one cell larger, and Shift+Left and Shift+Up one cell smaller. Enter SHALL open the Tile settings. Delete SHALL remove it. Insert SHALL open "Add Tile". Ctrl+Z SHALL undo and Ctrl+Shift+Z SHALL redo. A resize that the grid rules do not allow SHALL change nothing.
+In Edit mode, on the selected Tile: Shift+Right and Shift+Down SHALL make it one cell larger, and Shift+Left and Shift+Up one cell smaller. Enter SHALL open the Tile settings. Delete SHALL remove it. Insert SHALL open "Add Tile". Ctrl+Z SHALL undo and Ctrl+Shift+Z SHALL redo. A resize that the grid rules do not allow SHALL change nothing. While the user drags a Tile or its handle, no key but Escape SHALL change the Dashboard.
 
 #### Scenario: Grow
 - **WHEN** a Tile of 3x1 is selected, the cells below it are free and the user presses Shift+Down

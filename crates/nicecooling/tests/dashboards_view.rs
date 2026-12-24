@@ -1314,6 +1314,28 @@ fn keys_work_after_a_page_change_from_the_grid(cx: &mut TestAppContext) {
     assert_eq!(desk.page(), Page::Channels);
 }
 
+// A drag and what happens during it.
+
+#[gpui::test]
+fn key_during_a_drag_changes_nothing(cx: &mut TestAppContext) {
+    let tiles = values(&[(0, 0), (3, 0), (6, 0)]);
+    let mut desk = edit(cx, tiles);
+    desk.keys("alt-down");
+    let before = desk.boards();
+    let from = desk.at("tile-3-0");
+    desk.drag("tile-3-0", 0., 144.);
+    let selected = desk.selected();
+    desk.keys("delete alt-right shift-down ctrl-z ctrl-shift-z right insert enter");
+    assert_eq!(desk.boards(), before);
+    assert_eq!(desk.selected(), selected);
+    assert_eq!((desk.ui().menu, desk.ui().settings), (None, None));
+    // The release moves the Tile that the user holds.
+    desk.release(from, 0., 144.);
+    assert_eq!(desk.places(), [(6, 0), (0, 1), (3, 2)]);
+    desk.keys("delete");
+    assert_eq!(desk.places(), [(6, 0), (0, 1)]);
+}
+
 #[test]
 fn tile_file_of_the_tests_is_valid() {
     let boards = one(every_kind());

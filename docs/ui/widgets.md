@@ -54,7 +54,7 @@ Draws the Tiles of one Dashboard on a grid of 12 columns, with rows of 60 px and
 - Edit mode: the free cells show as 1 px `border` outlines, and the selected Tile has a resize handle, a square of 12 px in `accent-bg` at its lower right corner.
 - Keys of Edit mode: Alt with an arrow moves the Tile to the next free place, Shift with an arrow changes its size by one cell, Enter opens the Tile settings, Delete removes the Tile, Insert opens "Add Tile", Ctrl+Z and Ctrl+Shift+Z undo and redo. Escape puts a dragged Tile back, else it ends Edit mode.
 - Target outline of a drag: 2 px, radius 12, around the target cells. It is solid in `accent` when the move or the resize is possible, and dashed in `border-strong` when it is not.
-- After each key the page scrolls so that the selected Tile shows. A drag does not scroll.
+- After each key the page scrolls so that the selected Tile shows. A drag does not scroll, and no key but Escape works during a drag.
 - A number that is too wide drops the decimals that do not fit. With 0 decimals its text gets smaller until it fits. No digit before the decimal point is hidden.
 - Tooltip, on a hover only: the name of the sensor, the value with all its decimals, the Tile limits, the age, the range of a gauge or a bar, and the time span of a chart.
 - Accessible text of a Tile: its title, its value with all its decimals and its limit state. "Water temperature 36.2 °C. Warning limit: above 35.0 °C."

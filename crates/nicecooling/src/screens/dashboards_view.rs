@@ -157,12 +157,16 @@ impl ScreenView {
     /// The Dashboards screen went away: Edit mode ends, and a dialog drops its input.
     pub(crate) fn leave_dashboards(&mut self) {
         self.dashboards.end_edit();
-        if matches!(
-            self.drag,
-            Some(Drag::TileMove { .. } | Drag::TileResize { .. })
-        ) {
+        if self.drags_tile() {
             self.drag = None;
         }
+    }
+
+    fn drags_tile(&self) -> bool {
+        matches!(
+            self.drag,
+            Some(Drag::TileMove { .. } | Drag::TileResize { .. })
+        )
     }
 
     /// Escape on the Dashboards screen: it puts a dragged Tile back, else closes a menu or a
@@ -800,6 +804,11 @@ impl ScreenView {
 
     /// The keys of the grid (`docs/ui/screens/dashboards.md`, "Interactions").
     fn grid_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A drag holds the index of its Tile, so no key changes the list. Escape goes to the
+        // shell and puts the Tile back.
+        if self.drags_tile() {
+            return;
+        }
         let keys = &event.keystroke;
         let (modifiers, edit) = (keys.modifiers, self.dashboards.edit);
         let arrow = match keys.key.as_str() {
