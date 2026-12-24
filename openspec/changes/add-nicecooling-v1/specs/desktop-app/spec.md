@@ -65,11 +65,15 @@ The app SHALL keep its language, tray and notification switches and dismissed hi
 - **THEN** the switch is still off
 
 ### Requirement: Sensor history
-The app SHALL record sensor samples at 1 second for 48 hours, then 1 minute aggregates for one year. It SHALL store them in the data directory of the user.
+The app SHALL record sensor samples at 1 second for the Sample period, then 1 minute aggregates for the Minute period. The defaults SHALL be 48 hours and one year. The app SHALL NOT record a sensor of the list of not recorded sensors. It SHALL store the samples and the aggregates in the data directory of the user.
 
 #### Scenario: Old samples
-- **WHEN** a sample is 3 days old
+- **WHEN** the Sample period is 48 hours and a sample is 3 days old
 - **THEN** only its 1 minute aggregate remains
+
+#### Scenario: Changed period
+- **WHEN** the Sample period is 7 days and a sample is 3 days old
+- **THEN** the sample and its 1 minute aggregate remain
 
 #### Scenario: Gap
 - **WHEN** no user session runs the app
