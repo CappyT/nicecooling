@@ -15,9 +15,11 @@ use nicecooling::history::SampleRow;
 use nicecooling::history::db::HistoryDb;
 use nicecooling::i18n::{EN, Language};
 use nicecooling::model::{AppState, DaemonEvent, Link, Response};
+use nicecooling::notify::{NotifyPrefs, Plan, plan};
 use nicecooling::screens::dashboards::{LimitState, Menu, TileColor, fault_text};
 use nicecooling::screens::ui::fitting_tabs;
 use nicecooling::shell::Page;
+use nicecooling::tray::{TrayIcon, TrayView};
 use support::dashboards::{
     Desk, FAN, WATER, board, empty_boards, live, open, open_store, set_value, text, tile, values,
 };
@@ -233,14 +235,50 @@ fn warning_and_alarm_states_draw_with_their_icon(cx: &mut TestAppContext) {
     assert_eq!(desk.find("tile-6-0-caption"), None);
 }
 
+/// The tray icon and the notifications of an event, as their threads make them.
+fn outside(state: &AppState, event: &DaemonEvent) -> (TrayIcon, bool, Vec<Plan>) {
+    let tray = TrayView::build(state, now_us(), EN);
+    let prefs = NotifyPrefs {
+        warnings: true,
+        external_change: true,
+        profile_switched_by_rule: true,
+    };
+    let plans = plan(event, state, now_us(), EN, prefs);
+    (tray.icon, tray.needs_attention, plans)
+}
+
 #[gpui::test]
 fn limit_state_keeps_the_status_bar_and_sends_no_command(cx: &mut TestAppContext) {
-    let mut desk = open(cx, &live(), one(vec![limited((0, 0), 20., 30.)]));
+    let mut desk = open(cx, &live(), one(vec![limited((0, 0), 35., 40.)]));
+    assert_eq!(desk.tiles()[0].limit, LimitState::None);
+    // The daemon sends a value over the alarm limit.
+    let mut hot = live();
+    set_value(&mut hot, WATER, "degC", 45.);
+    let event = DaemonEvent::Sensors(hot.sensors.expect("values"));
+    desk.events.send(event.clone()).expect("the app");
+    desk.draw();
     assert_eq!(desk.tiles()[0].limit, LimitState::Alarm);
-    let (status, page) = desk.app(|app| (app.shell().status, app.page.clone()));
+    let (state, status, page) =
+        desk.app(|app| (app.state.clone(), app.shell().status, app.page.clone()));
     assert_eq!(status.alarms, "No active Alarms");
     assert_eq!((status.alarm_severity, page), (None, Page::Dashboards));
+    assert!(state.snapshot.alarms.is_empty());
+    assert_eq!(outside(&state, &event), (TrayIcon::Normal, false, vec![]));
     assert!(desk.sent_nothing());
+
+    // An Alarm of the daemon changes both, so the check above can fail.
+    let leak = alarm(
+        "a1",
+        "leakshield.leak-alarm",
+        LEAKSHIELD,
+        Response::Notify,
+        0,
+    );
+    let event = DaemonEvent::AlarmRaised(leak);
+    let mut state = state;
+    state.apply(&event);
+    let (icon, attention, plans) = outside(&state, &event);
+    assert_eq!((icon, attention, plans.len()), (TrayIcon::Alarm, true, 1));
 }
 
 #[gpui::test]
