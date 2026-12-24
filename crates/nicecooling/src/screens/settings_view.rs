@@ -532,6 +532,11 @@ impl ScreenView {
                 cx.spawn(async move |this, cx| {
                     let rows = count.await;
                     let _ = this.update(cx, |this, cx| {
+                        // An older count can end after the same period was picked again.
+                        let open = this.settings_ui.confirm.as_ref();
+                        if open.is_none_or(|open| open.before != before) {
+                            return;
+                        }
                         if let Some(answer) = this.settings_ui.counted(change, rows, &history) {
                             this.model
                                 .update(cx, |app, cx| app.await_history(answer, cx));

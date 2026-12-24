@@ -41,6 +41,8 @@ pub struct ToolsUi {
     pub menu_open: bool,
     pub export: Option<ExportUi>,
     pub delete: Option<DeleteUi>,
+    /// The number of the last count for the dialog "Delete data".
+    pub delete_counts: u64,
 }
 
 /// The open dialog of the View menu. The name is the text of its input.
@@ -816,6 +818,8 @@ pub struct DeleteUi {
     pub shown: Vec<String>,
     /// The scope "All series".
     pub all: bool,
+    /// The number of the count that `rows` waits for. An older count can end later.
+    pub count: u64,
     pub rows: RowCount<RangeCount>,
 }
 
@@ -828,6 +832,7 @@ impl DeleteUi {
             },
             all: shown.is_empty(),
             shown,
+            count: 0,
             rows: RowCount::Counting,
         }
     }
@@ -843,9 +848,10 @@ impl DeleteUi {
         (!self.all).then(|| self.shown.clone())
     }
 
-    /// The count for the scope `all` is there. A count of the other scope changes nothing.
-    pub fn counted(&mut self, all: bool, rows: Result<RangeCount, String>) {
-        if self.all == all {
+    /// The count with this number is there. An older count changes nothing: it can be the one of
+    /// other Series.
+    pub fn counted(&mut self, count: u64, rows: Result<RangeCount, String>) {
+        if self.count == count {
             self.rows = match rows {
                 Ok(rows) => RowCount::Rows(rows),
                 Err(error) => RowCount::Failed(error),

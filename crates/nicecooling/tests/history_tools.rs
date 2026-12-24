@@ -264,7 +264,7 @@ fn chart_menu_has_the_delete_entry() {
 #[test]
 fn delete_dialog_names_1_800_samples_30_minute_rows_3_series() {
     let mut ui = delete_ui();
-    ui.counted(false, Ok(THREE_SERIES));
+    ui.counted(0, Ok(THREE_SERIES));
     let dialog = delete_dialog(&ui).dialog;
     assert_eq!(
         plain(&dialog.text),
@@ -287,16 +287,17 @@ fn delete_dialog_names_1_800_samples_30_minute_rows_3_series() {
 fn scope_change_counts_again() {
     let mut ui = delete_ui();
     assert_eq!(ui.scope(), Some(ui.shown.clone()));
-    ui.counted(false, Ok(THREE_SERIES));
+    ui.counted(0, Ok(THREE_SERIES));
     ui.set_scope(true);
+    ui.count = 1;
     assert_eq!(ui.scope(), None);
     let dialog = delete_dialog(&ui);
     assert!(dialog.dialog.counting && !dialog.dialog.enabled);
     // A count of the old scope that ends now changes nothing.
-    ui.counted(false, Ok(THREE_SERIES));
+    ui.counted(0, Ok(THREE_SERIES));
     assert!(delete_dialog(&ui).dialog.counting);
     ui.counted(
-        true,
+        1,
         Ok(RangeCount {
             samples: 37_200,
             minutes: 620,
@@ -320,7 +321,7 @@ fn delete_is_off_while_counting_and_at_zero() {
     assert!(dialog.counting && !dialog.enabled);
     tools.delete = Some(ui.clone());
     assert!(tools.confirm_delete(&handle).is_none());
-    ui.counted(false, Ok(RangeCount::default()));
+    ui.counted(0, Ok(RangeCount::default()));
     assert!(!delete_dialog(&ui).dialog.enabled);
     tools.delete = Some(ui);
     assert!(tools.confirm_delete(&handle).is_none());
@@ -330,7 +331,7 @@ fn delete_is_off_while_counting_and_at_zero() {
 #[test]
 fn delete_dialog_reads_no_rows_in_this_range() {
     let mut ui = delete_ui();
-    ui.counted(false, Ok(RangeCount::default()));
+    ui.counted(0, Ok(RangeCount::default()));
     assert_eq!(delete_dialog(&ui).dialog.text, "No rows in this range.");
 }
 
@@ -607,7 +608,7 @@ fn chart_commands_are_off_while_an_operation_runs() {
     assert_eq!(reasons(handle.busy()), [busy.clone(), busy]);
     // A dialog that is open already starts no second operation, and it stays open.
     let mut delete = delete_ui();
-    delete.counted(false, Ok(THREE_SERIES));
+    delete.counted(0, Ok(THREE_SERIES));
     let mut tools = ToolsUi {
         delete: Some(delete),
         ..ToolsUi::default()
@@ -1325,5 +1326,45 @@ fn export_of_a_store_that_does_not_open_says_so(cx: &mut gpui::TestAppContext) {
     assert_eq!(notices[0].title, "The history database is not open.");
     assert!(notices[0].text.contains("version 3"), "{}", notices[0].text);
     assert!(!screen.handle.busy());
+    cx.update(|cx| cx.quit());
+}
+
+#[gpui::test]
+fn count_that_arrives_late_changes_no_newer_dialog(cx: &mut gpui::TestAppContext) {
+    let (mut screen, _) = Screen::open(cx);
+    // Open the dialog for two Series, close it, hide one and open it again: the same range.
+    screen
+        .window
+        .update(cx, |view, _, cx| {
+            view.open_delete_data(cx);
+            let first = view.tools_ui().delete.clone().unwrap();
+            view.tools_ui().delete = None;
+            view.history_ui().toggle_series("b");
+            view.open_delete_data(cx);
+            let open = view.tools_ui().delete.as_mut().unwrap();
+            assert_eq!(open.range, first.range);
+            assert_ne!(open.count, first.count);
+            // The count of the first dialog ends now, before the one of the second.
+            open.counted(first.count, Ok(THREE_SERIES));
+            assert!(matches!(
+                open.rows,
+                nicecooling::screens::settings::RowCount::Counting
+            ));
+            view.confirm_delete_data(cx);
+            assert!(view.tools_ui().delete.is_some(), "\"Delete\" is off");
+        })
+        .unwrap();
+    assert!(!screen.handle.busy());
+    screen.draw(cx);
+    // And after it: the text keeps the numbers of the shown Series.
+    screen.update(cx, |view, _| {
+        let open = view.tools_ui().delete.as_mut().unwrap();
+        open.counted(open.count - 1, Ok(THREE_SERIES));
+        let text = delete_data_dialog(EN, open, NOW).dialog.text;
+        assert!(plain(&text).contains("600 samples"), "{text}");
+    });
+    screen.update(cx, |view, cx| view.confirm_delete_data(cx));
+    screen.answer(cx);
+    assert_eq!((screen.samples("a"), screen.samples("b")), (0, 600));
     cx.update(|cx| cx.quit());
 }

@@ -1052,13 +1052,16 @@ impl ScreenView {
     }
 
     fn count_delete_data(&mut self, cx: &mut Context<Self>) {
-        let (Some(path), Some(delete)) = (
+        let (Some(path), Some(open)) = (
             self.model.read(cx).history_path.clone(),
-            self.tools.delete.clone(),
+            &mut self.tools.delete,
         ) else {
             return;
         };
-        let (range, all) = (delete.range, delete.all);
+        self.tools.delete_counts += 1;
+        let number = self.tools.delete_counts;
+        open.count = number;
+        let delete = open.clone();
         let count = cx.background_executor().spawn(async move {
             read_count(&path, |db| {
                 count_range(db, delete.range, delete.scope().as_deref())
@@ -1067,11 +1070,8 @@ impl ScreenView {
         cx.spawn(async move |this, cx| {
             let rows = count.await;
             let _ = this.update(cx, |this, cx| {
-                // The user can have closed this dialog and opened another one.
-                if let Some(open) = &mut this.tools.delete
-                    && open.range == range
-                {
-                    open.counted(all, rows);
+                if let Some(open) = &mut this.tools.delete {
+                    open.counted(number, rows);
                     cx.notify();
                 }
             });
