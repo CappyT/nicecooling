@@ -214,6 +214,8 @@ A Tile has one of five kinds:
 
 A Tile can have a warning limit and an alarm limit. A Tile limit colors its Tile only. It is not an Alarm: it raises no Alarm, sends no notification and runs no alarm response. The screen "Alarms" holds the Alarms of the daemon.
 
+After a change of the unit of a Graph sensor, each Tile on it shows the new unit. The decimals, the range and the limits of the Tile keep their numbers, so check them in the Tile settings. A chart draws the values from before the change and after it on one axis, until the old values are out of its time span.
+
 ### Edit mode
 
 "Edit" turns Edit mode on. The mouse moves a Tile, and the handle at its lower right corner changes its size. A double click opens the Tile settings. The app stores each change within 2 s, so there is no command that saves. "Done" ends the mode.

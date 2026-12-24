@@ -194,6 +194,7 @@ Rejected: one kind with a style option that picks a text, a bar, a chart or a ga
 A value, gauge, bar or chart Tile shows one sensor of the sensor list of the daemon. The Tile stores the sensor id. The sensor picker of the app lists the sensors, and it has no filter by origin.
 
 - A Graph sensor is in the sensor list of the daemon. A Tile takes it as any sensor, with no code of this change and no dependency on `add-node-graph`. While the app sends no value for a Graph sensor, the sensor has no value, and the Tile shows `--`. This is also the case for a user outside the group `wheel`: the daemon refuses the values of that user.
+- The user can change the unit of a Graph sensor in its Graph. A Tile then shows the new unit and keeps the numbers of its decimals, range and limits: a conversion has no meaning between, for example, `degC` and `%`. The history store keeps one series per sensor id, with the unit of its first sample, so a chart draws the values of both units on one axis until the old ones are out of its time span.
 - A Derived sensor and the calibrated flow of a Loop are sensors of the list, so a Tile takes them.
 - The Duty of a Channel is not a sensor of the list. A Tile does not show it. The speed of a Channel is a sensor, and a Tile shows it.
 

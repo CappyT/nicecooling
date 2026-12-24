@@ -123,6 +123,17 @@ A value, gauge, bar or chart Tile SHALL show one sensor of the sensor list of th
 - **WHEN** the sensor list of the daemon holds a sensor of an origin that this version of the app does not know
 - **THEN** the sensor picker lists it and a Tile shows its value
 
+### Requirement: Unit change of a Graph sensor
+When the unit of a Graph sensor changes, a Tile on it SHALL show the new value with the new unit. The app SHALL NOT convert or change the decimals, the range and the Tile limits of the Tile: they keep their numbers and count in the new unit. A chart Tile SHALL draw the stored values of both units as numbers on one axis.
+
+#### Scenario: From degrees to percent
+- **WHEN** a gauge Tile on a Graph sensor in `degC` has the range 0 to 60 and an alarm limit above 50, and the user changes the unit of the Graph to `%`
+- **THEN** the Tile shows its value in `%`, its range is 0 to 60 `%` and its alarm limit is above 50 `%`
+
+#### Scenario: Chart after the change
+- **WHEN** a chart Tile shows 1 h of that sensor and the unit changed 30 minutes ago
+- **THEN** the line has the numbers from before and after the change on one axis, and the header shows the new unit
+
 ### Requirement: Tile title
 A Tile with a sensor SHALL show a title: its own title of 1 to 40 characters, or the name of its sensor when the own title is empty. A title that comes from the sensor SHALL follow a rename of the sensor.
 
