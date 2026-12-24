@@ -140,6 +140,10 @@ impl ChannelIo for SysfsChannels {
         self.channels.keys().cloned().collect()
     }
 
+    fn has_channel(&self, id: &str) -> bool {
+        self.channels.contains_key(id)
+    }
+
     /// Without a snapshot the Channels are not told apart: the `state-fallback` Warning covers it.
     fn can_take_over(&self, id: &str) -> bool {
         match (&self.snapshot, self.channels.get(id), self.devices.get(id)) {
@@ -200,6 +204,8 @@ pub struct TickRunner {
     suspended: Arc<dyn SuspendedTime>,
     period: Duration,
     reported: BTreeSet<(String, String)>,
+    /// The device errors of the last tick. An error that stays is reported once.
+    reported_errors: BTreeSet<String>,
     values: Option<ValueTable>,
 }
 
@@ -217,6 +223,7 @@ impl TickRunner {
             suspended: Arc::new(SystemSuspendedTime),
             period,
             reported: BTreeSet::new(),
+            reported_errors: BTreeSet::new(),
             values: None,
         }
     }
@@ -258,9 +265,11 @@ impl TickRunner {
     pub fn tick(&mut self) {
         self.ctx.suspended = self.suspended.suspended();
         self.pipeline.run(&mut self.ctx, self.clock.now());
-        for error in &self.ctx.errors {
+        let errors: BTreeSet<_> = self.ctx.errors.iter().cloned().collect();
+        for error in errors.difference(&self.reported_errors) {
             eprintln!("nicecoolingd: {error}");
         }
+        self.reported_errors = errors;
         let active: BTreeSet<_> = self
             .ctx
             .warnings

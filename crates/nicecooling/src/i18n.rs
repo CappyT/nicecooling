@@ -173,7 +173,11 @@ mod tests {
         assert_eq!(EN.event_title("pump-stop"), "Pump stopped");
         assert_eq!(EN.event_title("leakshield.leak-alarm"), "Large leak Alarm");
         assert_eq!(EN.event_title("mystery"), "Event mystery");
-        for id in ["leakshield-unknown-firmware", "no-bios-snapshot"] {
+        for id in [
+            "leakshield-unknown-firmware",
+            "no-bios-snapshot",
+            "missing-channel",
+        ] {
             for locale in [EN, IT, DE] {
                 for start in ["Event ", "Evento ", "Ereignis "] {
                     assert!(!locale.event_title(id).starts_with(start), "{id}");

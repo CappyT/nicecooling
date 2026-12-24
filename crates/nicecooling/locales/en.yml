@@ -84,6 +84,8 @@ event:
     title: The saved state was not read
   no_bios_snapshot:
     title: Channel without a BIOS snapshot entry
+  missing_channel:
+    title: Channel not found on the hardware
   leakshield_unknown_firmware:
     title: Leakshield firmware not covered
   leakshield_fill_level_low_warning:

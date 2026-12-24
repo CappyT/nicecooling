@@ -78,9 +78,9 @@ async fn default_responses() {
     let rows = proxy.get_responses().await.unwrap();
     // One row for each event and group, not for each alarm bit, and one row of the Leakshield for
     // each event of the Leakshield.
-    assert_eq!(rows.len(), 8 + 7 + 7);
+    assert_eq!(rows.len(), 9 + 7 + 7);
     let rows: Vec<_> = rows.into_iter().filter(|r| r.1.is_empty()).collect();
-    assert_eq!(rows.len(), 8 + 7);
+    assert_eq!(rows.len(), 9 + 7);
     for id in [
         "leakshield.leak-alarm-small",
         "leakshield.leak-alarm",

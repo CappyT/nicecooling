@@ -4,13 +4,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nicecoolingd::authz::PolkitAuthorizer;
-use nicecoolingd::daemon::{self, Options, Paths};
+use nicecoolingd::daemon::{self, Options, Paths, RunEnd};
 use nicecoolingd::dbus;
 use nicecoolingd::sleep;
 use nicecoolingd::snapshot::{RestoreOutcome, restore_bios};
 use nicecoolingd::sources::usb::NusbBus;
 use nicecoolingd::tick_runner::TokioClock;
 use nicecoolingd::watchdog::SystemdNotifier;
+
+/// The unit restarts the daemon on this status (`RestartForceExitStatus`).
+const EXIT_RESTART: u8 = 75;
 
 struct Args {
     restore_bios: bool,
@@ -153,12 +156,17 @@ async fn serve(args: Args) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    tokio::select! {
-        () = daemon.run(None) => {}
-        _ = term.recv() => {}
-        _ = tokio::signal::ctrl_c() => {}
-    }
+    let late_channels = tokio::select! {
+        end = daemon.run(None) => end == RunEnd::LateChannels,
+        _ = term.recv() => false,
+        _ = tokio::signal::ctrl_c() => false,
+    };
     daemon.hub.flush_now();
     // `ExecStopPost` restores the BIOS snapshot.
-    ExitCode::SUCCESS
+    if late_channels {
+        eprintln!("nicecoolingd: a chip with Channels appeared after the start, restarting");
+        ExitCode::from(EXIT_RESTART)
+    } else {
+        ExitCode::SUCCESS
+    }
 }

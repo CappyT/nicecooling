@@ -14,7 +14,7 @@ use nicecooling_hwmon::board::select_board_for;
 use nicecooling_hwmon::discovery::discover_with;
 use nicecooling_hwmon::sysfs::Sysfs;
 use nicecooling_protocol::registry::Registry;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::dbus::stage::ApiStage;
@@ -112,6 +112,15 @@ impl Options {
     }
 }
 
+/// Why `Daemon::run` returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunEnd {
+    /// The limit of ticks.
+    Limit,
+    /// A Channel appeared after the start. A new start takes it into the BIOS snapshot.
+    LateChannels,
+}
+
 pub struct Daemon {
     pub runner: TickRunner,
     pub values: ValueTable,
@@ -121,6 +130,7 @@ pub struct Daemon {
     pub fleet: Arc<Fleet>,
     sources: Vec<Source>,
     rescan: JoinHandle<()>,
+    late_channels: Arc<Notify>,
     /// The Feed sender and the external change detection of each Leakshield.
     leakshield_tasks: Vec<JoinHandle<()>>,
 }
@@ -312,12 +322,19 @@ pub async fn start<N: Notifier + 'static>(
         clock: clock.clone(),
     });
 
+    let late_channels = Arc::new(Notify::new());
     let rescan = Rescan {
         sysfs: sysfs.clone(),
         board: board.clone(),
         names: rescan_names,
         identities: rescan_identities,
         sensors: discovery.sensors.iter().map(|s| s.id.clone()).collect(),
+        channels: discovery
+            .channels
+            .iter()
+            .map(|c| (c.id.clone(), c.dir.clone()))
+            .collect(),
+        late_channels: late_channels.clone(),
         hub: hub.clone(),
         values: values.clone(),
         clock: clock.clone(),
@@ -399,13 +416,17 @@ pub async fn start<N: Notifier + 'static>(
         fleet,
         sources,
         rescan,
+        late_channels,
         leakshield_tasks,
     })
 }
 
 impl Daemon {
-    pub async fn run(&mut self, limit: Option<u64>) {
-        self.runner.run(limit).await;
+    pub async fn run(&mut self, limit: Option<u64>) -> RunEnd {
+        tokio::select! {
+            () = self.runner.run(limit) => RunEnd::Limit,
+            () = self.late_channels.notified() => RunEnd::LateChannels,
+        }
     }
 }
 

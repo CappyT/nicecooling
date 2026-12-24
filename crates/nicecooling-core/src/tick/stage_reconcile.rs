@@ -31,6 +31,10 @@ pub trait ChannelIo: Send {
     fn channel_ids(&self) -> Vec<String> {
         Vec::new()
     }
+    /// False when the configuration names a Channel that the device does not have.
+    fn has_channel(&self, channel: &str) -> bool {
+        self.channel_ids().iter().any(|id| id == channel)
+    }
     fn read(&mut self, channel: &str) -> io::Result<Readback>;
     /// False when the device has no BIOS state to give the Channel back to. The stage then leaves
     /// the Channel on its Hardware curve.
@@ -70,7 +74,8 @@ struct ChannelState {
 /// daemon wrote in the last `CACHE_GRACE` (or the last one it wrote). A Duty that changes every tick
 /// is not a mismatch, and a mode reset during a ramp is corrected on the next tick.
 /// A Channel that is not under control any more goes back to its BIOS state. A Channel that the
-/// device cannot take over stays on its Hardware curve.
+/// device cannot take over stays on its Hardware curve. A Channel that the device does not have
+/// raises the Warning `missing-channel`.
 pub struct ReconcileStage {
     io: Box<dyn ChannelIo>,
     state: BTreeMap<String, ChannelState>,
@@ -112,7 +117,13 @@ impl Stage for ReconcileStage {
         let now = ctx.now;
         self.release_left_channels(ctx);
         for (id, tick) in &mut ctx.channels {
-            if tick.duty.is_some() && !self.io.can_take_over(id) {
+            let missing = tick.duty.is_some() && !self.io.has_channel(id);
+            if missing {
+                ctx.warnings.raise("missing-channel", id);
+            } else {
+                ctx.warnings.clear("missing-channel", id);
+            }
+            if missing || (tick.duty.is_some() && !self.io.can_take_over(id)) {
                 tick.duty = None;
                 tick.override_active = false;
             }

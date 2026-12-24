@@ -1,9 +1,10 @@
 //! Rediscovery. A hwmon chip can appear after the daemon starts (`asus_ec_sensors` loads late).
-//! A new chip gets its source tasks and its sensors join the Inputs. A new Channel is not taken
-//! under control: it has no entry in the BIOS snapshot, and the snapshot is taken only at the
-//! start without a lease.
+//! A new chip gets its source tasks and its sensors join the Inputs. A chip with Channels
+//! (`nct6775` can load late too) makes the daemon restart: the BIOS snapshot and the takeover
+//! belong to the start.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +12,7 @@ use nicecooling_core::clock::Clock;
 use nicecooling_hwmon::board::BoardFile;
 use nicecooling_hwmon::discovery::{Discovery, discover_with};
 use nicecooling_hwmon::sysfs::Sysfs;
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use crate::dbus::{Hub, sensor_meta};
@@ -29,6 +31,10 @@ pub struct Rescan {
     pub identities: BTreeMap<String, Identity>,
     /// The sensor ids that have a source.
     pub sensors: BTreeSet<String>,
+    /// The Channels of the start and their hwmon directories.
+    pub channels: BTreeMap<String, PathBuf>,
+    /// Told when a Channel appears or moves to another directory after the start.
+    pub late_channels: Arc<Notify>,
     pub hub: Arc<Hub>,
     pub values: ValueTable,
     pub clock: Arc<dyn Clock>,
@@ -71,6 +77,13 @@ impl Rescan {
                 else {
                     continue;
                 };
+                if found
+                    .channels
+                    .iter()
+                    .any(|c| self.channels.get(&c.id) != Some(&c.dir))
+                {
+                    self.late_channels.notify_one();
+                }
                 sources.0.extend(self.add(found));
             }
         })

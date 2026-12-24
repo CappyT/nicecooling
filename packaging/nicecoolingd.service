@@ -2,6 +2,8 @@
 Description=NiceCooling fan and Leakshield daemon
 StartLimitIntervalSec=60s
 StartLimitBurst=5
+# It loads the driver of the Super I/O chip.
+After=lm_sensors.service
 
 [Service]
 Type=notify
@@ -11,6 +13,9 @@ WatchdogSec=10s
 TimeoutAbortSec=5s
 Restart=on-failure
 RestartSec=2s
+# The daemon asks for a restart: a chip with Channels appeared after the start.
+RestartForceExitStatus=75
+SuccessExitStatus=75
 StateDirectory=nicecooling
 StateDirectoryMode=0700
 

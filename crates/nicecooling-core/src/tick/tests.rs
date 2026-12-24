@@ -830,6 +830,26 @@ fn channel_back_on_hardware_control_is_released_once() {
     );
 }
 
+/// The driver of the chip is not loaded: no write goes out, and the user sees why.
+#[test]
+fn configured_channel_that_the_device_does_not_have_raises_a_warning() {
+    let mut h = settled_fixed(Duration::ZERO);
+    let mut absent = h.ctx.config.channels[0].clone();
+    absent.id = "absent".into();
+    h.ctx.config.channels.push(absent);
+    let writes = h.writes();
+    h.ticks(3);
+    assert!(h.ctx.warnings.is_active("missing-channel", "absent"));
+    assert!(!h.ctx.warnings.is_active("missing-channel", "ch"));
+    assert_eq!(h.duty("absent"), None);
+    assert!(h.ctx.errors.is_empty());
+    assert_eq!(h.writes(), writes);
+
+    h.ctx.config.channels.pop();
+    h.tick();
+    assert!(!h.ctx.warnings.is_active("missing-channel", "absent"));
+}
+
 #[test]
 fn channel_removed_from_config_is_released() {
     let mut h = settled_fixed(Duration::ZERO);

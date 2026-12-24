@@ -186,6 +186,24 @@ Before the daemon takes control, it SHALL save the BIOS snapshot of every writab
 - **WHEN** the daemon starts with no snapshot and a Channel already in manual mode
 - **THEN** it takes the snapshot, marks that Channel "manual at snapshot" and raises a Warning
 
+### Requirement: Chip that loads after the start
+The daemon SHALL look for new hwmon chips every 10 seconds. When a Channel appears after the start, or moves to another hwmon directory, the daemon SHALL end with exit status 75 and the unit SHALL restart it, so that the new start takes the Channel into the BIOS snapshot and controls it. A chip with sensors only SHALL join with no restart. The unit SHALL start after `lm_sensors.service`.
+
+#### Scenario: Driver of the Super I/O chip loads late
+- **WHEN** the daemon starts at second 0, the `nct6775` driver loads at second 1 and the active Profile has a Curve for `nct6798_pwm6`
+- **THEN** the daemon ends with exit status 75 by second 12, systemd starts it again 2 seconds later, and the Curve controls `nct6798_pwm6`
+
+#### Scenario: Sensor chip loads late
+- **WHEN** the `asusec` chip appears 30 seconds after the start and has no Channel
+- **THEN** its sensors join the Inputs and the daemon does not restart
+
+### Requirement: Configured Channel that the hardware does not have
+When the active Profile controls a Channel that the hardware does not have, the daemon SHALL raise the Warning `missing-channel` with the Channel as its source, and SHALL NOT write that Channel. A device error that stays the same from tick to tick SHALL give one journal line.
+
+#### Scenario: Driver not loaded
+- **WHEN** the active Profile has a Curve for `nct6798_pwm6` and no `nct6798` chip exists for 3 days
+- **THEN** the Warning `missing-channel` for `nct6798_pwm6` is active and the journal has one line for it
+
 ### Requirement: Unreadable state
 When the daemon state file and its last-known-good copy both fail to load, the daemon SHALL start without Curves, leave every Channel on its Hardware curve, keep the unreadable files, and raise a Warning.
 

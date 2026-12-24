@@ -174,7 +174,7 @@ One task per source reads its device and publishes timestamped values to a value
 - A value older than 3 s counts as no value. The Lost Input rule then covers a stuck device.
 - Leakshield setting writes run in a separate worker with a queue of one.
 - The safety stages are stages 1 to 10 of D7. The tick pings the watchdog after them.
-- Unit values: `Type=notify`, `WatchdogSec=10s`, `TimeoutAbortSec=5s`, `Restart=on-failure`, `RestartSec=2s`, `StateDirectory=nicecooling`, `StateDirectoryMode=0700`. In `[Unit]`: `StartLimitIntervalSec=60s` and `StartLimitBurst=5`.
+- Unit values: `Type=notify`, `WatchdogSec=10s`, `TimeoutAbortSec=5s`, `Restart=on-failure`, `RestartSec=2s`, `StateDirectory=nicecooling`, `StateDirectoryMode=0700`. In `[Unit]`: `StartLimitIntervalSec=60s` and `StartLimitBurst=5`. `After=lm_sensors.service` in `[Unit]`, and `RestartForceExitStatus=75` with `SuccessExitStatus=75`: the daemon ends with 75 when a chip with Channels appears after the start.
 - A watchdog timeout sends SIGABRT. A frozen daemon does not react, so systemd sends SIGKILL after 5 s. At most 15 s pass from the last ping to the kill.
 - `ExecStopPost=/usr/libexec/nicecoolingd --restore-bios` restores the BIOS snapshot.
 - When the restart limit is reached, the app shows "daemon down, Board on BIOS curves". It detects the limit as `docs/api.md` describes.

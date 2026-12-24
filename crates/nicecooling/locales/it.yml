@@ -84,6 +84,8 @@ event:
     title: Lo stato salvato non è stato letto
   no_bios_snapshot:
     title: Canale senza voce nello snapshot del BIOS
+  missing_channel:
+    title: Canale non trovato sull'hardware
   leakshield_unknown_firmware:
     title: Firmware del Leakshield non coperto
   leakshield_fill_level_low_warning:

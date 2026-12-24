@@ -38,7 +38,7 @@ impl Response {
 }
 
 /// The events of nicecooling (`docs/api.md`, section Event identifiers).
-const NICECOOLING_EVENTS: [(&str, Severity); 8] = [
+const NICECOOLING_EVENTS: [(&str, Severity); 9] = [
     ("pump-stop", Severity::Alarm),
     ("leakshield-unreachable", Severity::Alarm),
     ("leakshield-unknown-firmware", Severity::Warning),
@@ -46,6 +46,7 @@ const NICECOOLING_EVENTS: [(&str, Severity); 8] = [
     ("another-writer", Severity::Warning),
     ("manual-at-snapshot", Severity::Warning),
     ("no-bios-snapshot", Severity::Warning),
+    ("missing-channel", Severity::Warning),
     ("state-fallback", Severity::Warning),
 ];
 
@@ -237,7 +238,7 @@ mod tests {
     fn default_responses() {
         let table = BTreeMap::new();
         let rows = rows(&table, &[]);
-        assert_eq!(rows.len(), 8 + 7);
+        assert_eq!(rows.len(), 9 + 7);
         for (event, source, response, delay, overridden) in &rows {
             let expected = if event == "pump-stop" || event == LARGE {
                 "poweroff"
@@ -360,12 +361,12 @@ mod tests {
         let table = BTreeMap::from([(override_key(LARGE, "leakshield_b"), entry("none", 0))]);
         let devices = ["leakshield_a".to_owned(), "leakshield_b".to_owned()];
         let rows = rows(&table, &devices);
-        // 15 rows of events, then 7 events of the Leakshield for each of the two devices.
-        assert_eq!(rows.len(), 15 + 7 * 2);
-        assert!(rows[..15].iter().all(|r| r.1.is_empty() && !r.4));
-        let order: Vec<&str> = rows[..15].iter().map(|r| r.0.as_str()).collect();
+        // 16 rows of events, then 7 events of the Leakshield for each of the two devices.
+        assert_eq!(rows.len(), 16 + 7 * 2);
+        assert!(rows[..16].iter().all(|r| r.1.is_empty() && !r.4));
+        let order: Vec<&str> = rows[..16].iter().map(|r| r.0.as_str()).collect();
         assert_eq!(order, events().map(|(event, _)| event).collect::<Vec<_>>());
-        let per_device = &rows[15..];
+        let per_device = &rows[16..];
         assert!(per_device.iter().all(|r| r.0.starts_with("leakshield.")));
         // Event order, then device order inside an event.
         assert_eq!(
