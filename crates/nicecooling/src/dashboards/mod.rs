@@ -1,6 +1,7 @@
 //! The Dashboards of the user: the model and its TOML form (`docs/storage.md`).
 
 pub mod chart;
+pub mod generate;
 pub mod grid;
 pub mod store;
 
