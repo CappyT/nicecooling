@@ -668,9 +668,10 @@ impl ScreenView {
                     .bg(series_color(series.color, p)),
             )
             // The row under the mark hides the Series: this click does not reach it.
-            .on_click(move |_, _, cx| {
+            .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 view.update(cx, |this, cx| {
+                    this.leave_input(window, cx);
                     this.tools.style = (!is_open).then(|| StyleUi::new(&this.history, &sensor));
                     cx.notify();
                 });
@@ -708,10 +709,14 @@ impl ScreenView {
                     })
                     .cursor_pointer()
                     .on_click(act(&view, move |this, _, _| {
+                        // The swatch is the newer choice: a typed color that still waits in the
+                        // input does not come after it.
+                        this.edited.take_if(|key| *key == InputKey::SeriesColor);
                         if let Some(style) = &mut this.tools.style {
                             style.set_series_color(&mut this.history, color);
                         }
-                    })),
+                    }))
+                    .debug_selector(move || format!("swatch-{}", String::from(color))),
             );
         }
         let input = self.input(InputKey::SeriesColor, &model.custom, "#RRGGBB", window, cx);
@@ -759,7 +764,11 @@ impl ScreenView {
             .child(caption(model.color_label.clone(), p))
             .child(swatches)
             .child(caption(model.custom_label.clone(), p))
-            .child(Self::field_input(&input, None, true, p))
+            .child(
+                div()
+                    .debug_selector(|| "style-custom".to_owned())
+                    .child(Self::field_input(&input, None, true, p)),
+            )
             .children(
                 model
                     .reason

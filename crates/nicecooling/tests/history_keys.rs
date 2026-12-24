@@ -409,3 +409,28 @@ fn close_of_axis_limits_keeps_the_typed_limit(cx: &mut TestAppContext) {
     let limits = desk.view(|view, _| view.history_ui().limits["degC"]);
     assert_eq!(limits, (20.0, 50.0));
 }
+
+#[gpui::test]
+fn swatch_wins_over_a_typed_color_and_a_close_keeps_it(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "style-typed", Language::English);
+    let desk = &mut rig.desk;
+    let mark = "color-mark-nct6798_temp1";
+    let color = |desk: &mut Desk| {
+        desk.view(|view, _| String::from(view.history_ui().color_of("nct6798_temp1")))
+    };
+    desk.click(mark);
+    type_into(desk, "style-custom", "#3A944A");
+    desk.click("swatch-s3");
+    assert_eq!(color(desk), "s3");
+    // The next click takes the focus from the input: the typed color does not come back.
+    desk.click("swatch-s4");
+    desk.keys("escape");
+    assert_eq!(color(desk), "s4");
+
+    // A click on the mark closes the popover, and the typed color applies.
+    desk.click(mark);
+    type_into(desk, "style-custom", "#3A944A");
+    desk.click(mark);
+    assert!(desk.find("style-popover").is_none());
+    assert_eq!(color(desk), "#3A944A");
+}
