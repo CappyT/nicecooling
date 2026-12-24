@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use nicecooling::history::prefs::{MinutePeriod, SamplePeriod};
 use nicecooling::history::{
     HistoryDb, HistoryWriter, MINUTE_RETENTION_S, MinuteRow, SAMPLE_RETENTION_S, SampleRow,
     WAL_SIZE_LIMIT,
@@ -255,4 +256,108 @@ fn history_size_48h_60_sensors() {
     );
     assert!(total <= 300_000_000, "database is {total} bytes");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn meta(db: &HistoryDb, key: &str) -> Option<String> {
+    use rusqlite::OptionalExtension as _;
+    db.connection()
+        .query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
+            row.get(0)
+        })
+        .optional()
+        .unwrap()
+}
+
+fn set_meta(db: &HistoryDb, key: &str, value: &str) {
+    db.connection()
+        .execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+            [key, value],
+        )
+        .unwrap();
+}
+
+fn remove_meta(db: &HistoryDb, key: &str) {
+    db.connection()
+        .execute("DELETE FROM meta WHERE key = ?1", [key])
+        .unwrap();
+}
+
+#[test]
+fn new_database_has_the_periods_48h_and_1y() {
+    let dir = scratch_dir("new-periods");
+    for db in [
+        HistoryDb::open(&dir.join("history.db")).unwrap(),
+        HistoryDb::open_in_memory().unwrap(),
+    ] {
+        assert_eq!(meta(&db, "sample_period").as_deref(), Some("48h"));
+        assert_eq!(meta(&db, "minute_period").as_deref(), Some("1y"));
+        assert_eq!(db.sample_period().unwrap(), Some(SamplePeriod::TwoDays));
+        assert_eq!(db.minute_period().unwrap(), Some(MinutePeriod::Year));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn periods_roundtrip_in_the_meta_table() {
+    let dir = scratch_dir("periods");
+    let path = dir.join("history.db");
+    for period in SamplePeriod::ALL {
+        HistoryDb::open(&path)
+            .unwrap()
+            .set_sample_period(period)
+            .unwrap();
+        let db = HistoryDb::open(&path).unwrap();
+        assert_eq!(meta(&db, "sample_period").as_deref(), Some(period.text()));
+        assert_eq!(db.sample_period().unwrap(), Some(period));
+    }
+    for period in MinutePeriod::ALL {
+        HistoryDb::open(&path)
+            .unwrap()
+            .set_minute_period(period)
+            .unwrap();
+        let db = HistoryDb::open(&path).unwrap();
+        assert_eq!(meta(&db, "minute_period").as_deref(), Some(period.text()));
+        assert_eq!(db.minute_period().unwrap(), Some(period));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn absent_period_key_gets_its_default_and_the_other_key_stays() {
+    let db = HistoryDb::open_in_memory().unwrap();
+    db.set_sample_period(SamplePeriod::Month).unwrap();
+    remove_meta(&db, "minute_period");
+    // The read gives the default before the key is there.
+    assert_eq!(db.minute_period().unwrap(), Some(MinutePeriod::Year));
+    assert_eq!(meta(&db, "minute_period"), None);
+    db.write_default_periods().unwrap();
+    assert_eq!(meta(&db, "sample_period").as_deref(), Some("30d"));
+    assert_eq!(meta(&db, "minute_period").as_deref(), Some("1y"));
+}
+
+#[test]
+fn default_periods_do_not_replace_a_stored_period() {
+    let db = HistoryDb::open_in_memory().unwrap();
+    db.set_sample_period(SamplePeriod::Day).unwrap();
+    set_meta(&db, "minute_period", "3d");
+    db.write_default_periods().unwrap();
+    assert_eq!(meta(&db, "sample_period").as_deref(), Some("24h"));
+    assert_eq!(
+        meta(&db, "minute_period").as_deref(),
+        Some("3d"),
+        "a value that is not a choice stays until the user picks one"
+    );
+}
+
+#[test]
+fn period_value_3d_reads_as_not_valid() {
+    let db = HistoryDb::open_in_memory().unwrap();
+    set_meta(&db, "sample_period", "3d");
+    assert_eq!(db.sample_period().unwrap(), None);
+    assert_eq!(db.minute_period().unwrap(), Some(MinutePeriod::Year));
+    set_meta(&db, "minute_period", "48h");
+    assert_eq!(db.minute_period().unwrap(), None);
+    db.set_sample_period(SamplePeriod::TwoDays).unwrap();
+    assert_eq!(db.sample_period().unwrap(), Some(SamplePeriod::TwoDays));
 }

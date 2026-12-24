@@ -3,7 +3,13 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use super::prefs::{MinutePeriod, SamplePeriod};
+
 const SCHEMA_VERSION: &str = "1";
+
+/// The keys of the two periods in the table `meta`.
+const SAMPLE_PERIOD: &str = "sample_period";
+const MINUTE_PERIOD: &str = "minute_period";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta    (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -65,10 +71,12 @@ impl HistoryDb {
             "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?1)",
             [SCHEMA_VERSION],
         )?;
-        Ok(Self {
+        let db = Self {
             conn,
             series: HashMap::new(),
-        })
+        };
+        db.write_default_periods()?;
+        Ok(db)
     }
 
     pub fn connection(&self) -> &Connection {
@@ -81,6 +89,63 @@ impl HistoryDb {
             [],
             |row| row.get(0),
         )
+    }
+
+    /// The Sample period of the file. A file without the key has the default. `None` is a stored
+    /// value that is not a choice.
+    pub fn sample_period(&self) -> rusqlite::Result<Option<SamplePeriod>> {
+        self.period(SAMPLE_PERIOD, SamplePeriod::parse)
+    }
+
+    /// The Minute period of the file, as `sample_period`.
+    pub fn minute_period(&self) -> rusqlite::Result<Option<MinutePeriod>> {
+        self.period(MINUTE_PERIOD, MinutePeriod::parse)
+    }
+
+    fn period<T: Default>(
+        &self,
+        key: &str,
+        parse: fn(&str) -> Option<T>,
+    ) -> rusqlite::Result<Option<T>> {
+        let stored = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
+                Ok(row.get_ref(0)?.as_str().ok().and_then(parse))
+            })
+            .optional()?;
+        Ok(stored.unwrap_or_else(|| Some(T::default())))
+    }
+
+    pub fn set_sample_period(&self, period: SamplePeriod) -> rusqlite::Result<()> {
+        self.set_meta(SAMPLE_PERIOD, period.text())
+    }
+
+    pub fn set_minute_period(&self, period: MinutePeriod) -> rusqlite::Result<()> {
+        self.set_meta(MINUTE_PERIOD, period.text())
+    }
+
+    fn set_meta(&self, key: &str, value: &str) -> rusqlite::Result<()> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+                [key, value],
+            )
+            .map(|_| ())
+    }
+
+    /// Write the default of each period key that the file does not hold.
+    pub fn write_default_periods(&self) -> rusqlite::Result<()> {
+        self.conn
+            .execute(
+                "INSERT OR IGNORE INTO meta (key, value) VALUES (?1, ?2), (?3, ?4)",
+                [
+                    SAMPLE_PERIOD,
+                    SamplePeriod::default().text(),
+                    MINUTE_PERIOD,
+                    MinutePeriod::default().text(),
+                ],
+            )
+            .map(|_| ())
     }
 
     /// Write samples and minute rows in one transaction.

@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::graphs::secrets::Secrets;
+use crate::history::prefs::HistoryPrefs;
 use crate::i18n::Language;
 use crate::mqtt::settings::{MqttSettings, lenient};
 use crate::notify::NotifyPrefs;
@@ -53,6 +54,15 @@ pub struct HiddenSensors {
     pub hidden: Vec<String>,
 }
 
+/// The table `[history]`. The two periods are not here: they are in `history.db`, so a settings
+/// file that is absent or broken deletes no row.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HistorySettings {
+    /// The sensors and the Channels that the app does not record.
+    pub excluded: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -68,6 +78,8 @@ pub struct AppSettings {
     pub mqtt: MqttSettings,
     #[serde(deserialize_with = "lenient")]
     pub smtp: SmtpSettings,
+    #[serde(deserialize_with = "lenient")]
+    pub history: HistorySettings,
 }
 
 impl Default for AppSettings {
@@ -81,6 +93,7 @@ impl Default for AppSettings {
             sensors: HiddenSensors::default(),
             mqtt: MqttSettings::default(),
             smtp: SmtpSettings::default(),
+            history: HistorySettings::default(),
         }
     }
 }
@@ -109,6 +122,12 @@ impl AppSettings {
             warnings: self.notifications.warnings,
             profile_switched_by_rule: self.notifications.profile_switched_by_rule,
             external_change: self.notifications.external_change,
+        }
+    }
+
+    pub fn history_prefs(&self) -> HistoryPrefs {
+        HistoryPrefs {
+            excluded: self.history.excluded.iter().cloned().collect(),
         }
     }
 
@@ -271,6 +290,8 @@ pub struct SettingsStore {
     pub autostart_dir: Option<PathBuf>,
     /// The notification thread reads these at each event.
     pub notify_prefs: std::sync::Arc<std::sync::Mutex<NotifyPrefs>>,
+    /// The history thread reads these at each step.
+    pub history_prefs: std::sync::Arc<std::sync::Mutex<HistoryPrefs>>,
     /// The MQTT publisher reads these at each interval.
     pub hidden_sensors: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
     /// False when no StatusNotifier host takes the tray icon.
@@ -291,6 +312,7 @@ impl Default for SettingsStore {
 impl SettingsStore {
     pub fn new(values: AppSettings, path: Option<PathBuf>, autostart_dir: Option<PathBuf>) -> Self {
         let prefs = values.notify_prefs();
+        let history = values.history_prefs();
         let hidden = values.hidden_sensors();
         // A store without a path reads no file: the empty path does not exist.
         let secrets = Secrets::open(
@@ -304,6 +326,7 @@ impl SettingsStore {
             path,
             autostart_dir,
             notify_prefs: std::sync::Arc::new(std::sync::Mutex::new(prefs)),
+            history_prefs: std::sync::Arc::new(std::sync::Mutex::new(history)),
             hidden_sensors: std::sync::Arc::new(std::sync::Mutex::new(hidden)),
             tray_visible: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             error: None,
@@ -321,6 +344,9 @@ impl SettingsStore {
         change(&mut self.values);
         if let Ok(mut prefs) = self.notify_prefs.lock() {
             *prefs = self.values.notify_prefs();
+        }
+        if let Ok(mut history) = self.history_prefs.lock() {
+            *history = self.values.history_prefs();
         }
         if let Ok(mut hidden) = self.hidden_sensors.lock() {
             *hidden = self.values.hidden_sensors();
