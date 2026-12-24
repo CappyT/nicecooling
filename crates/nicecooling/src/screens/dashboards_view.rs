@@ -1807,10 +1807,7 @@ struct Number {
 
 impl Number {
     fn fit(tile: &TileView, inside: f32, diameter: f32, p: &Palette, window: &Window) -> Self {
-        let (size, line, weight) = match tile.style {
-            NumberStyle::Value => (16., 22., FontWeight::BOLD),
-            NumberStyle::Numeral => (28., 32., FontWeight::EXTRA_BOLD),
-        };
+        let (size, line, weight) = tile.style.text();
         let unit_width = if tile.unit.is_empty() {
             0.
         } else {

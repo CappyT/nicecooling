@@ -15,7 +15,7 @@ The app has these parts that this change builds on:
 - The painters: lines, discs and rectangles on a canvas (`crates/nicecooling/src/widgets/paint.rs`), and a line chart over time with reference lines and gaps (`time_chart` in `crates/nicecooling/src/screens/leakshield/charts.rs`).
 - The app settings: `settings.toml` in `$XDG_CONFIG_HOME/nicecooling/`, written with `write_atomic` (`crates/nicecooling/src/app_settings.rs`).
 
-The color and text style names of this document (`card`, `s1`, `fg`, `fg-dim`, `warning`, `warning-bg`, `warning-tint`, `alarm`, `alarm-bg`, `alarm-tint`, `track`, `border-strong`, `accent`, `caption`, `value`, `numeral`) are the tokens of `docs/ui/DESIGN.md`. A comp is an HTML mockup of a screen in `docs/ui/comps/`. The reference desktop is the machine of the owner with the reference Board and the Leakshield. "The vendor program" is aquasuite X.96: `proposal.md` names the feature study.
+The color and text style names of this document (`card`, `s1`, `fg`, `fg-dim`, `warning`, `warning-bg`, `warning-tint`, `alarm`, `alarm-bg`, `alarm-tint`, `track`, `border-strong`, `accent`, `caption`, `tile-value`, `numeral`) are the tokens of `docs/ui/DESIGN.md`. A comp is an HTML mockup of a screen in `docs/ui/comps/`. The reference desktop is the machine of the owner with the reference Board and the Leakshield. "The vendor program" is aquasuite X.96: `proposal.md` names the feature study.
 
 The owner gave these decisions. Their record is [issue #89](https://github.com/CappyT/nicecooling/issues/89) of the repository `CappyT/nicecooling`, in its comments of 2026-11-25. The owner gave decisions 15 and 16 on 2026-12-24, with the approval of the screen files. This document cites them by number:
 
@@ -176,8 +176,8 @@ A Tile has the `card` ground, 12 px of padding at the sides and 8 px at the top 
 
 - A Tile of 1 row has 44 px inside. The title is a caption line of 16 px, and the number is a value line of 22 px. 6 px stay.
 - A bar Tile of 1 row has its track in these 6 px: a track of 4 px under the value line. From 2 rows up, the track is 8 px high.
-- A value Tile of 2 rows or more shows the number in the numeral text style. A value Tile of 1 row uses the value text style.
-- A gauge Tile of 3x3 or more shows the number in the numeral text style. A smaller gauge Tile uses the value text style. A gauge Tile of 2x2 has 105 x 116 px inside: the title line and a ring of 96 px.
+- A value Tile of 2 rows or more shows the number in the numeral text style. A value Tile of 1 row uses the tile-value text style.
+- A gauge Tile of 3x3 or more shows the number in the numeral text style. A smaller gauge Tile uses the tile-value text style. A gauge Tile of 2x2 has 105 x 116 px inside: the title line and a ring of 96 px.
 - A chart Tile has a header line of 22 px with the title and the newest value. A chart Tile of 4x3 or more shows the value labels of its axis. A smaller chart Tile shows the line and the limit lines with no axis label. A chart of 3x2 has 116 px inside. The header line takes 22 px and the frame of `time_chart` takes 28 px, so the plot is 66 px high.
 - A heading has no card ground, so it reads as a title between rows of Tiles.
 
@@ -227,14 +227,14 @@ The free width, and the text that must fit in it:
 | chart | The inside width less 25 px for the state icon and the gaps. The title truncates first | Number, gap of 4 px, unit |
 | gauge | The inner diameter of the ring less 8 px: 72 px at 2x2, 136 px at 3x3 | Number. The unit is under it |
 
-Widths in Adwaita Sans, for a value Tile of 2x1 at the minimum window. Its inside width is 104.7 px.
+Widths of the static Inter ExtraBold, the face that the app draws, for a value Tile of 2x1 at the minimum window. Its inside width is 104.7 px.
 
 | Decimals | 2840 rpm | -12.345 mbar/min | 12345678 rpm |
 |---|---|---|---|
-| 3 | 107.6 px | 124.0 px | 153.2 px |
-| 2 | 97.2 px, fits | 113.7 px | 142.9 px |
-| 1 | 86.9 px | 103.3 px, fits | 132.5 px |
-| 0 | 72.3 px | 88.7 px | 117.9 px, factor 0.89 |
+| 3 | 107.5 px | 123.9 px | 153.1 px |
+| 2 | 97.1 px, fits | 113.6 px | 142.8 px |
+| 1 | 86.8 px | 103.3 px, fits | 132.4 px |
+| 0 | 72.2 px | 88.6 px | 117.8 px, factor 0.89 |
 
 The digits have one width (tabular figures), so the count of decimals changes only when the value gets or loses a digit or a sign.
 

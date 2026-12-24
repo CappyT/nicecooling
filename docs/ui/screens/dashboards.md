@@ -60,12 +60,12 @@ The y values below count from the top of the inside of the Tile.
 
 | Kind and size | Geometry |
 |---|---|
-| Value, 1 row | Title at y 0. Number in `value` at y 16, 22 px high. The unit is after the number |
+| Value, 1 row | Title at y 0. Number in `tile-value` at y 16, 22 px high. The unit is after the number |
 | Value, 2 rows or more | Title at y 0. Number in `numeral`, 32 px high, in the middle between the title and the limit caption. A unit that has no room after the number is under it |
 | Bar, 1 row | Title and number as a value Tile of 1 row. Track at y 40, 4 px high |
-| Bar, 2 rows or more | Title at y 0. Number in `value` at y 16. Track at y 44, 8 px high |
+| Bar, 2 rows or more | Title at y 0. Number in `tile-value` at y 16. Track at y 44, 8 px high |
 | Gauge | Title at y 0. The ring is centered in the space from y 20 to the bottom. The number is in the center of the ring and the unit is under it. The limit caption is centered in the opening of the ring |
-| Chart | Header line of 22 px: the title at the left, the newest value in `value` with its unit at the right. Under it the plot, over the full inside width. The limit caption is at the left under the plot |
+| Chart | Header line of 22 px: the title at the left, the newest value in `tile-value` with its unit at the right. Under it the plot, over the full inside width. The limit caption is at the left under the plot |
 | Text, heading | One line in `heading`, at the bottom left. No card ground and no shadow |
 | Text, note | `body` text in `fg` that wraps. The last line that fits ends with an ellipsis when the text is longer |
 
@@ -79,11 +79,11 @@ Ring of a gauge:
 
 | Gauge at 1100 px | Diameter | Ring width | Number |
 |---|---|---|---|
-| 2x2 | 96 px | 8 px | `value` |
+| 2x2 | 96 px | 8 px | `tile-value` |
 | 3x3 | 168 px | 12 px | `numeral` |
 | 4x4 and larger | 240 px | 12 px | `numeral` |
 
-A gauge under 3 columns or under 3 rows has the number in `value`.
+A gauge under 3 columns or under 3 rows has the number in `tile-value`.
 
 Plot of a chart:
 

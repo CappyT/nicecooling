@@ -179,6 +179,14 @@ fn value_tile_of_2_rows_has_the_numeral_style() {
     assert_eq!(style(2), NumberStyle::Numeral);
 }
 
+/// DESIGN.md, "Typography": `tile-value` and `numeral`.
+#[test]
+fn small_and_large_numbers_have_one_weight() {
+    let extra_bold = gpui::FontWeight(800.);
+    assert_eq!(NumberStyle::Value.text(), (16., 22., extra_bold));
+    assert_eq!(NumberStyle::Numeral.text(), (28., 32., extra_bold));
+}
+
 #[test]
 fn gauge_under_3x3_has_the_value_style() {
     let style = |columns, rows| view(&full(), &sized(Kind::Gauge, FAN, columns, rows)).style;
@@ -232,14 +240,14 @@ fn table(widths: [f32; 4]) -> impl Fn(&str) -> f32 {
 
 #[test]
 fn speed_2840_with_3_decimals_shows_2_decimals_in_2x1() {
-    let widths = table([72.3, 86.9, 97.2, 107.6]);
+    let widths = table([72.2, 86.8, 97.1, 107.5]);
     let (text, factor) = fit_number(EN, 2840.0, 3, 104.7, widths);
     assert_eq!((text.as_str(), factor), ("2\u{a0}840.00", 1.0));
 }
 
 #[test]
 fn pressure_change_with_3_decimals_shows_1_decimal_in_2x1() {
-    let widths = [88.7, 103.3, 113.7, 124.0];
+    let widths = [88.6, 103.3, 113.6, 123.9];
     let (text, factor) = fit_number(EN, -12.345, 3, 104.7, table(widths));
     assert_eq!((text.as_str(), factor), ("-12.3", 1.0));
     assert_eq!(fit_number(DE, -12.345, 3, 104.7, table(widths)).0, "-12,3");
@@ -247,14 +255,14 @@ fn pressure_change_with_3_decimals_shows_1_decimal_in_2x1() {
 
 #[test]
 fn number_that_fits_keeps_its_decimals() {
-    let widths = table([72.3, 86.9, 97.2, 107.6]);
+    let widths = table([72.2, 86.8, 97.1, 107.5]);
     let (text, factor) = fit_number(EN, 2840.0, 3, 224.7, widths);
     assert_eq!((text.as_str(), factor), ("2\u{a0}840.000", 1.0));
 }
 
 #[test]
 fn eight_digits_keep_every_digit_and_get_a_factor_below_1() {
-    let widths = table([117.9, 132.5, 142.9, 153.2]);
+    let widths = table([117.8, 132.4, 142.8, 153.1]);
     let (text, factor) = fit_number(EN, 12_345_678.0, 3, 104.7, widths);
     assert_eq!(text, "12\u{a0}345\u{a0}678");
     assert!((factor - 0.888).abs() < 0.001, "{factor}");

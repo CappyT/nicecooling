@@ -55,6 +55,11 @@ typography:
     fontSize: "16px"
     fontWeight: 700
     lineHeight: "22px"
+  tile-value:
+    fontFamily: "Adwaita Sans, Inter, system-ui, sans-serif"
+    fontSize: "16px"
+    fontWeight: 800
+    lineHeight: "22px"
   title:
     fontFamily: "Adwaita Sans, Inter, system-ui, sans-serif"
     fontSize: "18px"
@@ -212,7 +217,8 @@ One family: Adwaita Sans, the GNOME interface font. Use tabular figures everywhe
 | `caption` | 12 / 16 | 400 | Captions, units, axis labels, table headers (700) |
 | `body` | 14 / 20 | 400 | Text, rows, controls |
 | `heading` | 14 / 20 | 700 | Card titles, row titles, buttons, page title |
-| `value` | 16 / 22 | 700 | Live value in a diagram bubble or a tile. In a Dashboard Tile: the number of a Tile of 1 row, of a bar, of a chart header and of a gauge under 3x3 |
+| `value` | 16 / 22 | 700 | Live value in a diagram bubble or in a card of another screen |
+| `tile-value` | 16 / 22 | 800 | Dashboard Tile: the number of a Tile of 1 row, of a bar, of a chart header and of a gauge under 3x3. The same weight as `numeral`, so the numbers of one Dashboard match |
 | `title` | 18 / 24 | 700 | Dialog title |
 | `numeral` | 28 / 32 | 800 | Gauge value, banner countdown. In a Dashboard Tile: the number of a value Tile from 2 rows up and of a gauge from 3x3 up |
 | `countdown` | 72 / 76 | 800 | Seconds in the poweroff countdown dialog |

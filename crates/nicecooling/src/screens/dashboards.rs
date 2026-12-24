@@ -1,5 +1,7 @@
 //! The Dashboards screen (`docs/ui/screens/dashboards.md`): the view of each Tile.
 
+use gpui::FontWeight;
+
 use crate::dashboards::chart::{ChartEntry, Runs};
 use crate::dashboards::generate::{empty_name, generate};
 use crate::dashboards::grid::{
@@ -703,6 +705,17 @@ pub fn default_range(unit: &str) -> (f64, f64) {
 pub enum NumberStyle {
     Value,
     Numeral,
+}
+
+impl NumberStyle {
+    /// The size and the line height in px, and the weight. The view measures a number with
+    /// these and draws it with these.
+    pub fn text(self) -> (f32, f32, FontWeight) {
+        match self {
+            Self::Value => (16., 22., FontWeight::EXTRA_BOLD),
+            Self::Numeral => (28., 32., FontWeight::EXTRA_BOLD),
+        }
+    }
 }
 
 /// Whether the value of a Tile is over a limit of the user. It is not an Alarm of the daemon.
