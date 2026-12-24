@@ -669,8 +669,10 @@ fn spawn_process(late: &Late) -> Child {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    // The lease is on disk before the first write, so it does not show the write.
+    let controlled = pwm(percent_to_raw(50.0), 1);
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !late.state().join("lease.json").exists() {
+    while late.pwm("nct6798", 3) != controlled {
         assert!(Instant::now() < deadline, "no control write");
         std::thread::sleep(Duration::from_millis(50));
     }
