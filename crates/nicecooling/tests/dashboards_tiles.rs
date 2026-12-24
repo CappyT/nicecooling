@@ -40,7 +40,7 @@ fn with_input<T>(state: &AppState, locale: Locale, f: impl FnOnce(&ScreenInput<'
 }
 
 fn view_in(state: &AppState, tile: &Tile, locale: Locale) -> TileView {
-    with_input(state, locale, |input| TileView::build(tile, input))
+    with_input(state, locale, |input| TileView::build(tile, input, None))
 }
 
 fn view(state: &AppState, tile: &Tile) -> TileView {

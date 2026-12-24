@@ -155,3 +155,56 @@ pub fn downsample(segment: &[ChartPoint], max_points: usize) -> Vec<ChartPoint> 
         })
         .collect()
 }
+
+/// Reduce a series to one point per time bucket, as unbroken runs. A bucket starts at a
+/// multiple of its width in Unix time, so it keeps its point while the window moves.
+///
+/// Two consecutive buckets are in one run when they touch, or when one segment of the series has
+/// points in both. So a gap that is not wider than a bucket makes no break.
+pub fn time_buckets(series: &SeriesData, width_s: i64) -> Vec<Vec<ChartPoint>> {
+    // The bucket number, the sum and the count of its means, and its point.
+    let mut current: Option<(i64, f64, usize, ChartPoint)> = None;
+    let mut runs: Vec<Vec<ChartPoint>> = Vec::new();
+    // The current bucket starts a new run.
+    let mut starts_run = true;
+    let close =
+        |runs: &mut Vec<Vec<ChartPoint>>, bucket: (i64, f64, usize, ChartPoint), new: bool| {
+            let (_, sum, count, mut point) = bucket;
+            point.mean = sum / count as f64;
+            match runs.last_mut() {
+                Some(run) if !new => run.push(point),
+                _ => runs.push(vec![point]),
+            }
+        };
+    for segment in &series.segments {
+        for (index, point) in segment.iter().enumerate() {
+            let bucket = point.t.div_euclid(width_s);
+            match &mut current {
+                Some((number, sum, count, merged)) if *number == bucket => {
+                    *sum += point.mean;
+                    *count += 1;
+                    merged.min = merged.min.min(point.min);
+                    merged.max = merged.max.max(point.max);
+                }
+                _ => {
+                    if let Some(done) = current.take() {
+                        // The point before this one is in the last bucket, so the segment has
+                        // points in both unless it starts here.
+                        let joined = index > 0 || bucket - done.0 <= 1;
+                        close(&mut runs, done, starts_run);
+                        starts_run = !joined;
+                    }
+                    let start = ChartPoint {
+                        t: bucket * width_s,
+                        ..*point
+                    };
+                    current = Some((bucket, point.mean, 1, start));
+                }
+            }
+        }
+    }
+    if let Some(done) = current {
+        close(&mut runs, done, starts_run);
+    }
+    runs
+}

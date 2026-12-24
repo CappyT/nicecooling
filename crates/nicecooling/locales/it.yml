@@ -308,6 +308,9 @@ dashboards:
     other: "%{count} min"
   sensor_not_found: "Sensore non trovato"
   last_values: "Ultimi valori %{time}"
+  chart:
+    no_data: "Nessun dato in questo periodo."
+    unreadable: "La cronologia non può essere letta."
 sensors:
   empty: Nessun sensore trovato. Controlla che i driver hwmon della Scheda siano caricati.
   search: Cerca sensori

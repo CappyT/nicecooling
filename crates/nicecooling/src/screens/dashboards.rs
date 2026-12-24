@@ -1,5 +1,6 @@
 //! The Dashboards screen (`docs/ui/screens/dashboards.md`): the view of each Tile.
 
+use crate::dashboards::chart::{ChartEntry, Runs};
 use crate::dashboards::{Direction, Kind, TextKind, Tile, TileLimit};
 use crate::i18n::Locale;
 use crate::screens::ScreenInput;
@@ -86,6 +87,16 @@ pub struct LimitLine {
     pub label: String,
 }
 
+/// The plot of a chart Tile.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plot {
+    pub runs: Runs,
+    /// The text in the plot while it has no line.
+    pub empty: Option<String>,
+    /// The value labels of the axis.
+    pub y_labels: bool,
+}
+
 /// What a Tile shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TileView {
@@ -118,10 +129,13 @@ pub struct TileView {
     pub accessible: String,
     /// The sensor is not in the sensor list: "Sensor not found" and the stored id.
     pub not_found: Option<(String, String)>,
+    /// `None` for a Tile that is no chart, and for a sensor that does not exist.
+    pub plot: Option<Plot>,
 }
 
 impl TileView {
-    pub fn build(tile: &Tile, input: &ScreenInput<'_>) -> Self {
+    /// `chart` holds the reads of a chart Tile, `None` before the first one.
+    pub fn build(tile: &Tile, input: &ScreenInput<'_>, chart: Option<&ChartEntry>) -> Self {
         let (state, locale) = (input.state, input.locale);
         let info = state.snapshot.sensors.get(&tile.sensor);
         let unit = info.map_or("", |info| unit_text(&info.unit));
@@ -257,6 +271,11 @@ impl TileView {
                 .filter(|_| tile.row_span >= 2)
                 .map(|(_, caption)| caption.clone()),
             limit_lines,
+            plot: (tile.kind == Kind::Chart && !is_missing).then(|| Plot {
+                runs: chart.map_or_else(Vec::new, |entry| entry.runs.clone()),
+                empty: chart.and_then(|entry| empty_text(entry, locale)),
+                y_labels: tile.col_span >= 4 && tile.row_span >= 3,
+            }),
             tooltip,
             accessible,
             kind: tile.kind,
@@ -293,6 +312,20 @@ pub fn last_values_line(input: &ScreenInput<'_>) -> Option<String> {
             .locale
             .fmt("dashboards.last_values", &[("time", &time)]),
     )
+}
+
+/// The text of a plot with no line.
+fn empty_text(entry: &ChartEntry, locale: Locale) -> Option<String> {
+    if entry.has_read {
+        entry
+            .runs
+            .is_empty()
+            .then(|| locale.tr("dashboards.chart.no_data"))
+    } else {
+        entry
+            .failed
+            .then(|| locale.tr("dashboards.chart.unreadable"))
+    }
 }
 
 /// The limit that the value is over. The alarm limit wins.

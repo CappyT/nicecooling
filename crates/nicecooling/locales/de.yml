@@ -308,6 +308,9 @@ dashboards:
     other: "%{count} min"
   sensor_not_found: "Sensor nicht gefunden"
   last_values: "Letzte Werte %{time}"
+  chart:
+    no_data: "Keine Daten in diesem Zeitraum."
+    unreadable: "Der Verlauf kann nicht gelesen werden."
 sensors:
   empty: Kein Sensor gefunden. Prüfen Sie, ob die hwmon-Treiber des Mainboards geladen sind.
   search: Sensoren suchen

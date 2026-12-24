@@ -308,6 +308,9 @@ dashboards:
     other: "%{count} min"
   sensor_not_found: "Sensor not found"
   last_values: "Last values %{time}"
+  chart:
+    no_data: "No data in this time span."
+    unreadable: "The history cannot be read."
 sensors:
   empty: No sensor found. Check that the hwmon drivers of the Board are loaded.
   search: Search sensors

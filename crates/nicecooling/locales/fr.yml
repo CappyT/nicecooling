@@ -308,6 +308,9 @@ dashboards:
     other: "%{count} min"
   sensor_not_found: "Capteur introuvable"
   last_values: "Dernières valeurs %{time}"
+  chart:
+    no_data: "Aucune donnée dans cette période."
+    unreadable: "L'historique ne peut pas être lu."
 sensors:
   empty: Aucun capteur trouvé. Vérifiez que les pilotes hwmon de la Carte mère sont chargés.
   search: Rechercher des capteurs
