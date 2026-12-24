@@ -20,7 +20,8 @@ pub struct HwmonDevice {
     /// It has a `device` link. A virtual hwmon device can have none.
     pub has_device: bool,
     /// The directory below `devices/` that the `class/hwmon/hwmonN` link names. It holds the path
-    /// of the device, so it never becomes the directory of another chip that gets the same index.
+    /// of the device, so another device never gets it. Virtual chips without a `device` link share
+    /// their parent, and one can get the directory of another.
     pub dir: PathBuf,
 }
 

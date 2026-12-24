@@ -332,6 +332,68 @@ async fn a_chip_that_replaces_a_controlled_one_does_not_restart_the_daemon() {
     assert_eq!(late.pwm("nct6799", 1), pwm(77, 1));
 }
 
+/// Two chips under control exchange their hwmon indices. The directory of a virtual chip holds no
+/// device path, so each one gets the directory of the other.
+#[tokio::test]
+async fn two_chips_that_exchange_their_indices_keep_their_own_duty() {
+    const PROFILE: &str = r#"{
+  "schema_version": 1, "id": "profile_default", "name": "Default",
+  "channels": {
+    "fana_pwm1": {"control": "fixed", "input": null, "points": [],
+                  "smoothing_s": null, "step_limit_pct_per_s": null, "fixed_duty": 30},
+    "fanb_pwm1": {"control": "fixed", "input": null, "points": [],
+                  "smoothing_s": null, "step_limit_pct_per_s": null, "fixed_duty": 70}
+  },
+  "pump_floors": {}, "slot": 1
+}"#;
+    for (kind, devices) in [
+        ("real", ["devices/platform/fan.1", "devices/platform/fan.2"]),
+        ("virtual", ["devices/virtual/fan", "devices/virtual/fan"]),
+    ] {
+        let late = Late::new(&format!("exchange-{kind}"));
+        let profile = late.state().join("profiles/profile_default/profile.json");
+        fs::write(profile, PROFILE).unwrap();
+        let root = late.fake.root().to_owned();
+        let load = |chip: usize, index: u32, value: &(String, String)| {
+            let name = ["fana", "fanb"][chip];
+            let driver = (kind == "real").then_some("fan");
+            let attrs = [
+                ("pwm1", value.0.as_str()),
+                ("pwm1_enable", value.1.as_str()),
+            ];
+            late.fake
+                .add_hwmon(index, name, devices[chip], driver, &attrs);
+            if kind == "virtual" {
+                fs::remove_file(root.join(format!("class/hwmon/hwmon{index}/device"))).unwrap();
+            }
+        };
+        load(0, 21, &pwm(96, 5));
+        load(1, 22, &pwm(96, 5));
+        let mut daemon = late.start().await;
+        daemon.run(Some(5)).await;
+        let duties = [pwm(percent_to_raw(30.0), 1), pwm(percent_to_raw(70.0), 1)];
+        let read = || [late.pwm("fana", 1), late.pwm("fanb", 1)];
+        assert_eq!(read(), duties, "{kind}");
+
+        for index in [21, 22] {
+            fs::remove_file(root.join(format!("class/hwmon/hwmon{index}"))).unwrap();
+        }
+        for device in devices {
+            let _ = fs::remove_dir_all(root.join(device));
+        }
+        load(0, 22, &duties[0]);
+        load(1, 21, &duties[1]);
+        assert_eq!(daemon.run(Some(100)).await, RunEnd::Limit);
+        assert_eq!(read(), duties, "{kind}");
+        // Each Duty goes to its own chip, not only the one that it had before.
+        for name in ["fana", "fanb"] {
+            fs::write(late.fake.attr_path(name, "pwm1"), "10").unwrap();
+        }
+        assert_eq!(daemon.run(Some(100)).await, RunEnd::Limit);
+        assert_eq!(read(), duties, "{kind}");
+    }
+}
+
 /// A power loss leaves the lease and the snapshot. The chip has its BIOS state again and loads
 /// late.
 #[tokio::test]

@@ -205,11 +205,11 @@ pub fn chips_of(found: &Discovery) -> BTreeMap<PathBuf, DeviceIdentity> {
 }
 
 impl Rescan {
-    /// Gives each chip whose directory is gone the directory where the scan found it.
+    /// Gives each chip that the scan does not show in its current directory the one where it is.
     fn follow_chips(&self, found: &Discovery) {
         let found = chips_of(found);
         for (first, device) in &self.chips {
-            if !self.dirs.current(first).exists()
+            if found.get(&self.dirs.current(first)) != Some(device)
                 && let Some((dir, _)) = found.iter().find(|(_, d)| *d == device)
             {
                 self.dirs.set(first, dir);
