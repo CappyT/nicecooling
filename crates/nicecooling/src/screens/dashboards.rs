@@ -53,25 +53,22 @@ pub struct DashboardsUi {
 /// The changes that "Undo" takes back.
 const MAX_UNDO: usize = 50;
 
-/// The Dashboards and the selected one before a change.
+/// One change of Edit mode.
 #[derive(Clone, Debug, PartialEq)]
 struct Change {
+    /// The other side of the change: the list before it in the undo list, and the list after
+    /// it in the redo list.
     dashboards: Vec<Dashboard>,
-    selected: usize,
+    /// The selected Dashboard before the change and after it.
+    before: usize,
+    after: usize,
 }
 
 impl Change {
-    fn of(store: &DashboardStore) -> Self {
-        Self {
-            dashboards: store.dashboards().to_vec(),
-            selected: store.selected(),
-        }
-    }
-
-    fn restore(self, store: &mut DashboardStore) {
-        if store.set(self.dashboards) == Ok(true) {
-            store.select(self.selected);
-        }
+    /// Give the store the other side of the change, and keep the side that it had.
+    fn swap(&mut self, store: &mut DashboardStore) {
+        let now = store.dashboards().to_vec();
+        store.set(std::mem::replace(&mut self.dashboards, now)).ok();
     }
 }
 
@@ -138,14 +135,18 @@ impl DashboardsUi {
         dashboards: Vec<Dashboard>,
         select: Option<usize>,
     ) -> bool {
-        let before = Change::of(store);
-        if before.dashboards == dashboards || store.set(dashboards) != Ok(true) {
+        let (before, selected) = (store.dashboards().to_vec(), store.selected());
+        if before == dashboards || store.set(dashboards) != Ok(true) {
             return false;
         }
         if let Some(index) = select {
             store.select(index);
         }
-        self.undo.push(before);
+        self.undo.push(Change {
+            dashboards: before,
+            before: selected,
+            after: store.selected(),
+        });
         if self.undo.len() > MAX_UNDO {
             self.undo.remove(0);
         }
@@ -175,18 +176,22 @@ impl DashboardsUi {
         changed
     }
 
+    /// Take the newest change back, and show the Dashboard that it changed.
     pub fn undo(&mut self, store: &mut DashboardStore) {
-        if let Some(change) = self.undo.pop() {
-            self.redo.push(Change::of(store));
-            change.restore(store);
+        if let Some(mut change) = self.undo.pop() {
+            change.swap(store);
+            store.select(change.before);
+            self.redo.push(change);
             self.keep_selection(store);
         }
     }
 
+    /// Make a change again, and show the Dashboard that it changes.
     pub fn redo(&mut self, store: &mut DashboardStore) {
-        if let Some(change) = self.redo.pop() {
-            self.undo.push(Change::of(store));
-            change.restore(store);
+        if let Some(mut change) = self.redo.pop() {
+            change.swap(store);
+            store.select(change.after);
+            self.undo.push(change);
             self.keep_selection(store);
         }
     }

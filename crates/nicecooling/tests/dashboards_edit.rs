@@ -169,6 +169,47 @@ fn redo_removes_it_again() {
 }
 
 #[test]
+fn undo_and_redo_show_the_dashboard_that_they_change() {
+    let mut store = store(vec![
+        board("Main loop", values(&[(0, 0)])),
+        board("GPU", values(&[(3, 0)])),
+        board("Fans", vec![]),
+    ]);
+    let mut ui = DashboardsUi::default();
+    ui.start_edit(&store);
+    ui.move_tile(&mut store, 0, (6, 0));
+    // The user looks at another Dashboard before each command.
+    for _ in 0..3 {
+        ui.select_tab(&mut store, 1);
+        ui.undo(&mut store);
+        assert_eq!(store.selected(), 0, "undo");
+        assert_eq!(places(&store), [(0, 0)]);
+        ui.select_tab(&mut store, 2);
+        ui.redo(&mut store);
+        assert_eq!(store.selected(), 0, "redo");
+        assert_eq!(places(&store), [(6, 0)]);
+    }
+}
+
+#[test]
+fn redo_of_a_tab_move_and_of_a_delete_selects_as_the_command_did() {
+    let mut store = store(boards(&["Main loop", "GPU", "Fans"]));
+    let mut ui = DashboardsUi::default();
+    ui.start_edit(&store);
+    ui.move_tab(&mut store, true);
+    ui.undo(&mut store);
+    ui.select_tab(&mut store, 2);
+    ui.redo(&mut store);
+    assert_eq!(names(&store), ["GPU", "Main loop", "Fans"]);
+    assert_eq!(store.selected(), 1, "the moved Dashboard");
+    ui.delete_dashboard(&mut store);
+    ui.undo(&mut store);
+    ui.select_tab(&mut store, 0);
+    ui.redo(&mut store);
+    assert_eq!((names(&store), store.selected()), (vec!["GPU", "Fans"], 1));
+}
+
+#[test]
 fn undo_list_holds_50_changes() {
     let (mut ui, mut store) = edit(values(&[(0, 0)]));
     for row in 1..=51 {

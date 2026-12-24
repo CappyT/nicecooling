@@ -249,7 +249,7 @@ Mouse:
 Edit mode:
 
 - Each change is stored within 2 s. There is no step that stores and no step that discards.
-- "Undo" takes back the last 50 changes of the session, also a rename, a tab move and a delete of a Dashboard. "New Dashboard" and the end of Edit mode clear the list.
+- "Undo" takes back the last 50 changes of the session, also a rename, a tab move and a delete of a Dashboard. "Undo" and "Redo" show the Dashboard that they change. "New Dashboard" and the end of Edit mode clear the list.
 - "Done", Escape and a change to another screen end Edit mode. Another tab keeps it on.
 - A new Tile gets the default size of its kind at the first free place in reading order, and is the selected Tile.
 - "Remove" and Delete ask no question. The next Tile becomes the selected one.

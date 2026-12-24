@@ -331,7 +331,7 @@ Rejected: the app removes a Tile whose sensor is not found. A device that is unp
 
 ### P11. Edit mode stores each change at once
 
-"Edit" turns Edit mode on. The screen then shows the cells of the grid as outlines, a toolbar and the selection. Each command changes the Dashboards in memory and stores them. Edit mode keeps the last 50 changes of its session for "Undo" and "Redo". An entry of the undo list is the list of Dashboards and the selected Dashboard before the change. "New Dashboard" clears the undo list. "Done", Escape and a change to another screen end Edit mode and clear the undo list.
+"Edit" turns Edit mode on. The screen then shows the cells of the grid as outlines, a toolbar and the selection. Each command changes the Dashboards in memory and stores them. Edit mode keeps the last 50 changes of its session for "Undo" and "Redo". An entry of the undo list is the list of Dashboards before the change, and the selected Dashboard before and after it. So an undo and a redo show the Dashboard that they change, also when the user selected another tab. "New Dashboard" clears the undo list. "Done", Escape and a change to another screen end Edit mode and clear the undo list.
 
 - Stored at once means within 2 s (decision 10). A command marks the store. The tick of the app model, which runs once per second (`app.rs`), writes a marked store. So a held key writes once per second, not at each repeat of the key.
 - The app writes a marked store before it quits, and a change whose write failed.

@@ -663,7 +663,7 @@ The app SHALL store each change of a Dashboard within 2 s after its command ends
 - **THEN** the app writes the file 2 times or fewer in that second, and the file then holds the last place of the Tile
 
 ### Requirement: Undo
-Edit mode SHALL keep the last 50 changes of its session. "Undo" SHALL take the newest change back, and "Redo" SHALL make it again. One drag, one key command and one "Save" of a dialog SHALL each be one change. An undo SHALL show the Dashboard that it changes. The end of Edit mode and "New Dashboard" SHALL clear the list.
+Edit mode SHALL keep the last 50 changes of its session. "Undo" SHALL take the newest change back, and "Redo" SHALL make it again. One drag, one key command and one "Save" of a dialog SHALL each be one change. An undo and a redo SHALL show the Dashboard that they change. The end of Edit mode and "New Dashboard" SHALL clear the list.
 
 #### Scenario: Undo a remove
 - **WHEN** the user removes a gauge Tile and presses Ctrl+Z
@@ -672,6 +672,10 @@ Edit mode SHALL keep the last 50 changes of its session. "Undo" SHALL take the n
 #### Scenario: Redo
 - **WHEN** the user then presses Ctrl+Shift+Z
 - **THEN** the gauge Tile is removed again
+
+#### Scenario: Another tab before the command
+- **WHEN** the user moves a Tile of "Main loop", selects the tab "GPU" and presses Ctrl+Z, then selects "GPU" again and presses Ctrl+Shift+Z
+- **THEN** each of the two commands selects the tab "Main loop"
 
 #### Scenario: 51 changes
 - **WHEN** the user makes 51 changes and presses Ctrl+Z 51 times
