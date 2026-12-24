@@ -468,3 +468,26 @@ fn line_of_a_sharp_peak_stays_at_its_value() {
     }
     assert!(trace_path(&points[..1], 2., None).is_none());
 }
+
+/// A chart of 3x2 at 1100 px has 175 px inside, and the longest text needs more at 12 px.
+#[gpui::test]
+fn text_of_an_empty_chart_fits_in_the_smallest_tile(cx: &mut gpui::TestAppContext) {
+    use nicecooling::i18n::{DE, FR, IT};
+    use nicecooling::screens::leakshield::charts::shape_fitting;
+    let window = cx.add_empty_window();
+    window.update(|window, _| {
+        for locale in [EN, IT, DE, FR] {
+            for key in ["no_data", "unreadable"] {
+                let text = locale.tr(&format!("dashboards.chart.{key}"));
+                let width = |room| {
+                    let line = shape_fitting(window, &text, Default::default(), room);
+                    f32::from(line.width)
+                };
+                let full = width(f32::MAX);
+                assert!(full > 175., "{text}: the test font is wide");
+                assert!(width(175.) <= 175.5, "{text}: {}", width(175.));
+                assert_eq!(width(full + 1.), full, "{text} keeps its size");
+            }
+        }
+    });
+}

@@ -160,6 +160,7 @@ A dialog 480 px wide with the title "Tile settings". One row of 42 px per field:
 | Chart before its first read | The header with its value, and an empty plot with no text |
 | Chart with no stored sample | "No data in this time span." in the center of the plot |
 | Chart whose first read fails | "The history cannot be read." in the center of the plot. A later read that fails keeps the line |
+| Text of a chart that does not fit in the plot | A smaller text, so that all of it shows |
 
 ### Tile limits
 

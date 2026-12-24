@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use crate::model::PressureLimits;
+use crate::screens::dashboards::fit_factor;
 use crate::tokens::Palette;
 use crate::widgets::paint::{at, polygon, polyline, rect};
 
@@ -27,6 +28,18 @@ pub(crate) fn shape(window: &Window, text: &str, color: Hsla, bold: bool) -> Sha
 }
 
 /// One line of text for a canvas in `font` at `size` px.
+/// `shape` for a text that never ends in the middle: it gets smaller when it is wider than
+/// `room`.
+pub fn shape_fitting(window: &Window, text: &str, color: Hsla, room: f32) -> ShapedLine {
+    let line = shape(window, text, color, false);
+    let factor = fit_factor(f32::from(line.width), room);
+    if factor == 1.0 {
+        return line;
+    }
+    let font = window.text_style().font();
+    shape_with(window, text, color, font, 12.0 * factor)
+}
+
 pub(crate) fn shape_with(
     window: &Window,
     text: &str,
@@ -405,7 +418,7 @@ pub fn time_chart(chart: TimeChart, color: Hsla, p: &Palette) -> AnyElement {
             if chart.runs.iter().all(Vec::is_empty)
                 && let Some(empty) = &chart.empty
             {
-                let text = shape(window, empty, dim, false);
+                let text = shape_fitting(window, empty, dim, right - left);
                 paint_text(
                     window,
                     cx,
