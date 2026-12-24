@@ -221,7 +221,8 @@ The BIOS snapshot holds every writable `pwmN*` attribute of every Channel: 22 pe
 - The first daemon start takes the snapshot, before it changes any Channel.
 - The daemon writes a takeover lease file before the first manual write.
 - The daemon removes the lease only after a restore whose read-back matches the snapshot.
-- The daemon refreshes the snapshot only when no lease exists.
+- The daemon refreshes the snapshot only when no lease exists. With a lease it adds an entry for each Channel that the snapshot lacks, and keeps the others. The daemon writes no Channel without an entry, so that Channel still has its BIOS state. Two cases break this rule, and the daemon adds nothing then: without a readable snapshot it controls every Channel, and a last-known-good copy can lack a Channel that the snapshot had.
+- A Channel that the snapshot cannot hold gets no entry and the `no-bios-snapshot` Warning, and the start goes on. The mode bits decide: `corsair-psu` has `pwm1` and `pwm1_enable` at 0444, and `dell-smm-hwmon` can have `pwm1_enable` at 0200. The kernel refuses to open a sysfs attribute without a write bit for a write, and one without a read bit for a read, also for root.
 - A restore writes the attributes in the order of the snapshot file: all others first, then `pwmN`, then `pwmN_enable`.
 - A restore writes only an attribute that reads different from the snapshot. `nct6775` cannot write back every value it reads: it stores a step time of 0 as one step (400 ms).
 - `nct6775` refuses a write of `pwmN` in an automatic mode (`pwmN_enable` 2 or more) with `EBUSY`. When a Channel reads an automatic mode at restore time, a restore to an automatic mode skips `pwmN`, and a restore to manual mode writes `pwmN_enable` before `pwmN`.

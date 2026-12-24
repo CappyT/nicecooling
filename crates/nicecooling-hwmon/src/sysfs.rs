@@ -113,6 +113,12 @@ pub fn read_attr(dir: &Path, attribute: &str) -> io::Result<String> {
     Ok(fs::read_to_string(dir.join(attribute))?.trim().to_owned())
 }
 
+/// The mode has a read bit. The kernel refuses to open a sysfs attribute without one, also for
+/// root (`kernfs_fop_open`). The same rule holds for a write and the write bits.
+pub fn is_readable(dir: &Path, attribute: &str) -> bool {
+    fs::metadata(dir.join(attribute)).is_ok_and(|m| m.permissions().mode() & 0o444 != 0)
+}
+
 /// Writes an existing attribute. It never creates a file.
 pub fn write_attr(dir: &Path, attribute: &str, value: &str) -> io::Result<()> {
     use io::Write;

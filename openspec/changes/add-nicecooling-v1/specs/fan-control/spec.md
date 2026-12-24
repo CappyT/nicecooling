@@ -176,7 +176,7 @@ The daemon SHALL NOT take control of a Channel that has no Curve and no fixed Du
 - **THEN** the daemon does not write it and the chip runs its Hardware curve
 
 ### Requirement: BIOS snapshot
-Before the daemon takes control, it SHALL save the BIOS snapshot of every writable attribute of every Channel. It SHALL write a takeover lease file before the first manual write. It SHALL refresh the snapshot only when no lease exists.
+Before the daemon takes control, it SHALL save the BIOS snapshot of every writable attribute of every Channel that the snapshot can hold. It SHALL write a takeover lease file before the first manual write. It SHALL refresh the snapshot only when no lease exists.
 
 #### Scenario: First start
 - **WHEN** the daemon starts and no snapshot exists
@@ -184,11 +184,22 @@ Before the daemon takes control, it SHALL save the BIOS snapshot of every writab
 
 #### Scenario: Restart while in control
 - **WHEN** the daemon restarts after a crash and a lease exists
-- **THEN** the daemon keeps the existing snapshot unchanged
+- **THEN** the daemon keeps the existing entries of the snapshot unchanged
 
 #### Scenario: First start with a manual Channel
 - **WHEN** the daemon starts with no snapshot and a Channel already in manual mode
 - **THEN** it takes the snapshot, marks that Channel "manual at snapshot" and raises a Warning
+
+### Requirement: Channel that the BIOS snapshot lacks
+With a lease, the daemon SHALL keep each entry of the snapshot unchanged and SHALL add an entry for each Channel that it lacks, except when the snapshot loaded from its last-known-good copy. A Channel whose `pwmN` or `pwmN_enable` is not writable, or with a writable attribute that cannot be read, SHALL get no entry. The daemon SHALL start without it, raise the Warning `no-bios-snapshot` for it and not control it.
+
+#### Scenario: New Channel while a lease exists
+- **WHEN** a restore did not find a device, the lease stayed, and the next start finds a Channel that the snapshot lacks
+- **THEN** the daemon adds the entry of that Channel to the snapshot and can control it
+
+#### Scenario: Chip with a read-only Channel
+- **WHEN** the `corsair-psu` driver exposes `pwm1` and `pwm1_enable` with mode 0444 next to the `nct6798` chip
+- **THEN** the daemon starts, controls the Channels of `nct6798`, and raises `no-bios-snapshot` for the Channel of the power supply
 
 ### Requirement: Chip that loads after the start
 The daemon SHALL look for new hwmon chips every 10 seconds. When a Channel appears after the start, or moves to another hwmon directory, the daemon SHALL end with exit status 75 and the unit SHALL restart it, so that the new start takes the Channel into the BIOS snapshot and controls it. A chip with sensors only SHALL join with no restart. The unit SHALL start after `lm_sensors.service`.

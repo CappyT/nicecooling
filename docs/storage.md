@@ -88,7 +88,7 @@ The file follows the common rules, with one change: the history has its own writ
 | `board` | object | `{"vendor", "model"}` from DMI. |
 | `chips` | array | `{"hwmon_name", "device_path", "channels": [{"channel", "manual_at_snapshot", "attributes": [[name, value]]}]}`. |
 
-`attributes` lists every `pwm<N>` and `pwm<N>_*` attribute of the Channel that root can write, as sysfs text, in restore order: all others first, then `pwm<N>`, then `pwm<N>_enable`. A snapshot fails when one of these attributes cannot be read, or when `pwm<N>` or `pwm<N>_enable` is not writable. The restore read-back accepts the value that the `nct6775` driver stores for `pwm<N>_stop_time`, `pwm<N>_step_up_time` and `pwm<N>_step_down_time`: 1 to 255 steps of 400 ms (`pwm<N>_mode` 1) or 100 ms (mode 0).
+`attributes` lists every `pwm<N>` and `pwm<N>_*` attribute of the Channel that root can write, as sysfs text, in restore order: all others first, then `pwm<N>`, then `pwm<N>_enable`. A Channel has no entry when one of these attributes cannot be read, or when `pwm<N>` or `pwm<N>_enable` is not writable. A start with a lease adds the Channels that the file lacks and keeps the other entries and `taken_us`. The restore read-back accepts the value that the `nct6775` driver stores for `pwm<N>_stop_time`, `pwm<N>_step_up_time` and `pwm<N>_step_down_time`: 1 to 255 steps of 400 ms (`pwm<N>_mode` 1) or 100 ms (mode 0).
 
 ### Backup `meta.json`
 

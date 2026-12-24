@@ -1,12 +1,11 @@
 //! The BIOS snapshot and its restore (design D8, `docs/storage.md`).
 
-use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use nicecooling_hwmon::discovery::Channel;
 use nicecooling_hwmon::identity::DeviceIdentity;
-use nicecooling_hwmon::sysfs::{Sysfs, channel_attributes, read_attr, write_attr};
+use nicecooling_hwmon::sysfs::{Sysfs, channel_attributes, is_readable, read_attr, write_attr};
 use serde::{Deserialize, Serialize};
 
 use crate::daemon::Paths;
@@ -45,6 +44,51 @@ pub struct BiosSnapshot {
 }
 
 impl BiosSnapshot {
+    fn new(board: SnapshotBoard, taken_us: u64) -> Self {
+        Self {
+            schema_version: 1,
+            taken_us,
+            board,
+            chips: Vec::new(),
+        }
+    }
+
+    fn insert(&mut self, device: &DeviceIdentity, entry: ChannelSnapshot) {
+        let is_device = |c: &ChipSnapshot| {
+            c.hwmon_name == device.hwmon_name && c.device_path == device.device_path
+        };
+        let at = self.chips.iter().position(is_device).unwrap_or_else(|| {
+            self.chips.push(ChipSnapshot {
+                hwmon_name: device.hwmon_name.clone(),
+                device_path: device.device_path.clone(),
+                channels: Vec::new(),
+            });
+            self.chips.len() - 1
+        });
+        let channels = &mut self.chips[at].channels;
+        channels.push(entry);
+        channels.sort_by_key(|c| c.channel);
+    }
+
+    /// Adds an entry for each Channel that has none and can be read. Returns the ids that it
+    /// added.
+    fn add_missing(&mut self, channels: &[Channel]) -> Vec<String> {
+        let mut added = Vec::new();
+        for channel in channels {
+            if self.channel(&channel.device, channel.number).is_some() {
+                continue;
+            }
+            match take_channel(channel) {
+                Ok(entry) => {
+                    self.insert(&channel.device, entry);
+                    added.push(channel.id.clone());
+                }
+                Err(e) => eprintln!("nicecoolingd: no BIOS snapshot of a Channel: {e}"),
+            }
+        }
+        added
+    }
+
     /// The entry of a Channel, or `None` when the snapshot was taken without it.
     pub fn channel(&self, device: &DeviceIdentity, number: u32) -> Option<&ChannelSnapshot> {
         self.chips
@@ -62,69 +106,61 @@ fn is_manual(enable: &str, raw: &str) -> bool {
     enable == "1" || (enable == "0" && raw == "255")
 }
 
-/// Reads every writable `pwmN*` attribute of every Channel. Channels of GPU drivers are
-/// not Channels, so they are not part of it. An attribute that cannot be read fails the
-/// snapshot: a partial snapshot would restore a partial state.
-pub fn take(channels: &[Channel], board: SnapshotBoard, taken_us: u64) -> io::Result<BiosSnapshot> {
-    let mut chips: BTreeMap<&DeviceIdentity, Vec<ChannelSnapshot>> = BTreeMap::new();
-    for channel in channels {
-        let names = channel_attributes(&channel.dir, channel.number)?;
-        // Without these two the restore sets no mode and no Duty, and would still read back equal.
-        for required in [
-            format!("pwm{}", channel.number),
-            format!("pwm{}_enable", channel.number),
-        ] {
-            if !names.contains(&required) {
-                return Err(io::Error::other(format!(
-                    "{}: {required} is not writable",
-                    channel.id
-                )));
-            }
+/// Reads every writable `pwmN*` attribute of a Channel. An attribute that cannot be read fails:
+/// a partial entry would restore a partial state.
+fn take_channel(channel: &Channel) -> io::Result<ChannelSnapshot> {
+    let names = channel_attributes(&channel.dir, channel.number)?;
+    // Without these two the restore sets no mode and no Duty, and would still read back equal.
+    for required in [
+        format!("pwm{}", channel.number),
+        format!("pwm{}_enable", channel.number),
+    ] {
+        if !names.contains(&required) {
+            return Err(io::Error::other(format!(
+                "{}: {required} is not writable",
+                channel.id
+            )));
         }
-        let mut attributes = Vec::new();
-        for name in names {
-            let value = read_attr(&channel.dir, &name).map_err(|e| {
-                io::Error::new(
-                    e.kind(),
-                    format!("{}: {name} is not readable: {e}", channel.id),
-                )
-            })?;
-            attributes.push((name, value));
-        }
-        let value = |suffix: &str| {
-            let name = format!("pwm{}{suffix}", channel.number);
-            attributes
-                .iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, v)| v.as_str())
-                .unwrap_or_default()
-        };
-        let manual_at_snapshot = is_manual(value("_enable"), value(""));
-        chips
-            .entry(&channel.device)
-            .or_default()
-            .push(ChannelSnapshot {
-                channel: channel.number,
-                manual_at_snapshot,
-                attributes,
-            });
     }
-    Ok(BiosSnapshot {
-        schema_version: 1,
-        taken_us,
-        board,
-        chips: chips
-            .into_iter()
-            .map(|(device, mut channels)| {
-                channels.sort_by_key(|c| c.channel);
-                ChipSnapshot {
-                    hwmon_name: device.hwmon_name.clone(),
-                    device_path: device.device_path.clone(),
-                    channels,
-                }
-            })
-            .collect(),
+    let mut attributes = Vec::new();
+    for name in names {
+        if !is_readable(&channel.dir, &name) {
+            return Err(io::Error::other(format!(
+                "{}: {name} is not readable",
+                channel.id
+            )));
+        }
+        let value = read_attr(&channel.dir, &name).map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("{}: {name} is not readable: {e}", channel.id),
+            )
+        })?;
+        attributes.push((name, value));
+    }
+    let value = |suffix: &str| {
+        let name = format!("pwm{}{suffix}", channel.number);
+        attributes
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_default()
+    };
+    let manual_at_snapshot = is_manual(value("_enable"), value(""));
+    Ok(ChannelSnapshot {
+        channel: channel.number,
+        manual_at_snapshot,
+        attributes,
     })
+}
+
+/// The snapshot of `channels`. Fails when one of them cannot be read.
+pub fn take(channels: &[Channel], board: SnapshotBoard, taken_us: u64) -> io::Result<BiosSnapshot> {
+    let mut snapshot = BiosSnapshot::new(board, taken_us);
+    for channel in channels {
+        snapshot.insert(&channel.device, take_channel(channel)?);
+    }
+    Ok(snapshot)
 }
 
 /// The BIOS snapshot of the state directory, when a file or its copy loads.
@@ -138,7 +174,10 @@ fn load_snapshot(store: &StateStore) -> Option<state::Loaded<BiosSnapshot>> {
 }
 
 /// The takeover steps before the first write. With no lease it takes a new snapshot,
-/// before any Channel changes. With a lease it keeps the existing snapshot.
+/// before any Channel changes. With a lease it keeps the entries of the existing snapshot and adds
+/// the Channels that it lacks: the daemon writes no Channel without an entry, so such a Channel
+/// still has its BIOS state. A Channel that cannot be read gets no entry, and the daemon leaves it
+/// on its Hardware curve.
 pub fn prepare(
     store: &StateStore,
     lease: &Lease,
@@ -147,34 +186,41 @@ pub fn prepare(
     now_us: u64,
 ) -> io::Result<Vec<WarningToRaise>> {
     let mut warnings = Vec::new();
+    let mut added = Vec::new();
     if lease.exists() {
-        let loaded = load_snapshot(store);
-        if loaded.as_ref().is_none_or(|s| s.fallback) {
-            warnings.push(("state-fallback".to_owned(), String::new()));
+        match load_snapshot(store) {
+            Some(loaded) if !loaded.fallback => {
+                let mut snapshot = loaded.value;
+                added = snapshot.add_missing(channels);
+                if !added.is_empty()
+                    && let Err(e) = store.save(SNAPSHOT_FILE, &snapshot)
+                {
+                    eprintln!("nicecoolingd: the BIOS snapshot gets no new Channel: {e}");
+                }
+            }
+            // Without a snapshot the daemon controls every Channel, and the copy can lack a Channel
+            // that the snapshot had. A Channel without an entry can be one that the daemon wrote.
+            _ => warnings.push(("state-fallback".to_owned(), String::new())),
         }
-        // The kept snapshot is older than a Channel that appeared after it. The daemon leaves
-        // such a Channel on its Hardware curve: it has no BIOS state to give back.
-        for channel in channels.iter().filter(|c| {
-            loaded
-                .as_ref()
-                .is_some_and(|s| s.value.channel(&c.device, c.number).is_none())
-        }) {
-            warnings.push(("no-bios-snapshot".to_owned(), channel.id.clone()));
+    } else {
+        let mut snapshot = BiosSnapshot::new(board, now_us);
+        added = snapshot.add_missing(channels);
+        store.save(SNAPSHOT_FILE, &snapshot)?;
+        // The load also writes the last-known-good copy.
+        if load_snapshot(store).is_none_or(|s| s.value != snapshot) {
+            return Err(io::Error::other("the BIOS snapshot does not read back"));
         }
+    }
+    let Some(snapshot) = read_snapshot(store) else {
         return Ok(warnings);
-    }
-    let snapshot = take(channels, board, now_us)?;
-    store.save(SNAPSHOT_FILE, &snapshot)?;
-    // The load also writes the last-known-good copy.
-    if load_snapshot(store).is_none_or(|s| s.value != snapshot) {
-        return Err(io::Error::other("the BIOS snapshot does not read back"));
-    }
-    for chip in &snapshot.chips {
-        for channel in chip.channels.iter().filter(|c| c.manual_at_snapshot) {
-            warnings.push((
-                "manual-at-snapshot".to_owned(),
-                format!("{}_pwm{}", chip.hwmon_name, channel.channel),
-            ));
+    };
+    for channel in channels {
+        match snapshot.channel(&channel.device, channel.number) {
+            None => warnings.push(("no-bios-snapshot".to_owned(), channel.id.clone())),
+            Some(entry) if entry.manual_at_snapshot && added.contains(&channel.id) => {
+                warnings.push(("manual-at-snapshot".to_owned(), channel.id.clone()));
+            }
+            Some(_) => {}
         }
     }
     Ok(warnings)
@@ -403,6 +449,7 @@ mod tests {
     use nicecooling_hwmon::board::select_board_for;
     use nicecooling_hwmon::discovery::{Discovery, discover};
     use nicecooling_hwmon::fake::FakeSysfs;
+    use std::collections::BTreeMap;
     use std::fs;
     use std::path::PathBuf;
 
@@ -624,20 +671,80 @@ mod tests {
         assert_eq!(fs::read(env.state.join(SNAPSHOT_FILE)).unwrap(), first);
     }
 
-    #[test]
-    fn restart_with_lease_warns_about_a_channel_without_an_entry() {
-        let env = Env::new("no-entry");
+    /// The snapshot of `env` without the entry of Channel 3, with a lease, as after a stop that did
+    /// not find another device.
+    fn kept_without_channel_3(env: &Env) -> BiosSnapshot {
         env.prepare();
         env.lease().create("boot", 1).unwrap();
-        let mut snapshot = env.store().load::<BiosSnapshot>(SNAPSHOT_FILE).value;
+        let mut snapshot = read_snapshot(&env.store()).unwrap();
         for chip in &mut snapshot.chips {
             chip.channels.retain(|c| c.channel != 3);
         }
         env.store().save(SNAPSHOT_FILE, &snapshot).unwrap();
+        snapshot
+    }
+
+    #[test]
+    fn restart_with_lease_adds_a_channel_without_an_entry() {
+        let env = Env::new("no-entry");
+        let kept = kept_without_channel_3(&env);
+        // The daemon controls Channel 1, so its entry must stay as it is.
+        write_attr(&env.chip_dir(), "pwm1_enable", "1").unwrap();
+        write_attr(&env.chip_dir(), "pwm1", "77").unwrap();
+
+        assert_eq!(env.prepare(), []);
+        let mut snapshot = read_snapshot(&env.store()).unwrap();
+        let chip = &mut snapshot.chips[0];
+        assert_eq!(
+            chip.channels.iter().map(|c| c.channel).collect::<Vec<_>>(),
+            [1, 2, 3, 4, 5, 6, 7]
+        );
+        let added = chip.channels.remove(2);
+        assert!(
+            added
+                .attributes
+                .contains(&("pwm3_enable".to_owned(), "5".to_owned()))
+        );
+        assert_eq!(snapshot, kept);
+    }
+
+    #[test]
+    fn restart_with_lease_marks_an_added_manual_channel() {
+        let env = Env::new("no-entry-manual");
+        kept_without_channel_3(&env);
+        write_attr(&env.chip_dir(), "pwm3_enable", "1").unwrap();
         assert_eq!(
             env.prepare(),
-            [("no-bios-snapshot".to_owned(), "nct6798_pwm3".to_owned())]
+            [("manual-at-snapshot".to_owned(), "nct6798_pwm3".to_owned())]
         );
+    }
+
+    #[test]
+    fn restart_with_lease_warns_about_a_channel_that_it_cannot_add() {
+        let env = Env::new("no-entry-read-only");
+        let kept = kept_without_channel_3(&env);
+        set_mode(&env.fake.attr_path("nct6798", "pwm3_enable"), 0o444);
+        assert_eq!(env.prepare(), [no_snapshot("nct6798_pwm3")]);
+        assert_eq!(read_snapshot(&env.store()).unwrap(), kept);
+    }
+
+    /// The copy can be older than the last snapshot. A Channel that it lacks can have had an entry,
+    /// so the daemon can have written it.
+    #[test]
+    fn restart_with_lease_adds_nothing_to_the_last_known_good_copy() {
+        let env = Env::new("no-entry-copy");
+        let kept = kept_without_channel_3(&env);
+        // The load writes the copy.
+        assert_eq!(read_snapshot(&env.store()).unwrap(), kept);
+        fs::write(env.state.join(SNAPSHOT_FILE), "broken").unwrap();
+        assert_eq!(
+            env.prepare(),
+            [
+                ("state-fallback".to_owned(), String::new()),
+                no_snapshot("nct6798_pwm3")
+            ]
+        );
+        assert_eq!(read_snapshot(&env.store()).unwrap(), kept);
     }
 
     fn disturb(env: &Env) {
@@ -882,43 +989,65 @@ mod tests {
         assert!(!time_matches("x", "400", Some("1")));
     }
 
+    fn set_mode(path: &Path, mode: u32) {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+        fs::set_permissions(path, mode).unwrap();
+    }
+
+    fn no_snapshot(id: &str) -> WarningToRaise {
+        ("no-bios-snapshot".to_owned(), id.to_owned())
+    }
+
+    /// The start goes on with the other Channels, and `take` names the attribute.
     #[test]
-    fn snapshot_fails_when_an_attribute_cannot_be_read() {
+    fn a_channel_with_an_attribute_that_cannot_be_read_is_skipped() {
         for attribute in ["pwm3_enable", "pwm3_start"] {
             let env = Env::new(&format!("unreadable-{attribute}"));
             fs::write(env.fake.attr_path("nct6798", attribute), [0xff, 0xfe]).unwrap();
-            let result = prepare(
-                &env.store(),
-                &env.lease(),
-                &env.discovery.channels,
-                env.board.clone(),
-                1,
-            );
-            let error = result.unwrap_err().to_string();
+            let error = take(&env.discovery.channels, env.board.clone(), 1)
+                .unwrap_err()
+                .to_string();
             assert!(error.contains(attribute), "{error}");
-            assert!(!env.state.join(SNAPSHOT_FILE).exists());
+
+            assert!(env.prepare().contains(&no_snapshot("nct6798_pwm3")));
+            let snapshot = read_snapshot(&env.store()).unwrap();
+            let numbers: Vec<_> = env
+                .chip(&snapshot)
+                .channels
+                .iter()
+                .map(|c| c.channel)
+                .collect();
+            assert_eq!(numbers, [1, 2, 4, 5, 6, 7]);
             assert!(!env.lease().exists());
         }
     }
 
+    /// `corsair-psu` has `pwm1` and `pwm1_enable` at 0444, `dell-smm-hwmon` has `pwm1_enable` at
+    /// 0200.
     #[test]
-    fn snapshot_fails_without_a_writable_enable() {
-        let env = Env::new("read-only-enable");
-        let path = env.fake.attr_path("nct6798", "pwm3_enable");
-        let mut mode = fs::metadata(&path).unwrap().permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o444);
-        fs::set_permissions(&path, mode).unwrap();
-        let error = prepare(
-            &env.store(),
-            &env.lease(),
-            &env.discovery.channels,
-            env.board.clone(),
-            1,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains("pwm3_enable"), "{error}");
-        assert!(!env.state.join(SNAPSHOT_FILE).exists());
+    fn a_chip_whose_channel_cannot_be_controlled_does_not_stop_the_start() {
+        let mut env = Env::new("read-only-chips");
+        let attrs = [("pwm1", "96"), ("pwm1_enable", "2")];
+        for (index, name, driver) in [
+            (20, "corsairpsu", "corsair-psu"),
+            (21, "dell_smm", "dell-smm-hwmon"),
+        ] {
+            let device = format!("devices/platform/{driver}");
+            env.fake
+                .add_hwmon(index, name, &device, Some(driver), &attrs);
+        }
+        set_mode(&env.fake.attr_path("corsairpsu", "pwm1"), 0o444);
+        set_mode(&env.fake.attr_path("corsairpsu", "pwm1_enable"), 0o444);
+        set_mode(&env.fake.attr_path("dell_smm", "pwm1_enable"), 0o200);
+        env.discovery = discover(&env.fake.sysfs(), None, &Default::default()).unwrap();
+        assert_eq!(env.discovery.channels.len(), 9);
+
+        let warnings = env.prepare();
+        assert!(warnings.contains(&no_snapshot("corsairpsu_pwm1")));
+        assert!(warnings.contains(&no_snapshot("dell_smm_pwm1")));
+        let snapshot = read_snapshot(&env.store()).unwrap();
+        assert_eq!(snapshot.chips.len(), 1);
+        assert_eq!(env.chip(&snapshot).channels.len(), 7);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 mod support;
 
+use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -13,6 +14,7 @@ use nicecooling_api::loops::LoopProxy;
 use nicecooling_api::manager::ManagerProxy;
 use nicecooling_api::sensor::SensorProxy;
 use nicecooling_core::tick::percent_to_raw;
+use nicecooling_hwmon::fake::FakeSysfs;
 use nicecoolingd::lease::Lease;
 use nicecoolingd::snapshot::{self, BiosSnapshot};
 use nicecoolingd::state::StateStore;
@@ -188,12 +190,7 @@ async fn bios_snapshot_property_in_restore_order() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bios_snapshot_property_no_entry() {
-    let mut rig = rig_with_snapshot(|snapshot| {
-        for chip in &mut snapshot.chips {
-            chip.channels.retain(|c| c.channel != 2);
-        }
-    })
-    .await;
+    let mut rig = rig_without_entry(2).await;
     rig.ticks(1).await;
     assert_eq!(
         channel(&rig, "nct6798_pwm2")
@@ -882,15 +879,30 @@ async fn concurrent_loop_delete_answers_every_call() {
     assert!(manager(&rig).await.version().await.is_ok());
 }
 
+/// The kept snapshot lacks Channel `n`, and the start cannot add it: its `pwmN_start` has no read
+/// bit.
+/// `pwmN` and `pwmN_enable` stay writable, so only the daemon keeps the Channel unwritten.
+async fn rig_without_entry(n: u32) -> Rig {
+    rig_with_snapshot(|snapshot, fake| {
+        for chip in &mut snapshot.chips {
+            chip.channels.retain(|c| c.channel != n);
+        }
+        let start = fake.attr_path("nct6798", &format!("pwm{n}_start"));
+        std::fs::write(&start, "1\n").unwrap();
+        std::fs::set_permissions(start, std::fs::Permissions::from_mode(0o200)).unwrap();
+    })
+    .await
+}
+
 /// Starts the daemon on a state directory that holds a lease and a BIOS snapshot, as after a
-/// crash. `edit` changes the snapshot that the daemon finds.
-async fn rig_with_snapshot(edit: impl FnOnce(&mut BiosSnapshot)) -> Rig {
+/// crash. `edit` changes the snapshot and the chips that the daemon finds.
+async fn rig_with_snapshot(edit: impl FnOnce(&mut BiosSnapshot, &FakeSysfs)) -> Rig {
     Rig::start_with(|fake, state| {
         let discovery =
             nicecooling_hwmon::discovery::discover(&fake.sysfs(), None, &Default::default())
                 .unwrap();
         let mut snapshot = snapshot::take(&discovery.channels, Default::default(), 1).unwrap();
-        edit(&mut snapshot);
+        edit(&mut snapshot, fake);
         StateStore::new(state)
             .save(snapshot::SNAPSHOT_FILE, &snapshot)
             .unwrap();
@@ -909,7 +921,7 @@ fn attribute(rig: &Rig, name: &str) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_restore_keeps_the_control_and_answers_failed() {
     // The restore of pwm1 writes an attribute that the chip does not have.
-    let mut rig = rig_with_snapshot(|snapshot| {
+    let mut rig = rig_with_snapshot(|snapshot, _| {
         for chip in &mut snapshot.chips {
             for channel in chip.channels.iter_mut().filter(|c| c.channel == 1) {
                 channel
@@ -946,12 +958,7 @@ async fn a_failed_restore_keeps_the_control_and_answers_failed() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_channel_without_a_snapshot_entry_stays_on_its_hardware_curve() {
-    let mut rig = rig_with_snapshot(|snapshot| {
-        for chip in &mut snapshot.chips {
-            chip.channels.retain(|c| c.channel != 1);
-        }
-    })
-    .await;
+    let mut rig = rig_without_entry(1).await;
     rig.ticks(4).await;
     // The Default Profile holds a Curve for pwm1. The daemon does not run it.
     assert_eq!(attribute(&rig, "pwm1_enable"), "5");
