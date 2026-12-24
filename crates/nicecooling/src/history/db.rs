@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{
@@ -38,6 +38,18 @@ pub const DELETE_SAMPLES_OF_RANGE: &str =
     "DELETE FROM samples WHERE series = ?1 AND t BETWEEN ?2 AND ?3";
 pub const DELETE_MINUTES_OF_RANGE: &str =
     "DELETE FROM minutes WHERE series = ?1 AND t BETWEEN ?2 AND ?3";
+
+/// The directory for the temporary files of SQLite: the one of the store. The copy of a
+/// compaction is as large as the store, and `/tmp` can be in memory.
+pub fn sqlite_temp_dir(path: &Path) -> PathBuf {
+    path.parent().unwrap_or(Path::new(".")).to_owned()
+}
+
+/// Set the directory for the temporary files of SQLite. Call it as the first step of `main`.
+pub fn set_sqlite_temp_dir(dir: &Path) {
+    // SAFETY: one thread, before the runtime.
+    unsafe { std::env::set_var("SQLITE_TMPDIR", dir) };
+}
 
 /// Why the history database did not open.
 #[derive(Debug)]
@@ -414,6 +426,36 @@ impl HistoryDb {
         };
         tx.commit()?;
         Ok((samples as u64, minutes as u64, notes as u64))
+    }
+
+    /// The bytes of the file and the bytes of its free pages, from the header of the file.
+    pub fn page_sizes(&self) -> rusqlite::Result<(u64, u64)> {
+        let number = |name| {
+            self.conn
+                .pragma_query_value(None, name, |row| row.get::<_, i64>(0))
+                .map(|value| value as u64)
+        };
+        let page = number("page_size")?;
+        Ok((
+            number("page_count")? * page,
+            number("freelist_count")? * page,
+        ))
+    }
+
+    /// The bytes of the pages that hold rows.
+    pub fn used_bytes(&self) -> rusqlite::Result<u64> {
+        let (file, free) = self.page_sizes()?;
+        Ok(file - free)
+    }
+
+    /// Give the free pages back to the disk.
+    pub fn compact(&self) -> rusqlite::Result<()> {
+        self.conn.pragma_update(None, "temp_store", "FILE")?;
+        self.conn.execute_batch("VACUUM")?;
+        // A reader can hold the WAL file longer than the busy timeout. The row of the result says
+        // so, and a later write ends the checkpoint.
+        self.conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
     }
 
     /// The unit of a sensor series, `None` for a sensor that was never recorded.

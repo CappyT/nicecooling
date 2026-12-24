@@ -4228,6 +4228,7 @@ dependencies = [
  "rumqttc",
  "rusqlite",
  "rust-i18n",
+ "rustix",
  "rustls",
  "rustls-native-certs",
  "serde",

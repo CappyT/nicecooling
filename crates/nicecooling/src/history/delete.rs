@@ -164,3 +164,17 @@ pub fn count_all(db: &HistoryDb) -> rusqlite::Result<HistoryCount> {
         notes,
     })
 }
+
+/// A store with fewer free bytes keeps them: the next samples fill them in some hours.
+pub const MIN_FREE_BYTES: u64 = 64_000_000;
+
+/// A compaction writes every row that stays. It is worth its cost when it gives back a quarter of
+/// the file or more.
+pub fn should_compact(file_bytes: u64, free_bytes: u64, min_free_bytes: u64) -> bool {
+    free_bytes * 4 >= file_bytes && free_bytes >= min_free_bytes
+}
+
+/// A compaction writes the pages in use to a copy, and then through the WAL file.
+pub fn has_space_to_compact(free_disk_bytes: u64, used_bytes: u64) -> bool {
+    free_disk_bytes >= used_bytes * 2
+}

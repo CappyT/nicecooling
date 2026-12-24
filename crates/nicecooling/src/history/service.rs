@@ -1,8 +1,10 @@
 //! The work of the history service thread: record the sensor events and answer the requests of the
 //! app window. The caller gives the events and the clock, so a test needs no thread.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use super::delete::{MIN_FREE_BYTES, has_space_to_compact, should_compact};
 use super::prefs::HistoryPrefs;
 use super::request::{Done, HistoryReply, HistoryRequest, HistoryRequests};
 use super::{HistoryDb, HistoryWriter, OpenError};
@@ -16,6 +18,49 @@ pub enum StepInput<'a> {
     Lost,
 }
 
+type FreeSpace = Box<dyn Fn(&Path) -> std::io::Result<u64> + Send>;
+type Compact = Box<dyn Fn(&HistoryDb) -> rusqlite::Result<()> + Send>;
+
+/// When and how a confirmed delete compacts the file.
+struct Compaction {
+    min_free_bytes: u64,
+    /// The free bytes of the disk that holds a path.
+    free_space: FreeSpace,
+    compact: Compact,
+}
+
+impl Compaction {
+    /// Compact the file when a compaction gives enough space back. `Some` is the reason why a
+    /// compaction that is due did not run.
+    fn run(&self, db: &HistoryDb) -> Option<String> {
+        self.try_run(db)
+            .unwrap_or_else(|error| Some(error.to_string()))
+    }
+
+    fn try_run(&self, db: &HistoryDb) -> Result<Option<String>, Box<dyn std::error::Error>> {
+        let (file, free) = db.page_sizes()?;
+        if !should_compact(file, free, self.min_free_bytes) {
+            return Ok(None);
+        }
+        let used = file - free;
+        let disk = (self.free_space)(Path::new(db.connection().path().unwrap_or_default()))?;
+        if !has_space_to_compact(disk, used) {
+            return Ok(Some(format!(
+                "The disk has {} MB of free space. The compaction needs {} MB.",
+                disk / 1_000_000,
+                (used * 2).div_ceil(1_000_000)
+            )));
+        }
+        (self.compact)(db)?;
+        Ok(None)
+    }
+}
+
+fn free_space(path: &Path) -> std::io::Result<u64> {
+    let disk = rustix::fs::statvfs(path)?;
+    Ok(disk.f_bavail * disk.f_frsize)
+}
+
 pub struct HistoryService {
     /// The text of the error when the database did not open.
     writer: Result<HistoryWriter, String>,
@@ -24,6 +69,7 @@ pub struct HistoryService {
     state: AppState,
     /// The time of the newest Sample, in Unix seconds.
     newest: Option<i64>,
+    compaction: Compaction,
 }
 
 impl HistoryService {
@@ -40,7 +86,28 @@ impl HistoryService {
             requests,
             state: AppState::default(),
             newest: None,
+            compaction: Compaction {
+                min_free_bytes: MIN_FREE_BYTES,
+                free_space: Box::new(free_space),
+                compact: Box::new(HistoryDb::compact),
+            },
         }
+    }
+
+    /// Replace the least size of the free pages, the free space of the disk and the compaction,
+    /// for a test.
+    pub fn with_compaction(
+        mut self,
+        min_free_bytes: u64,
+        free_space: impl Fn(&Path) -> std::io::Result<u64> + Send + 'static,
+        compact: impl Fn(&HistoryDb) -> rusqlite::Result<()> + Send + 'static,
+    ) -> Self {
+        self.compaction = Compaction {
+            min_free_bytes,
+            free_space: Box::new(free_space),
+            compact: Box::new(compact),
+        };
+        self
     }
 
     /// Record the event, answer the waiting requests, and write what is due. `clock_s` is the
@@ -95,6 +162,10 @@ impl HistoryService {
 
     fn answer(&mut self, request: HistoryRequest, now: i64, clock_s: i64) -> HistoryReply {
         let writer = self.writer.as_mut().map_err(|error| error.clone())?;
+        let is_period = matches!(
+            request,
+            HistoryRequest::SetSamplePeriod(_) | HistoryRequest::SetMinutePeriod(_)
+        );
         let (samples, minutes, notes) = match request {
             HistoryRequest::SetSamplePeriod(period) => writer
                 .db()
@@ -117,7 +188,10 @@ impl HistoryService {
             samples,
             minutes,
             notes,
-            ..Done::default()
+            // A period that removes no row had no confirmation: the file keeps its size.
+            not_compacted: (!is_period || samples + minutes > 0)
+                .then(|| self.compaction.run(writer.db()))
+                .flatten(),
         })
     }
 }

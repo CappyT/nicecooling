@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use nicecooling::history::db;
 use nicecooling::history::delete::{
-    self, HistoryCount, RangeCount, Table, TimeRange, count_all, count_older_than, count_range,
+    self, HistoryCount, MIN_FREE_BYTES, RangeCount, Table, TimeRange, count_all, count_older_than,
+    count_range, should_compact,
 };
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
 use nicecooling::history::request::{Done, HistoryHandle, HistoryReply, HistoryRequest};
@@ -80,6 +81,23 @@ struct Rig {
 }
 
 impl Rig {
+    /// A service that compacts from 64 000 free bytes on.
+    fn compacting(path: &Path) -> Self {
+        Self::with_compaction(path, |_| Ok(u64::MAX / 4), HistoryDb::compact)
+    }
+
+    fn with_compaction(
+        path: &Path,
+        free_space: impl Fn(&Path) -> std::io::Result<u64> + Send + 'static,
+        compact: impl Fn(&HistoryDb) -> rusqlite::Result<()> + Send + 'static,
+    ) -> Self {
+        let Self { service, handle } = Self::new(path);
+        Self {
+            service: service.with_compaction(64_000, free_space, compact),
+            handle,
+        }
+    }
+
     fn new(path: &Path) -> Self {
         let (handle, requests) = HistoryHandle::channel();
         let prefs = Arc::new(Mutex::new(HistoryPrefs::default()));
@@ -674,4 +692,192 @@ fn next_sample_is_recorded_after_delete_all() {
     rig.event(T0 + 1, T0 + 1);
     rig.service.step(StepInput::NoEvent, T0 + 20);
     assert_eq!(sample_times(&path, "a"), [1]);
+}
+
+const MB: u64 = 1_000_000;
+
+#[test]
+fn rule_10_gb_with_23_mb_free_does_not_compact() {
+    assert!(!should_compact(10_000 * MB, 23 * MB, MIN_FREE_BYTES));
+}
+
+#[test]
+fn rule_400_mb_with_120_mb_free_compacts() {
+    assert!(should_compact(400 * MB, 120 * MB, MIN_FREE_BYTES));
+}
+
+#[test]
+fn rule_200_mb_with_60_mb_free_does_not_compact() {
+    assert!(!should_compact(200 * MB, 60 * MB, MIN_FREE_BYTES));
+}
+
+#[test]
+fn rule_1_gb_with_100_mb_free_does_not_compact() {
+    assert!(!should_compact(1000 * MB, 100 * MB, MIN_FREE_BYTES));
+}
+
+#[test]
+fn rule_256_mb_with_64_mb_free_compacts() {
+    // Both limits at once.
+    assert!(should_compact(256 * MB, 64 * MB, MIN_FREE_BYTES));
+    assert!(!should_compact(256 * MB, 64 * MB - 1, MIN_FREE_BYTES));
+    assert!(!should_compact(256 * MB + 1, 64 * MB, MIN_FREE_BYTES));
+}
+
+#[test]
+fn page_sizes_follow_a_delete_and_scan_no_table() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 20_000);
+    let db = HistoryDb::open(&path).unwrap();
+    let (file, free) = db.page_sizes().unwrap();
+    assert!(file > 300_000, "{file}");
+    assert_eq!(free, 0);
+    assert_eq!(db.used_bytes().unwrap(), file);
+    // The reads of the header give the numbers with every table gone from the schema.
+    db.connection()
+        .execute_batch("DELETE FROM samples; DROP TABLE samples; DROP TABLE minutes;")
+        .unwrap();
+    let (after, free) = db.page_sizes().unwrap();
+    assert_eq!(after, file, "a delete keeps the size of the file");
+    assert!(free * 10 > file * 9, "{free} of {file}");
+    assert_eq!(db.used_bytes().unwrap(), file - free);
+}
+
+/// The bytes of the pages of the file and of its free pages.
+fn pages(path: &Path) -> (u64, u64) {
+    reader(path).page_sizes().unwrap()
+}
+
+#[test]
+fn delete_that_leaves_few_free_pages_does_not_compact() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 50_000);
+    let mut rig = Rig::compacting(&path);
+    let before = pages(&path).0;
+    // One fifth of the rows: more than 64 000 bytes, less than a quarter.
+    let done = rig.delete_range(T0, T0 + 9_999, None, T0 + 50_000);
+    assert_eq!(done.not_compacted, None);
+    let (file, free) = pages(&path);
+    assert_eq!(file, before);
+    assert!(free > 64_000 && free * 4 < file, "{free} of {file}");
+}
+
+#[test]
+fn period_request_that_leaves_enough_free_pages_compacts() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 50_000);
+    let mut rig = Rig::compacting(&path);
+    let before = pages(&path).0;
+    let now = T0 + 25_000 + DAY;
+    let done = rig
+        .request(HistoryRequest::SetSamplePeriod(SamplePeriod::Day), now)
+        .unwrap();
+    assert_eq!((done.samples, done.not_compacted), (25_000, None));
+    let (file, free) = pages(&path);
+    assert_eq!(free, 0);
+    assert!(file * 4 < before * 3, "{file} of {before}");
+}
+
+#[test]
+fn scheduled_prune_that_leaves_enough_free_pages_does_not_compact() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 50_000);
+    let mut rig = Rig::compacting(&path);
+    let before = pages(&path).0;
+    rig.service.step(StepInput::NoEvent, T0 + 25_000 + 2 * DAY);
+    let (file, free) = pages(&path);
+    assert_eq!(reader(&path).count("samples").unwrap(), 25_000);
+    assert_eq!(file, before);
+    assert!(free > 64_000 && free * 4 >= file, "{free} of {file}");
+}
+
+#[test]
+fn delete_all_leaves_files_below_1_mb() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a", "b"], 0, 50_000);
+    let mut rig = Rig::compacting(&path);
+    assert!(delete::disk_size(&path) > MB);
+    let done = rig
+        .request(HistoryRequest::DeleteAll { notes: false }, T0 + 50_000)
+        .unwrap();
+    assert_eq!(done.not_compacted, None);
+    let size = delete::disk_size(&path);
+    assert!(size < MB, "{size} B");
+}
+
+#[test]
+fn too_little_free_space_skips_the_compaction_with_the_reason() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 50_000);
+    let mut rig = Rig::with_compaction(
+        &path,
+        |_| Ok(100_000),
+        |_| panic!("the compaction must not run"),
+    );
+    let done = rig.delete_range(T0, T0 + 24_999, None, T0 + 50_000);
+    assert_eq!(done.samples, 25_000);
+    let reason = done.not_compacted.expect("a reason");
+    assert!(reason.contains("free space"), "{reason}");
+    assert_eq!(sample_times(&path, "a").len(), 25_000);
+    // Twice the pages in use is the limit.
+    assert!(delete::has_space_to_compact(200, 100));
+    assert!(!delete::has_space_to_compact(199, 100));
+}
+
+#[test]
+fn failed_compaction_keeps_the_rows_deleted_and_gives_the_error() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 50_000);
+    let mut rig = Rig::with_compaction(
+        &path,
+        |_| Ok(u64::MAX / 4),
+        |_| Err(rusqlite::Error::InvalidQuery),
+    );
+    let done = rig.delete_range(T0, T0 + 24_999, None, T0 + 50_000);
+    assert_eq!(
+        done.not_compacted,
+        Some(rusqlite::Error::InvalidQuery.to_string())
+    );
+    assert_eq!(sample_times(&path, "a").len(), 25_000);
+}
+
+#[test]
+fn compaction_keeps_its_copy_in_a_file() {
+    let dir = Dir::new();
+    let db = HistoryDb::open(&dir.database()).unwrap();
+    db.compact().unwrap();
+    let store: i64 = db
+        .connection()
+        .pragma_query_value(None, "temp_store", |row| row.get(0))
+        .unwrap();
+    assert_eq!(store, 1, "1 is FILE");
+}
+
+#[test]
+fn sqlite_temp_dir_is_the_directory_of_the_store() {
+    assert_eq!(
+        db::sqlite_temp_dir(Path::new("/home/u/.local/share/nicecooling/history.db")),
+        Path::new("/home/u/.local/share/nicecooling")
+    );
+}
+
+#[test]
+fn reader_works_after_a_compaction() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 50_000);
+    let reader = reader(&path);
+    assert_eq!(reader.samples("a", 0, i64::MAX).unwrap().len(), 50_000);
+    let mut rig = Rig::compacting(&path);
+    let done = rig.delete_range(T0, T0 + 24_999, None, T0 + 50_000);
+    assert_eq!(done.not_compacted, None);
+    assert_eq!(pages(&path).1, 0, "the file is compact");
+    assert_eq!(reader.samples("a", 0, i64::MAX).unwrap().len(), 25_000);
 }

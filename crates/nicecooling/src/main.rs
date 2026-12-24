@@ -3,6 +3,7 @@ use nicecooling::app_settings::SettingsStore;
 use nicecooling::daemon_client::DaemonClient;
 use nicecooling::graphs::secrets::Secrets;
 use nicecooling::graphs::store::GraphPaths;
+use nicecooling::history::db::{set_sqlite_temp_dir, sqlite_temp_dir};
 use nicecooling::history::request::HistoryHandle;
 use nicecooling::instance::{self, Claim};
 use nicecooling::mqtt::client::MqttConfig;
@@ -11,6 +12,7 @@ use nicecooling::services;
 use tokio::sync::{broadcast, mpsc};
 
 fn main() {
+    set_sqlite_temp_dir(&sqlite_temp_dir(&services::history_path()));
     let mode = StartMode::from_args(std::env::args());
     // zbus and the sink threads use this runtime. GPUI has none of its own.
     let runtime = tokio::runtime::Builder::new_multi_thread()
