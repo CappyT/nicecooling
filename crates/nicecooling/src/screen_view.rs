@@ -509,6 +509,8 @@ impl ScreenView {
     /// when it changes. The read runs in the background: the axes show at once and the lines
     /// appear when the query ends.
     pub(crate) fn history_data(&mut self, cx: &mut Context<Self>) -> ChartData {
+        let settings = &self.model.read(cx).settings.values;
+        self.history.excluded = settings.history_prefs().excluded;
         let Some(path) = self.model.read(cx).history_path.clone() else {
             return ChartData::Loaded(Vec::new());
         };

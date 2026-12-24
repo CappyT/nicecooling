@@ -595,7 +595,7 @@ history:
   forward: Forward
   now: Now
   reset_zoom: Reset zoom
-  aggregate_hint: "Older than 48 hours: 1 minute mean, with minimum and maximum."
+  aggregate_hint: "1 minute rows: the line is the mean, the band goes from the minimum to the maximum."
   gap: "No data: the app did not run"
   empty: Select sensors to chart.
   no_data: No data in this range. The app records the history while it runs.
@@ -605,6 +605,8 @@ history:
   search: Search sensors
   legend:
     extremes: "min %{min}, max %{max}"
+  gap_not_recorded: "No data: not recorded"
+  not_recorded: Not recorded
 profiles:
   list:
     title: Profiles

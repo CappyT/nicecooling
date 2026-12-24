@@ -595,7 +595,7 @@ history:
   forward: Vor
   now: Jetzt
   reset_zoom: Zoom zurücksetzen
-  aggregate_hint: "Älter als 48 Stunden: Mittelwert pro Minute, mit Minimum und Maximum."
+  aggregate_hint: "Minutenzeilen: Die Linie ist der Mittelwert, das Band reicht vom Minimum bis zum Maximum."
   gap: "Keine Daten: Die App lief nicht"
   empty: Wählen Sie Sensoren für das Diagramm.
   no_data: Keine Daten in diesem Zeitraum. Die App zeichnet den Verlauf auf, solange sie läuft.
@@ -605,6 +605,8 @@ history:
   search: Sensoren suchen
   legend:
     extremes: "min %{min}, max %{max}"
+  gap_not_recorded: "Keine Daten: nicht aufgezeichnet"
+  not_recorded: Nicht aufgezeichnet
 profiles:
   list:
     title: Profile

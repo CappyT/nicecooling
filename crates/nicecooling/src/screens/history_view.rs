@@ -16,11 +16,12 @@ use crate::screen_view::{Drag, ScreenView};
 use crate::screens::controls::{HISTORY_PICKER, act};
 use crate::screens::format::clock;
 use crate::screens::history::{
-    ChartModel, HistoryModel, HistoryState, SeriesModel, Side, picker_rows,
+    ChartModel, HistoryModel, HistoryState, SeriesModel, Side, picker_rows_with,
 };
 use crate::screens::sensors_view::PickRow;
 use crate::screens::ui::{
-    caption, card, heading, page, seg, seg_item, select_trigger, severity_icon, with_popover,
+    TagKind, caption, card, heading, page, seg, seg_item, select_trigger, severity_icon, tag,
+    with_popover,
 };
 use crate::tokens::Palette;
 use crate::widgets::paint::{at, hatch, polygon, polyline, rect};
@@ -51,13 +52,14 @@ impl ScreenView {
         // The toolbar: the sensor picker, the range and the navigation.
         let picker = (self.history.picker_open || model.state == HistoryState::Empty).then(|| {
             let rows: Vec<PickRow> = self.with_input(cx, |input| {
-                picker_rows(input)
+                picker_rows_with(input, &self.history.excluded)
                     .into_iter()
                     .map(|row| PickRow {
                         selected: self.history.selected.contains(&row.id),
                         id: row.id,
                         name: row.name,
                         caption: row.device,
+                        tag: row.tag,
                         value: row.value,
                     })
                     .collect()
@@ -270,7 +272,20 @@ impl ScreenView {
                     .rounded_full()
                     .bg(color),
             )
-            .child(heading(series.legend.name.clone()).flex_1().truncate())
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(9.))
+                    .child(heading(series.legend.name.clone()).truncate())
+                    .children(
+                        series
+                            .legend
+                            .tags
+                            .iter()
+                            .map(|text| tag(text.clone(), TagKind::Neutral, p)),
+                    ),
+            )
             .child(div().flex_none().child(series.legend.value.clone()))
             .child(caption(series.legend.extremes.clone(), p).flex_none())
             .into_any_element()

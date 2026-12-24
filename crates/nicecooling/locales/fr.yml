@@ -595,7 +595,7 @@ history:
   forward: Avancer
   now: Maintenant
   reset_zoom: Réinitialiser le zoom
-  aggregate_hint: "Plus ancien que 48 heures : moyenne sur 1 minute, avec minimum et maximum."
+  aggregate_hint: "Lignes par minute : la ligne est la moyenne, la bande va du minimum au maximum."
   gap: "Aucune donnée : l'app ne tournait pas"
   empty: Sélectionnez les capteurs à tracer.
   no_data: Aucune donnée sur cette plage. L'app enregistre l'historique pendant qu'elle tourne.
@@ -605,6 +605,8 @@ history:
   search: Rechercher des capteurs
   legend:
     extremes: "min %{min}, max %{max}"
+  gap_not_recorded: "Aucune donnée : non enregistré"
+  not_recorded: Non enregistré
 profiles:
   list:
     title: Profils

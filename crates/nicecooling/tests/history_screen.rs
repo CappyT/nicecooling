@@ -5,7 +5,7 @@ use nicecooling::history::{HistoryDb, HistoryWriter};
 use nicecooling::i18n::{EN, IT};
 use nicecooling::model::{AlarmRecord, AppState, Outcome, Response, Severity};
 use nicecooling::screens::history::{
-    ChartData, HistoryModel, HistoryState, HistoryUi, Range, Side, picker_rows,
+    ChartData, HistoryModel, HistoryState, HistoryUi, Range, Side, picker_rows, picker_rows_with,
 };
 use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::{LEAKSHIELD, alarm, full};
@@ -223,7 +223,7 @@ fn history_states() {
     );
     assert_eq!(
         aggregate.aggregate_hint.as_deref(),
-        Some("Older than 48 hours: 1 minute mean, with minimum and maximum.")
+        Some("1 minute rows: the line is the mean, the band goes from the minimum to the maximum.")
     );
     let first = aggregate.series[0].segments[0][0];
     assert!(
@@ -317,14 +317,20 @@ fn history_labels() {
         ("history.reset_zoom", "Reset zoom", "Reimposta lo zoom"),
         (
             "history.aggregate_hint",
-            "Older than 48 hours: 1 minute mean, with minimum and maximum.",
-            "Più vecchio di 48 ore: media di 1 minuto, con minimo e massimo.",
+            "1 minute rows: the line is the mean, the band goes from the minimum to the maximum.",
+            "Righe al minuto: la linea è la media, la banda va dal minimo al massimo.",
         ),
         (
             "history.gap",
             "No data: the app did not run",
             "Nessun dato: l'app non era in esecuzione",
         ),
+        (
+            "history.gap_not_recorded",
+            "No data: not recorded",
+            "Nessun dato: non registrato",
+        ),
+        ("history.not_recorded", "Not recorded", "Non registrato"),
         (
             "history.empty",
             "Select sensors to chart.",
@@ -469,4 +475,93 @@ fn newer_database_shows_its_own_text_with_the_path() {
     );
     assert_eq!(model.error_path.as_deref(), Some(path));
     assert!(model.charts.is_empty());
+}
+
+#[test]
+fn minute_rows_hint_text() {
+    let state = full();
+    let feedback = Feedback::default();
+    let mut ui = HistoryUi::default();
+    ui.toggle_sensor("nct6798_temp1");
+    let mut data = loaded(&ui, T0 + 400);
+    let build = |data: &ChartData, locale| {
+        HistoryModel::build(
+            &ScreenInput {
+                locale,
+                ..input(&state, &feedback)
+            },
+            &ui,
+            data,
+            T0 + 400,
+            800,
+        )
+        .aggregate_hint
+    };
+    assert_eq!(build(&data, EN), None);
+    if let ChartData::Loaded(series) = &mut data {
+        series[0].resolution = Resolution::Minutes;
+    }
+    assert_eq!(
+        build(&data, EN).as_deref(),
+        Some("1 minute rows: the line is the mean, the band goes from the minimum to the maximum.")
+    );
+    assert_eq!(
+        build(&data, IT).as_deref(),
+        Some("Righe al minuto: la linea è la media, la banda va dal minimo al massimo.")
+    );
+}
+
+#[test]
+fn not_recorded_tag_in_legend_and_picker() {
+    let state = full();
+    let feedback = Feedback::default();
+    let mut ui = HistoryUi::default();
+    ui.toggle_sensor("nct6798_temp1");
+    ui.toggle_sensor("nct6798_pwm6");
+    ui.excluded = ["nct6798_temp1".to_owned()].into();
+    let input = input(&state, &feedback);
+    let model = HistoryModel::build(&input, &ui, &loaded(&ui, T0 + 400), T0 + 400, 800);
+    assert_eq!(model.series[0].legend.tags, ["Not recorded"]);
+    assert!(model.series[1].legend.tags.is_empty());
+    assert!(!model.series[0].segments.is_empty(), "the old rows stay");
+    let tags = |rows: Vec<nicecooling::screens::history::PickerRow>| -> Vec<(String, String)> {
+        rows.into_iter()
+            .filter_map(|row| Some((row.id, row.tag?)))
+            .collect()
+    };
+    assert_eq!(
+        tags(picker_rows_with(&input, &ui.excluded)),
+        [("nct6798_temp1".to_owned(), "Not recorded".to_owned())]
+    );
+    assert!(tags(picker_rows(&input)).is_empty());
+}
+
+/// The gap label of a chart of the temperature and the Channel, with this list and these hidden
+/// rows.
+fn gap_label(excluded: &[&str], hidden: &[&str]) -> String {
+    let state = full();
+    let feedback = Feedback::default();
+    let mut ui = HistoryUi::default();
+    ui.toggle_sensor("nct6798_temp1");
+    ui.toggle_sensor("nct6798_pwm6");
+    ui.excluded = excluded.iter().map(|id| (*id).to_owned()).collect();
+    ui.hidden = hidden.iter().map(|id| (*id).to_owned()).collect();
+    let data = loaded(&ui, T0 + 400);
+    HistoryModel::build(&input(&state, &feedback), &ui, &data, T0 + 400, 800).gap_label
+}
+
+#[test]
+fn gap_label_is_not_recorded_when_every_series_is_excluded() {
+    let both = ["nct6798_temp1", "nct6798_pwm6"];
+    assert_eq!(gap_label(&both, &[]), "No data: not recorded");
+    // A hidden Series does not count.
+    assert_eq!(gap_label(&both[..1], &both[1..]), "No data: not recorded");
+}
+
+#[test]
+fn gap_label_is_app_did_not_run_with_a_recorded_series() {
+    let both = ["nct6798_temp1", "nct6798_pwm6"];
+    assert_eq!(gap_label(&[], &[]), "No data: the app did not run");
+    assert_eq!(gap_label(&both[..1], &[]), "No data: the app did not run");
+    assert_eq!(gap_label(&both, &both), "No data: the app did not run");
 }

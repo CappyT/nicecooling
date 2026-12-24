@@ -66,6 +66,8 @@ pub struct HistoryUi {
     /// The cursor in Unix seconds.
     pub cursor: Option<i64>,
     pub picker_open: bool,
+    /// The sensors and the Channels that the app does not record.
+    pub excluded: BTreeSet<String>,
 }
 
 impl Default for HistoryUi {
@@ -78,6 +80,7 @@ impl Default for HistoryUi {
             hidden: BTreeSet::new(),
             cursor: None,
             picker_open: false,
+            excluded: BTreeSet::new(),
         }
     }
 }
@@ -223,6 +226,8 @@ pub struct LegendRow {
     /// "Water temperature 31.4 °C, min 30.9, max 31.8".
     pub text: String,
     pub name: String,
+    /// "Not recorded".
+    pub tags: Vec<String>,
     pub value: String,
     pub extremes: String,
 }
@@ -285,7 +290,7 @@ pub struct HistoryModel {
     /// The regions with no data, in Unix seconds, with the label of the hatched ground.
     pub gaps: Vec<(i64, i64)>,
     pub gap_label: String,
-    /// "Older than 48 hours: 1 minute mean, with minimum and maximum."
+    /// "1 minute rows: the line is the mean, the band goes from the minimum to the maximum."
     pub aggregate_hint: Option<String>,
     pub markers: Vec<AlarmMarker>,
 }
@@ -418,6 +423,12 @@ impl HistoryModel {
                         }
                     ),
                     name: name.clone(),
+                    tags: ui
+                        .excluded
+                        .contains(id)
+                        .then(|| locale.tr("history.not_recorded"))
+                        .into_iter()
+                        .collect(),
                     value,
                     extremes,
                 },
@@ -518,6 +529,11 @@ impl HistoryModel {
             model.gaps.push((cursor, window.1.min(now)));
         }
 
+        let mut shown = model.series.iter().filter(|s| !s.hidden).peekable();
+        if shown.peek().is_some() && shown.all(|s| ui.excluded.contains(&s.sensor)) {
+            model.gap_label = locale.tr("history.gap_not_recorded");
+        }
+
         model.aggregate_hint = (model
             .series
             .iter()
@@ -580,7 +596,17 @@ fn nearest(segments: &[Vec<ChartPoint>], t: i64, resolution: Resolution) -> Opti
 
 /// The sensors that the picker offers: the sensors and the Channels, with their live value.
 pub fn picker_rows(input: &ScreenInput<'_>) -> Vec<PickerRow> {
+    picker_rows_with(input, &BTreeSet::new())
+}
+
+/// `picker_rows`, with the tag "Not recorded" on the ids of `excluded`.
+pub fn picker_rows_with(input: &ScreenInput<'_>, excluded: &BTreeSet<String>) -> Vec<PickerRow> {
     let locale = input.locale;
+    let tag = |id: &str| {
+        excluded
+            .contains(id)
+            .then(|| locale.tr("history.not_recorded"))
+    };
     let state = input.state;
     let sample = state.sensors.as_ref();
     let mut rows: Vec<PickerRow> = state
@@ -591,6 +617,7 @@ pub fn picker_rows(input: &ScreenInput<'_>) -> Vec<PickerRow> {
             id: sensor.id.clone(),
             name: sensor.name.clone(),
             device: sensor.driver.clone(),
+            tag: tag(&sensor.id),
             value: sample
                 .and_then(|s| s.sensor_value(&sensor.id))
                 .map_or_else(|| "--".to_owned(), |v| value_text(locale, v, &sensor.unit)),
@@ -601,6 +628,7 @@ pub fn picker_rows(input: &ScreenInput<'_>) -> Vec<PickerRow> {
             id: channel.id.clone(),
             name: channel.name.clone(),
             device: locale.tr("nav.channels"),
+            tag: tag(&channel.id),
             value: sample
                 .and_then(|s| s.channel_duty(&channel.id))
                 .map_or_else(|| "--".to_owned(), |v| value_text(locale, v, "%")),
@@ -614,5 +642,7 @@ pub struct PickerRow {
     pub id: String,
     pub name: String,
     pub device: String,
+    /// "Not recorded".
+    pub tag: Option<String>,
     pub value: String,
 }

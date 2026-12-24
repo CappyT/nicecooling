@@ -595,7 +595,7 @@ history:
   forward: Avanti
   now: Adesso
   reset_zoom: Reimposta lo zoom
-  aggregate_hint: "Più vecchio di 48 ore: media di 1 minuto, con minimo e massimo."
+  aggregate_hint: "Righe al minuto: la linea è la media, la banda va dal minimo al massimo."
   gap: "Nessun dato: l'app non era in esecuzione"
   empty: Seleziona i sensori da mostrare.
   no_data: Nessun dato in questo intervallo. L'app registra la cronologia mentre è in esecuzione.
@@ -605,6 +605,8 @@ history:
   search: Cerca sensori
   legend:
     extremes: "min %{min}, max %{max}"
+  gap_not_recorded: "Nessun dato: non registrato"
+  not_recorded: Non registrato
 profiles:
   list:
     title: Profili

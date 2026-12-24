@@ -22,8 +22,8 @@ use crate::screens::sensors::{
 };
 use crate::screens::ui::Tip as _;
 use crate::screens::ui::{
-    caption, card, heading, modal, page, popover, seg, seg_item, select_trigger, severity_icon,
-    table_row, with_popover,
+    TagKind, caption, card, heading, modal, page, popover, seg, seg_item, select_trigger,
+    severity_icon, table_row, tag, with_popover,
 };
 use crate::tokens::Palette;
 use crate::widgets::paint::{at, trace as draw_trace};
@@ -34,6 +34,8 @@ pub struct PickRow {
     pub id: String,
     pub name: String,
     pub caption: String,
+    /// A neutral tag after the name.
+    pub tag: Option<String>,
     pub value: String,
     pub selected: bool,
 }
@@ -904,6 +906,7 @@ impl ScreenView {
                     } else {
                         sensor.driver.clone()
                     },
+                    tag: None,
                     value: crate::screens::format::optional_value(
                         input.locale,
                         sample.and_then(|s| s.sensor_value(&sensor.id)),
@@ -1017,6 +1020,7 @@ impl ScreenView {
                             .children(row.selected.then(|| icon(NcIcon::Check, p.accent))),
                     )
                     .child(div().flex_1().min_w_0().truncate().child(row.name))
+                    .children(row.tag.map(|text| tag(text, TagKind::Neutral, p)))
                     .child(caption(row.caption, p).flex_none())
                     .child(
                         div()

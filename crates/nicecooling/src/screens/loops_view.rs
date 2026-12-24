@@ -734,6 +734,7 @@ fn pick_row(choice: &Choice) -> PickRow {
         id: choice.id.clone(),
         name: choice.name.clone(),
         caption: String::new(),
+        tag: None,
         value: choice.value.clone().unwrap_or_default(),
         selected: choice.selected,
     }

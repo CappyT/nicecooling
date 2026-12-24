@@ -627,6 +627,7 @@ impl ScreenView {
                             id: choice.id.clone(),
                             name: choice.name.clone(),
                             caption: choice.caption.clone(),
+                            tag: None,
                             value: choice.value.clone(),
                             selected: choice.selected,
                         })
