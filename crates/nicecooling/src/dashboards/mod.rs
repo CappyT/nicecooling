@@ -1,6 +1,7 @@
 //! The Dashboards of the user: the model and its TOML form (`docs/storage.md`).
 
 pub mod grid;
+pub mod store;
 
 use serde::{Deserialize, Serialize};
 
@@ -39,13 +40,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 5] = [
-        Self::Value,
-        Self::Gauge,
-        Self::Bar,
-        Self::Chart,
-        Self::Text,
-    ];
+    pub const ALL: [Self; 5] = [Self::Value, Self::Gauge, Self::Bar, Self::Chart, Self::Text];
 
     /// The smallest size, in columns and rows.
     pub fn min_size(self) -> (usize, usize) {
@@ -303,7 +298,11 @@ pub fn from_toml(text: &str) -> Result<Vec<Dashboard>, TomlError> {
                 "`schema_version` is not valid: {value}"
             )));
         }
-        None => return Err(TomlError::Parse("missing field `schema_version`".to_owned())),
+        None => {
+            return Err(TomlError::Parse(
+                "missing field `schema_version`".to_owned(),
+            ));
+        }
     }
     let file: FileToml = toml::from_str(text).map_err(parse)?;
     Ok(file

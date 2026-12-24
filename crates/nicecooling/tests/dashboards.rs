@@ -35,9 +35,8 @@ fn board(tiles: Vec<Tile>) -> Dashboard {
 
 /// The one Tile of a file with `body` as its fields.
 fn one_tile(body: &str) -> Result<Tile, TomlError> {
-    let text = format!(
-        "schema_version = 1\n[[dashboards]]\nname = \"A\"\n[[dashboards.tiles]]\n{body}\n"
-    );
+    let text =
+        format!("schema_version = 1\n[[dashboards]]\nname = \"A\"\n[[dashboards.tiles]]\n{body}\n");
     from_toml(&text).map(|mut boards| boards.remove(0).tiles.remove(0))
 }
 
@@ -112,7 +111,10 @@ fn toml_roundtrip_one_tile_of_each_kind() {
 fn fields_left_out_take_their_defaults() {
     let chart = one_tile(&format!("kind = \"chart\"\n{PLACE}\nsensor = \"a\"")).expect("chart");
     assert_eq!((chart.title.as_str(), chart.decimals), ("", 0));
-    assert_eq!((chart.span_min, chart.warning, chart.alarm), (60, None, None));
+    assert_eq!(
+        (chart.span_min, chart.warning, chart.alarm),
+        (60, None, None)
+    );
     let text = one_tile(&format!("kind = \"text\"\n{PLACE}\ntext = \"a\"")).expect("text");
     assert_eq!(text.style, TextKind::Note);
     // The valid check names a missing sensor and a missing text.
@@ -366,7 +368,12 @@ fn tile_without_a_sensor_is_a_fault() {
 
 #[test]
 fn maximum_not_above_the_minimum_is_a_fault() {
-    for (min, max) in [(30.0, 20.0), (5.0, 5.0), (0.0, f64::NAN), (f64::NEG_INFINITY, 1.0)] {
+    for (min, max) in [
+        (30.0, 20.0),
+        (5.0, 5.0),
+        (0.0, f64::NAN),
+        (f64::NEG_INFINITY, 1.0),
+    ] {
         let mut gauge = tile(Kind::Gauge, 0, 0);
         (gauge.min, gauge.max) = (min, max);
         assert_eq!(check_tiles(vec![gauge]), fault(1, Some(1), Field("max")));
@@ -389,7 +396,7 @@ fn name_of_41_characters_is_a_fault() {
 
 #[test]
 fn every_field_out_of_its_range_is_a_fault() {
-        let limit = Some(TileLimit {
+    let limit = Some(TileLimit {
         direction: Direction::Above,
         value: f64::INFINITY,
     });
@@ -601,11 +608,7 @@ fn down_takes_the_tile_that_shares_a_column() {
 
 #[test]
 fn down_with_two_tiles_takes_the_lowest_column() {
-    let tiles = [
-        sized(Kind::Value, (0, 0), (6, 1)),
-        value(0, 1),
-        value(3, 1),
-    ];
+    let tiles = [sized(Kind::Value, (0, 0), (6, 1)), value(0, 1), value(3, 1)];
     assert_eq!(neighbor(&tiles, Some(0), Arrow::Down), Some(1));
 }
 
