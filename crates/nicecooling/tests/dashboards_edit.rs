@@ -1155,6 +1155,8 @@ fn dashboards_screen_file_labels_are_in_en_yml() {
         "Dashboard 1, Tile 2: it covers a cell of Tile 1",
         "above 35.0 °C",
         "above 40.0 °C",
+        "> 35.0 °C",
+        "> 40.0 °C",
         "Warning limit: above 35.0 °C",
         "Alarm limit: above 40.0 °C",
         "--",

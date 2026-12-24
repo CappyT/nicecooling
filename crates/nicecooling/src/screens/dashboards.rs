@@ -801,6 +801,8 @@ pub struct TileView {
     pub colors: TileColors,
     /// "above 35.0 °C", in a limit state and from 2 rows up.
     pub caption: Option<String>,
+    /// "> 35.0 °C": the caption where the words have no room.
+    pub caption_sign: Option<String>,
     pub limit_lines: Vec<LimitLine>,
     /// The lines of the tooltip. A text Tile has none.
     pub tooltip: Vec<String>,
@@ -861,6 +863,13 @@ impl TileView {
             };
             locale.fmt(key, &[("value", &with_unit(limit.value))])
         };
+        let sign_text = |limit: TileLimit| {
+            let sign = match limit.direction {
+                Direction::Above => '>',
+                Direction::Below => '<',
+            };
+            format!("{sign} {}", with_unit(limit.value))
+        };
         let warning = tile.warning.map(|limit| {
             let text = limit_text(limit);
             (
@@ -881,6 +890,11 @@ impl TileView {
             LimitState::None => None,
             LimitState::Warning => warning.as_ref(),
             LimitState::Alarm => alarm.as_ref(),
+        };
+        let state_limit = match limit {
+            LimitState::None => None,
+            LimitState::Warning => tile.warning,
+            LimitState::Alarm => tile.alarm,
         };
         let not_found = is_missing.then(|| locale.tr("dashboards.sensor_not_found"));
         let shown = not_found
@@ -950,6 +964,7 @@ impl TileView {
             caption: state_text
                 .filter(|_| tile.row_span >= 2)
                 .map(|(_, caption)| caption.clone()),
+            caption_sign: state_limit.filter(|_| tile.row_span >= 2).map(sign_text),
             limit_lines,
             plot: (tile.kind == Kind::Chart && !is_missing).then(|| Plot {
                 runs: chart.map_or_else(Vec::new, |entry| entry.runs.clone()),
@@ -1108,6 +1123,15 @@ pub fn fit_number(
         last = (text, wide);
     }
     (last.0, free_width.max(0.0) / last.1)
+}
+
+/// The size factor of a text of this width in the free width: smaller when it has no room.
+pub fn fit_factor(width: f32, free_width: f32) -> f32 {
+    if width <= free_width {
+        1.0
+    } else {
+        free_width.max(0.0) / width
+    }
 }
 
 /// The room in the header of a chart for the state icon and the gaps.

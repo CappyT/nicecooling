@@ -5,7 +5,7 @@ use nicecooling::i18n::{DE, EN, IT, Locale};
 use nicecooling::model::{AppState, FLAG_NO_VALUE, Link};
 use nicecooling::screens::dashboards::{
     LimitState, NumberStyle, TileColor, TileIcon, TileView, default_decimals, default_range,
-    fit_number, free_width, last_values_line, ring_diameter,
+    fit_factor, fit_number, free_width, last_values_line, ring_diameter,
 };
 use nicecooling::screens::format::clock;
 use nicecooling::screens::{Feedback, ScreenInput};
@@ -662,4 +662,29 @@ fn opening_is_at_the_bottom() {
         let angle = angle(point);
         assert!(!(46.0..134.0).contains(&angle), "{angle}");
     }
+}
+
+#[test]
+fn text_with_no_room_gets_smaller() {
+    // The widths of Inter at 12 px, in a Tile of 2 columns at 1100 px.
+    assert_eq!(fit_factor(95.0, 104.7), 1.0, "above 400 mbar");
+    assert_eq!(fit_factor(104.7, 104.7), 1.0);
+    let factor = fit_factor(113.0, 104.7);
+    assert!(
+        (factor - 0.927).abs() < 0.001,
+        "< -12,345 mbar/min: {factor}"
+    );
+    assert!(fit_factor(137.0, 104.7) < 1.0, "au-dessus de 400 mbar");
+}
+
+#[test]
+fn sign_of_the_caption_follows_the_direction() {
+    let sign = |value| view(&at(value), &limited(Kind::Value, 3, 2)).caption_sign;
+    assert_eq!(sign(31.0), None);
+    assert_eq!(sign(36.2).as_deref(), Some("> 35.0 °C"));
+    assert_eq!(sign(41.0).as_deref(), Some("> 40.0 °C"));
+    let mut tile = limited(Kind::Value, 3, 2);
+    tile.warning = limit(Direction::Below, 20.0);
+    let below = view_in(&at(18.0), &tile, IT);
+    assert_eq!(below.caption_sign.as_deref(), Some("< 20,0 °C"));
 }

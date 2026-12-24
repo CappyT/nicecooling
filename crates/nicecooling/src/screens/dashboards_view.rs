@@ -24,8 +24,8 @@ use crate::screen_view::{Drag, InputKey, ScreenView};
 use crate::screens::controls::{Choice, Pick, act};
 use crate::screens::dashboards::{
     DashboardsUi, LimitDraft, Menu, NumberStyle, SPANS, TileColor, TileDraft, TileIcon, TileView,
-    add_reason, add_tile_reason, delete_question, fault_text, fit_number, free_width, kind_name,
-    kind_reason, last_values_line, ring_diameter, ring_width, span_text,
+    add_reason, add_tile_reason, delete_question, fault_text, fit_factor, fit_number, free_width,
+    kind_name, kind_reason, last_values_line, ring_diameter, ring_width, span_text,
 };
 use crate::screens::format::{optional_value, unit_text};
 use crate::screens::leakshield::charts::{Reference, TimeChart, time_chart};
@@ -79,6 +79,10 @@ fn color(token: TileColor, p: &Palette) -> Hsla {
 const HANDLE: f32 = 12.;
 /// A press that moves less than this is a click.
 const DRAG_START: f32 = 4.;
+/// The width of the direction of a Tile limit. A language with long words makes it wider.
+const DIRECTION_WIDTH: f32 = 112.;
+/// What a select has around its text: its padding, its chevron and the gap.
+const SELECT_ROOM: f32 = 44.;
 /// The key of the sensor picker of the Tile settings.
 const TILE_SENSOR: &str = "tile-sensor";
 
@@ -1625,6 +1629,12 @@ impl ScreenView {
             false,
             p,
         );
+        let direction_width = [Direction::Above, Direction::Below]
+            .map(|direction| text_width(window, &text(direction), 14., FontWeight::NORMAL))
+            .into_iter()
+            .fold(DIRECTION_WIDTH, |widest, width| {
+                widest.max(width.ceil() + SELECT_ROOM)
+            });
         let selector = format!("tile-{name}-switch");
         let value_selector = format!("tile-{name}-value");
         h_flex()
@@ -1643,7 +1653,7 @@ impl ScreenView {
                         }),
                 ),
             )
-            .child(div().w(px(112.)).flex_none().child(direction))
+            .child(div().w(px(direction_width)).flex_none().child(direction))
             .child(
                 div()
                     .flex_1()
@@ -1863,23 +1873,36 @@ fn title_line(tile: &TileView, p: &Palette) -> Div {
         }))
 }
 
-/// The caption of a limit state: the last 16 px of the Tile.
-fn limit_caption(tile: &TileView, p: &Palette) -> Option<Div> {
-    let ink = color(tile.colors.text, p);
+/// A text of 12 px on one line. It gets smaller when it has no room, so it is never cut.
+fn fitting_text(text: &str, line: f32, width: f32, window: &Window) -> Div {
+    let factor = fit_factor(text_width(window, text, 12., FontWeight::NORMAL), width);
+    div()
+        .flex_none()
+        .whitespace_nowrap()
+        .text_size(px(12. * factor))
+        .line_height(px(line))
+        .child(text.to_owned())
+}
+
+/// The caption of a limit state: the last 16 px of the Tile. It never cuts the limit.
+fn limit_caption(tile: &TileView, width: f32, p: &Palette, window: &Window) -> Option<Div> {
     let selector = format!("{}-caption", tile_name(tile));
-    tile.caption.clone().map(|text| {
-        div()
+    let words = tile.caption.as_deref()?;
+    let fits = fit_factor(text_width(window, words, 12., FontWeight::NORMAL), width) == 1.;
+    let text = tile.caption_sign.as_deref().filter(|_| !fits);
+    let caption = fitting_text(text.unwrap_or(words), 16., width, window)
+        .debug_selector(move || selector)
+        .text_color(color(tile.colors.text, p));
+    Some(
+        h_flex()
             .absolute()
             .bottom_0()
             .left_0()
             .right_0()
-            .truncate()
-            .debug_selector(move || selector)
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .text_color(ink)
-            .child(text)
-    })
+            .whitespace_nowrap()
+            .when(tile.kind == Kind::Gauge, |line| line.justify_center())
+            .child(caption),
+    )
 }
 
 /// The content of a Tile in its inside of `width` x `height` px.
@@ -1942,7 +1965,7 @@ fn tile_body(
     let diameter = ring_diameter(width, height);
     let number = Number::fit(tile, width, diameter, p, window).element();
     let title = title_line(tile, p);
-    let caption = limit_caption(tile, p);
+    let caption = limit_caption(tile, width, p, window);
     match tile.kind {
         Kind::Gauge => {
             let ring = ring_width(diameter);
@@ -1969,7 +1992,7 @@ fn tile_body(
                                 .child(number.items_center()),
                         ),
                 )
-                .children(caption.map(|caption| caption.text_center()))
+                .children(caption)
         }
         Kind::Chart => {
             let header = h_flex()

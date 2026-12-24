@@ -265,7 +265,7 @@ The look of a limit state:
 | Title, unit, caption | `fg` | `fg` |
 | Line of a chart | `s1`, unchanged | `s1`, unchanged |
 | Limit lines of a chart | dashed, `warning` | dashed, `alarm` |
-| Caption, from 2 rows up | "above 35.0 °C" | "above 40.0 °C" |
+| Caption, from 2 rows up | "above 35.0 °C", or "> 35.0 °C" where the words do not fit | "above 40.0 °C", or "> 40.0 °C" |
 | Tooltip and accessible text, always | "Warning limit: above 35.0 °C" | "Alarm limit: above 40.0 °C" |
 
 - The Tile never has the solid Alarm field. `docs/ui/DESIGN.md` keeps that field for an active Alarm and for "Daemon down". A tint, an icon and a text are the three signals that the severity system asks for.

@@ -1336,6 +1336,32 @@ fn key_during_a_drag_changes_nothing(cx: &mut TestAppContext) {
     assert_eq!(desk.places(), [(6, 0), (0, 1)]);
 }
 
+#[gpui::test]
+fn direction_select_has_room_for_its_words(cx: &mut TestAppContext) {
+    for (language, words) in [
+        (Language::English, "above"),
+        (Language::Italian, "sopra"),
+        (Language::German, "unter"),
+        (Language::French, "en dessous de"),
+    ] {
+        let mut store = DashboardStore::default();
+        assert_eq!(store.set(one(values(&[(0, 0)]))), Ok(true));
+        let mut desk = open_store(cx, &live(), store, language);
+        desk.click("dashboard-edit");
+        desk.keys("enter");
+        // A character is 8.4 px wide in the text system of the tests.
+        let text = words.chars().count() as f32 * 8.4;
+        for name in ["warning", "alarm"] {
+            let select = desk.at(&format!("select-tile-{name}-direction"));
+            let width = f32::from(select.size.width);
+            assert!(width >= text + 42., "{language:?}: {width}");
+            let value = format!("tile-{name}-value");
+            assert!(desk.is_inside(&value, "tile-settings", 0.), "{language:?}");
+            assert!(f32::from(desk.at(&value).size.width) >= 90., "{language:?}");
+        }
+    }
+}
+
 #[test]
 fn tile_file_of_the_tests_is_valid() {
     let boards = one(every_kind());

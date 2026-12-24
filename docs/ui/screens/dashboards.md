@@ -173,6 +173,7 @@ A dialog 480 px wide with the title "Tile settings". One row of 42 px per field:
 | Line of a chart | `s1` | `s1` |
 | Limit lines of a chart, in every state | Dashed, `warning` | Dashed, `alarm` |
 | Limit caption, from 2 rows up | "above 35.0 °C" | "above 40.0 °C" |
+| Limit caption that does not fit | "> 35.0 °C", in a smaller text when this does not fit either | "> 40.0 °C" |
 | Tooltip and accessible text, always | "Warning limit: above 35.0 °C" | "Alarm limit: above 40.0 °C" |
 
 The alarm limit wins when both hold. A Tile limit changes its Tile only: the status bar, the sidebar, the tray icon and the list of active Alarms do not change. A Tile never has the solid Alarm field.
@@ -294,6 +295,7 @@ The Italian text is a length check.
 | Save is off | "The maximum must be above the minimum." | "Il massimo deve essere sopra il minimo." |
 | Save is off | "This Dashboard has no free place for this Tile." | "Questa Dashboard non ha un posto libero per questo riquadro." |
 | Limit caption | "above 35.0 °C" | "sopra 35,0 °C" |
+| Limit caption that does not fit | "> 35.0 °C" | "> 35,0 °C" |
 | Tooltip | "Warning limit: above 35.0 °C" | "Limite di avviso: sopra 35,0 °C" |
 | Tooltip | "Alarm limit: above 40.0 °C" | "Limite di allarme: sopra 40,0 °C" |
 | Tooltip | "1 s ago" | "1 s fa" |

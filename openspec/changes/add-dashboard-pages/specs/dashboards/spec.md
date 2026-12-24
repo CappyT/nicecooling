@@ -410,11 +410,15 @@ A Tile in the warning state SHALL have the Warning tint of the theme as its grou
 - **THEN** the Tile uses the dark values of the Alarm tokens
 
 ### Requirement: Text of a limit state
-The state of a Tile limit SHALL never be a color alone. A Tile in a limit state SHALL give the limit as a text, with the decimals of the Tile and the unit: in its tooltip and in its accessible text always, and as a caption on the Tile when the Tile has 2 rows or more.
+The state of a Tile limit SHALL never be a color alone. A Tile in a limit state SHALL give the limit as a text, with the decimals of the Tile and the unit: in its tooltip and in its accessible text always, and as a caption on the Tile when the Tile has 2 rows or more. When the caption does not fit in the inside width, it SHALL have the sign ">" for "above" and "<" for "below" in place of the word. When it still does not fit, its text SHALL get smaller. The caption SHALL NOT cut the limit value or its unit.
 
 #### Scenario: Caption on a tall Tile
 - **WHEN** a value Tile of 3x2 with 1 decimal is over its warning limit above 35 on a sensor in `degC`
 - **THEN** the Tile shows the caption "above 35.0 °C"
+
+#### Scenario: Caption with no room for its words
+- **WHEN** the window is 1100 px wide, the app is in French and a gauge Tile of 2x2 is over its alarm limit above 400 on a sensor in `mbar`
+- **THEN** the Tile shows the caption "> 400 mbar"
 
 #### Scenario: Tile of one row
 - **WHEN** a value Tile of 3x1 is over that limit
