@@ -150,3 +150,19 @@ The state in which no Graph response runs, after three poweroff or reboot respon
 
 **Graph sensor values**:
 The numbers of the Graph sensors that the app sends to the daemon once per second. The term Feed stays for the Leakshield.
+
+## Dashboards
+
+**Dashboard**:
+A page that the user builds from Tiles. It has a name and an ordered list of Tiles.
+_Avoid_: page, user page, overview page
+
+**Tile**:
+One box of a Dashboard: a value, a gauge, a bar, a chart or a text. It has a place and a size on the grid.
+_Avoid_: widget, item, card
+
+**Tile limit**:
+A warning limit or an alarm limit that the user sets on a Tile. It colors the Tile. It is not an Alarm and has no alarm response.
+
+**Edit mode**:
+The state of the Dashboards screen in which the user adds, removes, moves and resizes Tiles.

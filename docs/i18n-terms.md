@@ -35,6 +35,10 @@ A term that Italian keeps in English stays in English in German. A term that Ita
 | Label | Etichetta | Label | Étiquette |
 | Try | Prova | Probelauf | Essai |
 | Span | Finestra | Zeitfenster | Fenêtre |
+| Dashboard | Dashboard | Dashboard | Dashboard |
+| Tile | Riquadro | Kachel | Tuile |
+| Tile limit | Limite del riquadro | Kachelgrenze | Limite de tuile |
+| Edit mode | Modalità modifica | Bearbeitungsmodus | Mode édition |
 | Software sensor | sensore software | Software-Sensor | capteur logiciel |
 | Flow sensor | sensore di portata | Durchflusssensor | capteur de débit |
 | Water temperature | Temperatura acqua | Wassertemperatur | Température de l'eau |
