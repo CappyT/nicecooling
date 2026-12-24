@@ -116,7 +116,7 @@ Each dialog is 440 px wide. "Notes" and "Axis limits" are 480 px wide.
 
 ## Image
 
-"Save as image" writes a PNG of 1920 x 1080 px in the colors of the theme that the app shows. The ground is `card`. The text is Adwaita Sans, else Inter, else the default sans-serif font of the system. The image has no cursor and no control.
+"Save as image" writes a PNG of 1920 x 1080 px in the colors of the theme that the app shows. The ground is `card`. The text has the font of the window: the first of Adwaita Sans and Inter that has a bold face of its own, else the default sans-serif font of the system. The image has no cursor and no control.
 
 | Part | Place and size |
 |---|---|

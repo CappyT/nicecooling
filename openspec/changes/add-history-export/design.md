@@ -402,7 +402,7 @@ The painter of the screen draws the shapes with the primitives of `widgets/paint
 
 - The size is fixed at 1920 x 1080 px. The colors are those of the theme that the app shows (owner decision 6).
 - The image holds the title, the range, the charts and the legend. It has no cursor and no control. Task 4.1 puts its layout, with the sizes of each part, in a section "Image" of `docs/ui/screens/history.md`, and the owner approves it at the gate of task 4.3.
-- The text asks for the font list `Adwaita Sans, Inter, sans-serif`. The font database loads the fonts of the system, so the image does not fail without the interface font.
+- The text asks for the font list `Adwaita Sans, Inter, sans-serif`. The font database loads the fonts of the system. A family of the list with no bold face leaves it, as `ui_font` in `crates/nicecooling/src/tokens.rs` does for the window: Adwaita Sans often ships as one variable font, and its title would not be bold. The database holds every font of the system, so the image does not fail without the interface font.
 - The file write follows H7: a temporary file, then a rename.
 
 Reason for a second output: `gpui-pre` 0.3.12 reads the pixels of a window back only in its test feature, and its Linux platform crate has no such function. The SVG path also does not depend on the size of the app window, and a test can read the document as text.

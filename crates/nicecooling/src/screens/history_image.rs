@@ -401,12 +401,30 @@ pub fn png(svg: &str) -> io::Result<Vec<u8>> {
     let mut options = usvg::Options::default();
     let fonts = options.fontdb_mut();
     fonts.load_system_fonts();
+    drop_fonts_without_bold(fonts);
     give_a_default_font(fonts);
     let tree = usvg::Tree::from_str(svg, &options).map_err(io::Error::other)?;
     let mut image = tiny_skia::Pixmap::new(WIDTH, HEIGHT)
         .ok_or_else(|| io::Error::other("no memory for the image"))?;
     resvg::render(&tree, tiny_skia::Transform::identity(), &mut image.as_mut());
     image.encode_png().map_err(io::Error::other)
+}
+
+/// Take a family of the document out when it has no bold face, as `ui_font` in `tokens.rs` does for
+/// the window. A variable font has one face here: its title is not bold.
+pub fn drop_fonts_without_bold(fonts: &mut Database) {
+    for family in ["Adwaita Sans", "Inter"] {
+        let faces: Vec<_> = fonts
+            .faces()
+            .filter(|face| face.families.iter().any(|(name, _)| name == family))
+            .map(|face| (face.id, face.weight))
+            .collect();
+        if !faces.iter().any(|(_, weight)| weight.0 >= 600) {
+            for (id, _) in faces {
+                fonts.remove_face(id);
+            }
+        }
+    }
 }
 
 /// The font configuration can name a sans-serif font that the system does not have.

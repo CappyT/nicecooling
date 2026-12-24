@@ -8,9 +8,12 @@ use nicecooling::history::views::SeriesColor;
 use nicecooling::i18n::EN;
 use nicecooling::model::{AlarmRecord, AppState, Outcome, Response, Severity};
 use nicecooling::screens::history::{ChartData, HistoryModel, HistoryUi, Range};
-use nicecooling::screens::history_image::{image_name, png, svg, title, write};
+use nicecooling::screens::history_image::{
+    drop_fonts_without_bold, image_name, png, svg, title, write,
+};
 use nicecooling::screens::{Feedback, ScreenInput};
 use nicecooling::tokens::Palette;
+use resvg::usvg::fontdb::{self, Database, FaceInfo, Source};
 use support::fixtures::full;
 
 const T0: i64 = 1_800_000_000;
@@ -440,4 +443,46 @@ fn svg_column_of_the_values_has_room_for_long_labels() {
     let x: f32 = chart[start..].split(' ').next().unwrap().parse().unwrap();
     // "-999 999.500" at 16 px needs more than the 72 px of a short label.
     assert!(x > 48.0 + 72.0 + 10.0, "{chart}");
+}
+
+/// A font database with faces of these families and weights.
+fn fonts(faces: &[(&str, u16)]) -> Database {
+    let mut fonts = Database::new();
+    for (family, weight) in faces {
+        fonts.push_face_info(FaceInfo {
+            id: fontdb::ID::dummy(),
+            source: Source::Binary(std::sync::Arc::new([0_u8; 0])),
+            index: 0,
+            families: vec![((*family).to_owned(), fontdb::Language::English_UnitedStates)],
+            post_script_name: String::new(),
+            style: fontdb::Style::Normal,
+            weight: fontdb::Weight(*weight),
+            stretch: fontdb::Stretch::Normal,
+            monospaced: false,
+        });
+    }
+    fonts
+}
+
+/// The families of a database after the rule of the image.
+fn families(faces: &[(&str, u16)]) -> Vec<String> {
+    let mut fonts = fonts(faces);
+    drop_fonts_without_bold(&mut fonts);
+    let mut names: Vec<_> = fonts.faces().map(|f| f.families[0].0.clone()).collect();
+    names.dedup();
+    names
+}
+
+#[test]
+fn image_takes_the_first_family_with_a_bold_face() {
+    let inter = [("Inter", 400), ("Inter", 700)];
+    // Adwaita Sans ships as one variable font.
+    let variable = [&[("Adwaita Sans", 400)], &inter[..]].concat();
+    assert_eq!(families(&variable), ["Inter"]);
+    let both = [&[("Adwaita Sans", 400), ("Adwaita Sans", 700)], &inter[..]].concat();
+    assert_eq!(families(&both), ["Adwaita Sans", "Inter"]);
+    assert_eq!(
+        families(&[("Adwaita Sans", 400), ("Cantarell", 400)]),
+        ["Cantarell"]
+    );
 }

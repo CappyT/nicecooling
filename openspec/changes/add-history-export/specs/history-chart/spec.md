@@ -282,18 +282,18 @@ The app SHALL ask for the file with the file dialog of the system. It SHALL prop
 - **THEN** the app shows "The file cannot be written" with the path and the error text
 
 ### Requirement: Image text font
-The text of the image SHALL use the interface font of the app, Adwaita Sans, when the system has it. Without it, the text SHALL use Inter, and without Inter the default sans-serif font of the system. An image SHALL NOT fail because a font is absent.
+The text of the image SHALL have the font of the app window: the first of Adwaita Sans and Inter that the system has with a bold face of its own. Without such a font, the text SHALL use the default sans-serif font of the system. The title SHALL be bold. An image SHALL NOT fail because a font is absent.
 
-#### Scenario: Interface font installed
-- **WHEN** the system has Adwaita Sans
-- **THEN** the title and the labels of the image are in Adwaita Sans
+#### Scenario: Interface font with a bold face
+- **WHEN** the system has Adwaita Sans with a regular and a bold face
+- **THEN** the title and the labels of the image are in Adwaita Sans, and the title is bold
 
-#### Scenario: Inter in place of the interface font
-- **WHEN** the system has Inter and no Adwaita Sans
-- **THEN** the title and the labels of the image are in Inter
+#### Scenario: Interface font as one variable font
+- **WHEN** the system has Adwaita Sans as one variable font, and Inter with a bold face
+- **THEN** the title and the labels of the image are in Inter, as in the window, and the title is bold
 
 #### Scenario: Interface font absent
-- **WHEN** the system has no Adwaita Sans and no Inter
+- **WHEN** the system has no Adwaita Sans and no Inter with a bold face
 - **THEN** the app writes the image with the default sans-serif font
 
 ### Requirement: Chart manager without the daemon
