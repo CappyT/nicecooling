@@ -1028,3 +1028,68 @@ fn history_size_30d_minute_rows_60_sensors() {
     drop(db);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn failed_migration_keeps_the_version_1_file() {
+    let dir = scratch_dir("migrate-fails");
+    let path = dir.join("history.db");
+    version_1_file(&path);
+    // A table with the name of the new one makes the index fail, after the first statements.
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("CREATE TABLE notes (other TEXT)")
+        .unwrap();
+    let error = HistoryDb::open(&path).err().expect("the migration fails");
+    assert!(matches!(error, OpenError::Sqlite(_)), "{error}");
+    let reader = HistoryDb::open_reader(&path).unwrap().unwrap();
+    assert_eq!(reader.schema_version().unwrap(), "1");
+    assert_eq!(meta(&reader, "sample_period"), None);
+    assert_eq!(reader.count("samples").unwrap(), 1000);
+    assert_eq!(reader.count("minutes").unwrap(), 20);
+    drop(reader);
+    // The next open works when the cause is gone.
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TABLE notes")
+        .unwrap();
+    let db = HistoryDb::open(&path).unwrap();
+    assert_eq!(db.schema_version().unwrap(), "2");
+    assert_eq!(db.count("samples").unwrap(), 1000);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn interrupted_migration_runs_again_at_the_next_open() {
+    let dir = scratch_dir("migrate-stops");
+    let path = dir.join("history.db");
+    version_1_file(&path);
+    let conn = Connection::open(&path).unwrap();
+    // A small cache writes pages of the open transaction to the WAL file.
+    conn.execute_batch(&format!(
+        "PRAGMA cache_size = 5; BEGIN IMMEDIATE;
+         CREATE TABLE notes (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, text TEXT NOT NULL);
+         UPDATE meta SET value = '2' WHERE key = 'schema_version';
+         INSERT INTO notes (t, text) SELECT t, hex(randomblob(200)) FROM samples;
+         DELETE FROM samples WHERE t < {};",
+        T0 + 500
+    ))
+    .unwrap();
+    // The files of an app that stops now: a copy, because this process holds the locks.
+    let stopped = dir.join("stopped");
+    std::fs::create_dir(&stopped).unwrap();
+    for name in ["history.db", "history.db-wal"] {
+        std::fs::copy(dir.join(name), stopped.join(name)).unwrap();
+    }
+    let wal = std::fs::metadata(stopped.join("history.db-wal")).unwrap();
+    assert!(wal.len() > 100_000, "{} B of the transaction", wal.len());
+    drop(conn);
+    let db = HistoryDb::open(&stopped.join("history.db")).unwrap();
+    assert_eq!(db.schema_version().unwrap(), "2");
+    assert_eq!(db.count("samples").unwrap(), 1000);
+    let notes: i64 = db
+        .connection()
+        .query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(notes, 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
