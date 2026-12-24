@@ -1121,6 +1121,29 @@ fn loop_rename_keeps_the_generated_dashboard(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn dashboard_commands_send_no_command(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), vec![]);
+    desk.click("dashboard-new");
+    desk.click("new-empty");
+    create(&mut desk);
+    desk.click("dashboard-edit");
+    add(&mut desk, Kind::Value);
+    pick(&mut desk, WATER);
+    desk.click("tile-save");
+    desk.keys("alt-down shift-right enter");
+    desk.choose("tile-decimals", 3);
+    desk.click("tile-save");
+    let changed = desk.boards()[1].tiles.iter().any(|tile| tile.decimals == 3);
+    assert!(changed);
+    desk.keys("delete");
+    desk.click("dashboard-menu");
+    desk.click("menu-delete");
+    desk.click("dashboard-delete");
+    assert_eq!(desk.boards().len(), 1);
+    assert!(desk.sent_nothing());
+}
+
+#[gpui::test]
 fn text_of_a_file_keeps_its_line_break(cx: &mut TestAppContext) {
     let note = text(TextKind::Note, "Two\nlines", (0, 0), (3, 1));
     let mut desk = window(cx, vec![note]);

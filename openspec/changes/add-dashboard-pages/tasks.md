@@ -298,7 +298,7 @@ In this section, tests put Dashboards into the Dashboard store with `set`. The v
   - Add the strings to the four locale files.
 
   Verify: the tests in `crates/nicecooling/tests/loops.rs` (existing, modified) pass. In that file the new tests of the model `loop_menu_has_create_a_dashboard`, `create_is_off_at_16_dashboards`, `create_is_off_for_a_newer_file` and `create_is_on_while_the_daemon_is_offline` pass. In `crates/nicecooling/tests/dashboards_edit.rs` the new tests `create_from_a_loop_opens_the_new_dashboard` and `loop_rename_keeps_the_generated_dashboard` pass.
-- [ ] 5.7 Check that a Dashboard sends nothing to the daemon. Modify `crates/nicecooling/tests/dashboards_edit.rs`. Verify: the new test `dashboard_commands_send_no_command` passes. After a new Dashboard, a generated Dashboard, an add, a move, a resize, a settings change, a delete of a Tile and a delete of a Dashboard, the test gets no command from the window. `git diff --stat main -- crates/nicecoolingd crates/nicecooling-api crates/nicecooling-core crates/nicecooling-protocol docs/api.md` prints nothing.
+- [x] 5.7 Check that a Dashboard sends nothing to the daemon. Modify `crates/nicecooling/tests/dashboards_edit.rs`. Verify: the new test `dashboard_commands_send_no_command` passes. After a new Dashboard, a generated Dashboard, an add, a move, a resize, a settings change, a delete of a Tile and a delete of a Dashboard, the test gets no command from the window. `git diff --stat main -- crates/nicecoolingd crates/nicecooling-api crates/nicecooling-core crates/nicecooling-protocol docs/api.md` prints nothing.
 - [ ] 5.8 Checkpoint. Verify: the checkpoint command exits 0, and `env -u DISPLAY -u WAYLAND_DISPLAY cargo test -p nicecooling` exits 0.
 
 ## 6. Documents
