@@ -1444,6 +1444,63 @@ fn grid_text_is_the_text_of_the_selected_tile(cx: &mut TestAppContext) {
     assert_eq!(text(&mut desk), "Water temperature 31 °C.");
 }
 
+#[gpui::test]
+fn release_outside_the_window_puts_the_tile_back(cx: &mut TestAppContext) {
+    let mut desk = edit(cx, values(&[(3, 0)]));
+    let from = desk.at("tile-3-0");
+    // The window gets the release, with a place left of it.
+    desk.drag("tile-3-0", 0., 72.);
+    desk.release(from, -2000., 0.);
+    assert_eq!((desk.places(), desk.at("tile-3-0")), (vec![(3, 0)], from));
+    // The window gets no release: the pointer comes back with no button down.
+    desk.drag("tile-3-0", 0., 72.);
+    assert!(desk.find("drag-target").is_some());
+    let place = from.center() + gpui::point(gpui::px(0.), gpui::px(144.));
+    desk.visual
+        .simulate_mouse_move(place, None, gpui::Modifiers::none());
+    desk.draw();
+    assert_eq!(desk.find("drag-target"), None);
+    assert_eq!((desk.places(), desk.at("tile-3-0")), (vec![(3, 0)], from));
+    assert!(!desk.ui().can_undo());
+}
+
+#[gpui::test]
+fn window_resize_during_a_drag_moves_the_tile_to_its_outline(cx: &mut TestAppContext) {
+    for handle in [false, true] {
+        let mut desk = edit(cx, values(&[(0, 0)]));
+        let name = if handle { "tile-handle" } else { "tile-0-0" };
+        let from = desk.at(name);
+        desk.drag(name, 300., 72.);
+        desk.resize(1920., 1080.);
+        let target = desk.at("drag-target");
+        desk.release(from, 300., 72.);
+        assert_eq!(desk.find("drag-target"), None);
+        let tile = desk.boards()[0].tiles[0].clone();
+        let bounds = desk.at(&format!("tile-{}-{}", tile.col, tile.row));
+        assert_eq!(bounds, target, "handle: {handle}");
+        // 300 px are 2 columns of the wide window, and 4 of the narrow one.
+        let expected = if handle { (0, 0, 5, 2) } else { (2, 1, 3, 1) };
+        assert_eq!((tile.col, tile.row, tile.col_span, tile.row_span), expected);
+    }
+}
+
+#[gpui::test]
+fn sensor_that_disappears_keeps_its_open_settings(cx: &mut TestAppContext) {
+    let mut desk = edit(cx, values(&[(0, 0)]));
+    desk.keys("enter");
+    desk.app(|app| {
+        app.state.snapshot.sensors.remove(WATER);
+    });
+    let draft = desk.ui().settings.expect("the Tile settings");
+    assert_eq!(draft.tile.sensor, WATER);
+    assert!(desk.is_inside("tile-sensor", "tile-settings", 0.));
+    desk.choose("tile-decimals", 2);
+    desk.click("tile-save");
+    let stored = desk.boards()[0].tiles[0].clone();
+    assert_eq!((stored.sensor.as_str(), stored.decimals), (WATER, 2));
+    assert!(desk.tiles()[0].not_found.is_some());
+}
+
 #[test]
 fn tile_file_of_the_tests_is_valid() {
     let boards = one(every_kind());
