@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use nicecooling::history::prefs::{MinutePeriod, SamplePeriod};
+use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
 use nicecooling::history::{
     HistoryDb, HistoryWriter, MINUTE_RETENTION_S, MinuteRow, OpenError, SAMPLE_RETENTION_S,
     SampleRow, WAL_SIZE_LIMIT,
@@ -612,4 +612,83 @@ fn reader_open_of_a_version_3_file_gives_newer() {
         Err(OpenError::Newer { found: 3 })
     ));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn excluding(sensors: &[&str]) -> HistoryPrefs {
+    HistoryPrefs {
+        excluded: sensors.iter().map(|id| (*id).to_owned()).collect(),
+    }
+}
+
+fn sample_count(db: &HistoryDb, sensor: &str) -> usize {
+    db.samples(sensor, 0, i64::MAX).unwrap().len()
+}
+
+#[test]
+fn sensors_and_channels_are_recorded_with_an_empty_list() {
+    let mut writer = writer();
+    writer.set_prefs(&HistoryPrefs::default());
+    simulate(&mut writer, T0, 11, &["temp", "pump"], |_, _| Some(1.0));
+    assert_eq!(sample_count(writer.db(), "temp"), 11);
+    assert_eq!(sample_count(writer.db(), "pump"), 11);
+}
+
+#[test]
+fn excluded_sensor_gets_no_sample() {
+    let mut writer = writer();
+    writer.set_prefs(&excluding(&["temp"]));
+    simulate(&mut writer, T0, 121, &["temp", "pump"], |_, _| Some(1.0));
+    let db = writer.db();
+    assert_eq!(sample_count(db, "temp"), 0);
+    assert!(db.minutes("temp", 0, i64::MAX).unwrap().is_empty());
+    assert_eq!(sample_count(db, "pump"), 121);
+    assert_eq!(db.minutes("pump", 0, i64::MAX).unwrap().len(), 2);
+}
+
+#[test]
+fn excluded_sensor_keeps_its_old_rows() {
+    let mut writer = writer();
+    simulate(&mut writer, T0, 121, &["temp"], |_, _| Some(1.0));
+    writer.set_prefs(&excluding(&["temp"]));
+    simulate(&mut writer, T0 + 121, 120, &["temp"], |_, _| Some(1.0));
+    let db = writer.db();
+    assert_eq!(sample_count(db, "temp"), 121);
+    assert_eq!(
+        db.minutes("temp", T0, T0 + 60).unwrap().len(),
+        2,
+        "the complete minutes stay"
+    );
+}
+
+#[test]
+fn minute_of_the_change_has_31_samples_or_fewer() {
+    let mut writer = writer();
+    simulate(&mut writer, T0, 31, &["temp"], |_, _| Some(1.0));
+    writer.set_prefs(&excluding(&["temp"]));
+    simulate(&mut writer, T0 + 31, 90, &["temp"], |_, _| Some(1.0));
+    let minutes = writer.db().minutes("temp", 0, i64::MAX).unwrap();
+    assert_eq!(minutes.len(), 1);
+    assert_eq!((minutes[0].t, minutes[0].n), (T0, 31));
+}
+
+#[test]
+fn sensor_back_on_records_from_the_next_second() {
+    let mut writer = writer();
+    writer.set_prefs(&excluding(&["temp"]));
+    simulate(&mut writer, T0, 30, &["temp"], |_, _| Some(1.0));
+    writer.set_prefs(&excluding(&[]));
+    simulate(&mut writer, T0 + 30, 11, &["temp"], |_, _| Some(1.0));
+    let samples = writer.db().samples("temp", 0, i64::MAX).unwrap();
+    assert_eq!(samples.first().unwrap().0, T0 + 30);
+    assert_eq!(samples.last().unwrap().0, T0 + 40);
+}
+
+#[test]
+fn new_sensor_is_recorded() {
+    let mut writer = writer();
+    writer.set_prefs(&excluding(&["temp"]));
+    simulate(&mut writer, T0, 20, &["temp"], |_, _| Some(1.0));
+    simulate(&mut writer, T0 + 20, 21, &["temp", "new"], |_, _| Some(1.0));
+    assert_eq!(sample_count(writer.db(), "temp"), 0);
+    assert_eq!(sample_count(writer.db(), "new"), 21);
 }

@@ -41,6 +41,10 @@ impl HistoryService {
     /// Record the event, answer the waiting requests, and write what is due. `clock_s` is the
     /// clock in Unix seconds.
     pub fn step(&mut self, input: StepInput<'_>, clock_s: i64) {
+        if let Ok(writer) = &mut self.writer {
+            let prefs = self.prefs.lock().unwrap_or_else(|e| e.into_inner());
+            writer.set_prefs(&prefs);
+        }
         if let StepInput::Event(event) = input {
             self.state.apply(event);
             self.record(event);

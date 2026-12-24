@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::db::{HistoryDb, MinuteRow, SampleRow};
+use super::prefs::HistoryPrefs;
 use super::prune::prune;
 use super::{BATCH_INTERVAL_S, PRUNE_INTERVAL_S};
 
@@ -32,6 +33,7 @@ impl MinuteAcc {
 /// so a test drives it with a simulated clock.
 pub struct HistoryWriter {
     db: HistoryDb,
+    prefs: HistoryPrefs,
     pending: Vec<SampleRow>,
     minutes: BTreeMap<(String, i64), MinuteAcc>,
     last_flush: Option<i64>,
@@ -44,6 +46,7 @@ impl HistoryWriter {
     pub fn new(db: HistoryDb) -> Self {
         Self {
             db,
+            prefs: HistoryPrefs::default(),
             pending: Vec::new(),
             minutes: BTreeMap::new(),
             last_flush: None,
@@ -62,8 +65,18 @@ impl HistoryWriter {
         self.transactions
     }
 
+    /// Take the list of the sensors that `record` skips.
+    pub fn set_prefs(&mut self, prefs: &HistoryPrefs) {
+        if self.prefs != *prefs {
+            self.prefs = prefs.clone();
+        }
+    }
+
     /// Queue one sample. `t` is in Unix seconds.
     pub fn record(&mut self, t: i64, sensor: &str, unit: &str, value: Option<f64>) {
+        if self.prefs.excluded.contains(sensor) {
+            return;
+        }
         let minute = t - t.rem_euclid(60);
         if minute >= self.minute_floor {
             self.minutes

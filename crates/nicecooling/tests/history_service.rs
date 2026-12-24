@@ -45,7 +45,6 @@ impl Drop for Dir {
 struct Rig {
     service: HistoryService,
     handle: HistoryHandle,
-    #[allow(dead_code)]
     prefs: Arc<Mutex<HistoryPrefs>>,
 }
 
@@ -201,4 +200,30 @@ fn dropped_guard_frees_the_operation() {
     drop(handle.begin());
     assert!(!handle.busy());
     assert!(handle.begin().is_some());
+}
+
+#[test]
+fn service_reads_the_shared_settings_at_each_step() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = rig(&path);
+    for t in T0..T0 + 31 {
+        if t == T0 + 5 {
+            rig.prefs.lock().unwrap().excluded.insert("temp".into());
+        }
+        if t == T0 + 20 {
+            rig.prefs.lock().unwrap().excluded.clear();
+        }
+        rig.service.step(StepInput::Event(&event(t)), t);
+    }
+    let db = reader(&path);
+    let times: Vec<i64> = db
+        .samples("temp", 0, i64::MAX)
+        .unwrap()
+        .iter()
+        .map(|row| row.0 - T0)
+        .collect();
+    let expected: Vec<i64> = (0..5).chain(20..31).collect();
+    assert_eq!(times, expected);
+    assert_eq!(db.samples("pump", 0, i64::MAX).unwrap().len(), 31);
 }
