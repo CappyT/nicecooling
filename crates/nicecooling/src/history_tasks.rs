@@ -105,10 +105,8 @@ impl AppModel {
                 let (percent, path) = (percent.clone(), path.clone());
                 async move {
                     let db = HistoryDb::open_reader(&database)
-                        .map_err(|error| ExportError::File(std::io::Error::other(error)))?;
-                    let Some(db) = db else {
-                        return Err(ExportError::Store(rusqlite::Error::QueryReturnedNoRows));
-                    };
+                        .map_err(|error| ExportError::NotOpen(error.to_string()))?
+                        .ok_or_else(|| ExportError::NotOpen(database.display().to_string()))?;
                     Export {
                         db: &db,
                         columns: &export.columns,

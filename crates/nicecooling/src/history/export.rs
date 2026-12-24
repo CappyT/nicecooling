@@ -105,6 +105,8 @@ pub fn proposed_name(range: (i64, i64), offset: &dyn Fn(i64) -> i32, extension: 
 pub enum ExportError {
     /// The file cannot be written.
     File(io::Error),
+    /// The database cannot be opened, or it is not there.
+    NotOpen(String),
     /// The store cannot be read.
     Store(rusqlite::Error),
 }
@@ -113,6 +115,7 @@ impl std::fmt::Display for ExportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::File(error) => error.fmt(f),
+            Self::NotOpen(error) => error.fmt(f),
             Self::Store(error) => error.fmt(f),
         }
     }

@@ -1031,6 +1031,7 @@ pub fn export_notice(
             locale.tr("history.file_error"),
             format!("{}: {error}", path.display()),
         ),
+        Err(ExportError::NotOpen(error)) => (locale.tr("history.not_open"), error.clone()),
         Err(ExportError::Store(error)) => (locale.tr("history.error"), error.to_string()),
     };
     Some(Notice {

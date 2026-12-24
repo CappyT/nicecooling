@@ -392,6 +392,10 @@ When the app cannot write the file, it SHALL remove the temporary file, show the
 - **WHEN** the user picks a file in a directory that the user cannot write
 - **THEN** the app shows "The file cannot be written" with the path and the error text, and no file is created
 
+#### Scenario: Database that does not open
+- **WHEN** the app cannot open the history database after the user picked the file
+- **THEN** the app shows "The history database is not open." with the reason, and no file is created
+
 #### Scenario: Disk full during the export
 - **WHEN** the disk is full after 10 000 rows
 - **THEN** the temporary file is removed and a file that existed under the chosen name is unchanged

@@ -1303,3 +1303,24 @@ fn export_does_not_start_when_a_delete_began_during_the_file_dialog(cx: &mut gpu
     drop(guard);
     cx.update(|cx| cx.quit());
 }
+
+#[gpui::test]
+fn export_of_a_store_that_does_not_open_says_so(cx: &mut gpui::TestAppContext) {
+    let (screen, _) = Screen::open(cx);
+    screen.update(cx, |view, cx| view.open_export(cx));
+    screen.update(cx, |view, cx| view.start_export(cx));
+    // Another version of the app changes the database while the file dialog is open.
+    HistoryDb::open(&screen.dir.join("history.db"))
+        .unwrap()
+        .connection()
+        .execute_batch("UPDATE meta SET value = '3' WHERE key = 'schema_version'")
+        .unwrap();
+    let file = screen.dir.join("out.csv");
+    cx.simulate_new_path_selection(move |_| Some(file));
+    screen.draw(cx);
+    let notices = screen.update(cx, |view, cx| view.notices(cx));
+    assert_eq!(notices[0].title, "The history database is not open.");
+    assert!(notices[0].text.contains("version 3"), "{}", notices[0].text);
+    assert!(!screen.handle.busy());
+    cx.update(|cx| cx.quit());
+}
