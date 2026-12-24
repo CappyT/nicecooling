@@ -16,7 +16,7 @@ The shell is the frame of every screen: sidebar, header bar, global banners, con
 
 ### Sidebar entries
 
-1. Overview, Loops, Channels, Sensors.
+1. Overview, Dashboards, Loops, Channels, Sensors. Dashboards has the icon `grid` of the sprite: four boxes of different sizes.
 2. Group "Devices": one entry per Leakshield. The label is the device description, or "Leakshield". Two devices with the same label also show the last 5 digits of the serial. A device with an active Alarm, a Warning or no connection has the severity icon at the end of its row.
 3. Group "Control": Profiles, Graphs, Alarms, History. Graphs has the icon `graph` of the sprite: three nodes and two connections. Alarms shows the count of active Alarms and Warnings. "Daemon down" counts as one.
 4. Settings, at the bottom.
@@ -53,7 +53,7 @@ The Response pause banner shows on every screen from the third poweroff or reboo
 | State | Behavior |
 |---|---|
 | Loading | At start the content shows "Connecting to the daemon" with a spinner for at most 2 s. Then the offline state applies |
-| Daemon offline | Banner 2. Live values show in `fg-dim` with their age. Every control that writes to the daemon is disabled, and its tooltip says "The daemon is offline." The settings that the app holds (Language, notifications, Network) still work. |
+| Daemon offline | Banner 2. Live values show in `fg-dim` with their age. Every control that writes to the daemon is disabled, and its tooltip says "The daemon is offline." The settings that the app holds (Language, notifications, Network) still work. The Dashboards still work: the app holds them. |
 | Daemon down | The service is in the failed state: systemd gave up its restarts. Banner 2 in its "Daemon down" form replaces the offline form: it has the solid Alarm field, because the state is as serious as an Alarm. "Active Alarms" lists "Daemon down", and the window opens by itself. "Show how to start it" opens a dialog with `systemctl status nicecoolingd` and `systemctl restart nicecoolingd`. A Leakshield still protects the Loop by itself |
 | Not authorized | A write that polkit refuses shows "Not authorized. Nothing changed." next to the control |
 | Alarm | Banner 1, the Alarm count in the status bar and in the sidebar, the icon on the device entry. The window opens by itself and shows the Overview |
@@ -66,7 +66,7 @@ Every write shows its steps next to the control that started it: see "Write stat
 
 ## Interactions
 
-- Alt+1 to Alt+9 open the first nine sidebar entries. F10 opens the primary menu. Ctrl+W hides the window.
+- Alt+1 to Alt+9 open the first nine sidebar entries. Alt+1 opens the Overview and Alt+2 opens Dashboards. With one Leakshield the sidebar has eleven entries, so History and Settings have no Alt number. F10 opens the primary menu. Ctrl+W hides the window.
 - Tab and Shift+Tab move the focus through the controls. The control with the focus has the focus ring. Enter and Space press it. In a segmented control, Left and Right move the focus between its items. On a select, Down opens the list, Up and Down move the mark, Enter picks the marked row and Escape closes the list. A disabled control takes no focus.
 - While a dialog is open, the focus stays in it. The focus moves into the dialog when it opens. Tab and Shift+Tab go through its controls and through "Cancel poweroff" of the banner. No key reaches the screen under the scrim. When the dialog closes, the control that opened it has the focus again.
 - Primary menu: "Keyboard shortcuts", "About nicecooling", "Quit".
@@ -77,6 +77,7 @@ Every write shows its steps next to the control that started it: see "Write stat
 | English | Italian (length check) |
 |---|---|
 | Overview | Panoramica |
+| Dashboards | Dashboard |
 | Loops | Loop |
 | Channels | Canali |
 | Sensors | Sensori |

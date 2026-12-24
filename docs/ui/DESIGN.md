@@ -198,6 +198,8 @@ The app never gives a series red or amber. A user can choose a custom color for 
 
 - **The Alarm field.** An active Alarm is a solid `alarm-bg` field with `alarm-fg` text: the banner, the bubble, the dialog head. "Daemon down" uses the same field, because the nicecooling protection is off. No other state has a solid field.
 - **Tint for the rest.** Warning, offline and information banners use their tint as ground and normal `fg` text.
+- **The Tile limit.** A Tile limit is a limit that the user sets on a Tile of a Dashboard. It is not an Alarm. Over a Tile limit the Tile has the `warning-tint` or the `alarm-tint` ground, the severity icon before its title, and its number and its filled part in `warning` or `alarm`. The limit is also a text. A Tile limit never uses the solid Alarm field, and it changes nothing outside its Tile.
+- **The Dashboard.** A Dashboard holds what the user puts there: a Tile, a ring gauge or a small chart is content on it, not decoration. The fixed screens have none of them as decoration.
 - **Contrast.** Body text and captions have at least 4.5:1 on their ground. Never put `fg-dim` on a tint: use `fg`.
 
 ## Typography
@@ -209,9 +211,9 @@ One family: Adwaita Sans, the GNOME interface font. Use tabular figures everywhe
 | `caption` | 12 / 16 | 400 | Captions, units, axis labels, table headers (700) |
 | `body` | 14 / 20 | 400 | Text, rows, controls |
 | `heading` | 14 / 20 | 700 | Card titles, row titles, buttons, page title |
-| `value` | 16 / 22 | 700 | Live value in a diagram bubble or a tile |
+| `value` | 16 / 22 | 700 | Live value in a diagram bubble or a tile. In a Dashboard Tile: the number of a Tile of 1 row, of a bar, of a chart header and of a gauge under 3x3 |
 | `title` | 18 / 24 | 700 | Dialog title |
-| `numeral` | 28 / 32 | 800 | Gauge value, banner countdown |
+| `numeral` | 28 / 32 | 800 | Gauge value, banner countdown. In a Dashboard Tile: the number of a value Tile from 2 rows up and of a gauge from 3x3 up |
 | `countdown` | 72 / 76 | 800 | Seconds in the poweroff countdown dialog |
 | `tag-mono` | 12 / 16 | 700 | Two-letter instrument tags |
 
@@ -227,8 +229,9 @@ One family: Adwaita Sans, the GNOME interface font. Use tabular figures everywhe
 - Window: minimum 1100x700. Sidebar 220 px. Header bar 46 px. Status bar 28 px. Tab strip 38 px.
 - Page: padding 12 px top, 24 px sides. Gap between cards 12 px. A page scrolls vertically. It never scrolls or crops horizontally.
 - Card: header 40 px with 18 px side padding, rows 40 px (30 px in a tight list), body padding 18 px.
+- Tile of a Dashboard: 12 px of padding at the sides, 8 px at the top and the bottom, on a grid of 12 columns with rows of 60 px and gaps of 12 px. The geometry of each kind is in `screens/dashboards.md`.
 - Control height 34 px (28 px for a small button or an inline input). Table row 36 px, or 48 px with a caption line.
-- **One layout.** The layout is the same at every window size from 1100x700 up. The Graph editor is the one exception: below 1280 px its node list is a popover, not a column (`screens/graph-editor.md`). In a list and detail screen the list column has a fixed width (360 px in Channels, 292 px in Loops and Profiles) and the detail column takes the rest. A secondary card is under its main card, not beside it. A card header has one text button at most; other commands are in a menu button. A toolbar has one menu button for the commands that are not navigation.
+- **One layout.** The layout is the same at every window size from 1100x700 up. The Graph editor is the one exception: below 1280 px its node list is a popover, not a column (`screens/graph-editor.md`). In a list and detail screen the list column has a fixed width (360 px in Channels, 292 px in Loops and Profiles) and the detail column takes the rest. A secondary card is under its main card, not beside it. A card header has one text button at most; other commands are in a menu button. A toolbar has one menu button for the commands that are not navigation. A button that adds an item can open a menu of the kinds of that item: "Add Tile".
 - **Tab overflow.** A tab strip that does not fit puts its last tabs in a "More" menu.
 
 ## Elevation & Depth
@@ -359,6 +362,12 @@ Four SVG files on a 16 px grid, one color (`#2E3436`). The desktop recolors a sy
 |---|---|
 | Overview: Loop card | `LoopDiagram` (custom) in a card |
 | Overview: key temperatures, active Alarms, active Profile | Composite list rows, `tag` |
+| Dashboards: tab strip | `tab` with an overflow `menu`, `button`s at the right end, `menu` of "New Dashboard" |
+| Dashboards: grid and Tiles | `TileGrid` (custom), with composite Tiles |
+| Dashboards: gauge Tile | `RingGauge` (custom) |
+| Dashboards: chart Tile | Line `chart`, the painter of the Leakshield charts |
+| Dashboards: toolbar of Edit mode | `button`s, `menu`, `input` in a `popover` for rename, `dialog` for delete |
+| Dashboards: Tile settings | `dialog` with form rows: `select`, `SensorPicker` (custom), `input`, number `input`, `switch` |
 | Loops: list and editor | List rows, `input`, `select`, `SensorPicker` (custom) |
 | Loops: Pump floor control | `slider` and number `input` |
 | Loops and Sensors: Calibration table editor | `CalibrationEditor` (custom): `table` bound to `plot` |
@@ -431,8 +440,8 @@ Four SVG files on a 16 px grid, one color (`#2E3436`). The desktop recolors a sy
 
 ### Don't:
 
-- **Don't** use red or amber for anything that is not an Alarm or a Warning.
+- **Don't** use red or amber for anything that is not an Alarm or a Warning. Two exceptions come from the user: a Tile limit, as a tint with an icon and a text, and a custom color of a series in History.
 - **Don't** show a state with color alone.
-- **Don't** add stat tiles, round gauges or sparklines as decoration. A chart is there when the user needs the history of a value.
+- **Don't** add stat tiles, round gauges or sparklines as decoration to a fixed screen. A Dashboard can hold them, because the user puts them there. A chart is there when the user needs the history of a value.
 - **Don't** copy the look, the logo or the names of the Aqua Computer software. nicecooling takes its workflows from the device manual, not its identity.
 - **Don't** use a web-only effect in a comp: no blur, no gradient, no filter.

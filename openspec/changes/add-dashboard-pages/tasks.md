@@ -172,7 +172,7 @@ A new integration test file of the app is under `crates/nicecooling/tests/` and 
   - Create the renders `docs/ui/comps/shots/dashboards-light.png`, `dashboards-dark.png`, `dashboards-edit-min-light.png`, `dashboards-edit-min-dark.png`, `dashboards-edit-min-it-light.png` and `dashboards-edit-dialog-min-light.png`. Use the command of the section "Renders" of `docs/ui/comps/README.md`: `chrome-headless-shell` with `--window-size=1280,800` for the first two and `--window-size=1100,700` for the other four.
 
   Verify: the six PNG files exist and none is empty, `rg -c 'dashboards' docs/ui/comps/README.md` prints 3 or more, and `rg -c 'Sensor not found' docs/ui/comps/dashboards.html` prints 1 or more.
-- [ ] 3.3 Modify the documents of the design system, by design P15:
+- [x] 3.3 Modify the documents of the design system, by design P15:
   - `docs/ui/DESIGN.md`: the rule for a Dashboard and the rule for a Tile limit, in "Do's and Don'ts" and in "Named rules"; the padding of a Tile (12 px at the sides, 8 px at the top and the bottom); the use of the `value` and `numeral` text styles in a Tile; and the rows of the Dashboards screen in the component map.
   - `docs/ui/widgets.md`: the sections "Tile grid" (one focus stop, the keys, the target outline, the scroll to the selected Tile) and "Ring gauge" (270 degrees, the opening at the bottom, the ring width, the track, the colors). In "Common rules", the rule for an offline daemon gets the exception: "The Tile grid keeps its edit handles, because it writes a file of the app."
   - `docs/ui/components.md`: the sidebar entry, the screen "Dashboards" and the two custom widgets.

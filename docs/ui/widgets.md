@@ -7,7 +7,7 @@ Common rules:
 - Each widget is one focus stop. Arrow keys move inside it. Tab leaves it.
 - Each widget has an accessible name and a text equivalent of its state.
 - A widget paints with tokens only. It has a light and a dark look through the tokens.
-- When the daemon is offline, a widget shows its last values in `fg-dim`, and its edit handles are hidden.
+- When the daemon is offline, a widget shows its last values in `fg-dim`, and its edit handles are hidden. The Tile grid keeps its edit handles, because it writes a file of the app.
 
 ## Loop diagram
 
@@ -42,6 +42,35 @@ Draws one Loop from the Loop model. It never draws a part that the model does no
 - Captions stay short, because the space between two bubbles is about 170 px at the minimum window: "target 300", "Duty 62 %", "calibrated", "water", "below minimum 250", "above table range". A caption is at most 140 px wide, icon included. A longer caption truncates with an ellipsis, and the tooltip of the bubble has the full text.
 - Interaction: a click on a bubble opens the source (Sensors, Channels or the Leakshield). Hover or focus shows a tooltip with the full name, the value, the limits and the age. Left and Right move between bubbles. Enter opens the source.
 - Accessible text: "Main loop. Pressure 142 mbar, Alarm, below minimum 250. Pump 2 840 rpm. Flow 115 L/h. Water 31.4 degrees Celsius. Fill level 68 percent."
+
+## Tile grid
+
+Comps: `comps/dashboards.html`, `comps/dashboards-edit.html`. Sizes, states and texts are in `screens/dashboards.md`.
+
+Draws the Tiles of one Dashboard on a grid of 12 columns, with rows of 60 px and gaps of 12 px.
+
+- One focus stop. The selected Tile has the focus ring. Left and Right select in reading order: by row, then by column. Up and Down select the nearest Tile that shares a column. Tab leaves the grid.
+- Outside Edit mode Enter opens History with the sensor of the Tile. A drag moves nothing.
+- Edit mode: the free cells show as 1 px `border` outlines, and the selected Tile has a resize handle, a square of 12 px in `accent-bg` at its lower right corner.
+- Keys of Edit mode: Alt with an arrow moves the Tile to the next free place, Shift with an arrow changes its size by one cell, Enter opens the Tile settings, Delete removes the Tile, Insert opens "Add Tile", Ctrl+Z and Ctrl+Shift+Z undo and redo. Escape puts a dragged Tile back, else it ends Edit mode.
+- Target outline of a drag: 2 px, radius 12, around the target cells. It is solid in `accent` when the move or the resize is possible, and dashed in `border-strong` when it is not.
+- After each key the page scrolls so that the selected Tile shows. A drag does not scroll.
+- Accessible text of a Tile: its title, its value and its limit state. "Water temperature 36.2 °C. Warning limit: above 35.0 °C."
+
+## Ring gauge
+
+Comps: `comps/dashboards.html`, `comps/dashboards-edit.html`.
+
+The gauge of a Dashboard Tile. The pressure gauge of the Leakshield is a different widget.
+
+- An arc of 270 degrees that starts at the lower left and ends at the lower right. The opening of 90 degrees is at the bottom.
+- Diameter: the inside width of the Tile or its inside height less 20 px, the smaller of the two, and 240 px at most.
+- Ring width: 8 px under a diameter of 140 px, 12 px from 140 px. The ends are flat.
+- The track is the full arc in `track`. The filled part goes over it from the lower left: (value - minimum) / (maximum - minimum), held between 0 and 1.
+- The filled part has `s1`, and `warning` or `alarm` over a Tile limit.
+- The number is in the center, and the unit is under it. The number is always the real value.
+- No value: the track only, with "--" in the center. Offline: the filled part keeps its color, and the number is in `fg-dim`.
+- No interaction of its own. The Tile takes the click and the tooltip.
 
 ## Device schematic
 

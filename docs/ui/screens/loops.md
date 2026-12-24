@@ -10,7 +10,7 @@ List column (292 px): one row per Loop with its name and a caption ("Leakshield,
 
 Detail column, from the top:
 
-1. Header: Loop name with a rename button, and a menu with "Delete Loop".
+1. Header: Loop name with a rename button, and a menu with "Create a Dashboard from this Loop" (icon `grid`) and "Delete Loop".
 2. Preview: the Loop diagram of this Loop, live.
 3. Card "Parts": one row per part, each with a picker.
    - "Pump channels": one or more Channels. Each chosen Channel gets the "Pump channel" tag everywhere.
@@ -27,7 +27,8 @@ Detail column, from the top:
 |---|---|
 | Empty | "No Loop yet" with the button "Set up a Loop", which opens the First run Loop step |
 | Loading | Row frames with grey bars |
-| Daemon offline | Offline banner. Pickers and the slider are disabled |
+| Daemon offline | Offline banner. Pickers and the slider are disabled. "Create a Dashboard from this Loop" stays on: it writes a file of the app |
+| No new Dashboard possible | "Create a Dashboard from this Loop" is off and its tooltip gives the reason. With 16 Dashboards: "A user can have 16 Dashboards." With a file of a newer version: "The Dashboards file comes from a newer nicecooling. This version does not change it." With a file that is not valid: "The Dashboards file cannot be read." |
 | No Pump channel | Warning row in "Parts": "A Loop needs a Pump channel. Without one, nicecooling cannot see a pump stop." |
 | Pump floor at 0 % | Warning under the slider: "With a Pump floor of 0 %, a Curve can stop the pump." |
 | Feed not sent yet | `FeedState` is `waiting` (whatever `LastFeed` holds: after a reconnect it can keep an older send), or `off` with no send yet (`LastFeed` is zero). The values show "--" and the age text is "Not sent yet" |
@@ -39,6 +40,7 @@ Detail column, from the top:
 
 - A change of a part applies at once and shows write feedback in its row.
 - The slider moves in steps of 1%. The number input accepts 0 to 100.
+- "Create a Dashboard from this Loop" adds a Dashboard with Tiles for the parts of the Loop, and opens it in the Dashboards screen, not in Edit mode. The Dashboard has no link to the Loop afterwards.
 - "Delete Loop" asks: "Delete the Loop 'Main loop'? Its Channels keep their Curves. The Pump floor and the pump-stop Alarm stop." Buttons: "Cancel", "Delete Loop".
 - "Load preset" in the Calibration table offers "Alphacool 17558". It replaces the table after a confirmation.
 

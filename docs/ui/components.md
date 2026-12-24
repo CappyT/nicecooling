@@ -12,7 +12,7 @@ This inventory lists every screen, state and widget that the nicecooling desktop
 
 ## App shell
 
-- Sidebar navigation: Overview, Loops, Channels, Sensors, one entry per Leakshield, Profiles, Graphs, Alarms, History, Settings.
+- Sidebar navigation: Overview, Dashboards, Loops, Channels, Sensors, one entry per Leakshield, Profiles, Graphs, Alarms, History, Settings.
 - Status bar: daemon connection, active Profile (manual, by rule or the Default Profile), count of active Alarms.
 - Global banners, one style per severity: daemon offline; "daemon down, Board on BIOS curves" when the restart limit is reached; Leakshield unreachable; Leakshield with unknown firmware (read-only); Immediate switching on; poweroff countdown running.
 - Write feedback for every device write: pending, backup saved, written, read-back verified, or failed with an offer to restore the backup.
@@ -39,6 +39,15 @@ This inventory lists every screen, state and widget that the nicecooling desktop
 - Key temperatures: CPU, GPU, chipset, VRM.
 - Active Alarms list with links to their source.
 - Active Profile card with the rule that activated it, or the Default Profile.
+
+### Dashboards
+
+- Tab strip: one tab per Dashboard, "More" menu, "New Dashboard" menu (empty, or from a Loop), "Edit".
+- Grid of Tiles: value, gauge, bar, chart, text. A click on a Tile opens History with its sensor.
+- Tile states: live, warning limit, alarm limit, no value, sensor not found, last value while the daemon is offline.
+- Edit mode: toolbar (add a Tile, undo, redo, Dashboard menu, done), grid cells, move, resize.
+- Tile settings dialog: kind, sensor, title, decimals, range, time span, Tile limits, text and style.
+- File states: not valid (path, first fault, try again, start with no Dashboard), newer version, failed write.
 
 ### Loops
 
@@ -134,6 +143,8 @@ These have no gpui-component equivalent and need a design spec of their own:
 - Curve editor (XY plot with draggable points, operating point, floor zone).
 - Calibration table editor (table bound to a plot).
 - Pressure gauge (current against minimum, target and maximum).
+- Tile grid (Tiles on 12 columns, selection, move and resize).
+- Ring gauge (arc of 270 degrees with the value in it).
 - Pressure band diagram (what the Leakshield does below, in and above the control band).
 - LED timeline editor for RGBpx.
 - Display page preview, template schematic and import preview.
