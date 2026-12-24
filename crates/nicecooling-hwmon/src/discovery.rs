@@ -72,6 +72,8 @@ pub struct Discovery {
     pub sensors: Vec<Sensor>,
 }
 
+const VIRTUAL_DEVICES: &str = "/devices/virtual/";
+
 /// Splits `temp1_input` into its kind and `temp1`.
 fn parse_input(attribute: &str) -> Option<(SensorKind, &str)> {
     let prefix = attribute.strip_suffix("_input")?;
@@ -130,8 +132,8 @@ pub fn discover_with(
         let channel_driver = match device.driver.as_deref() {
             Some(driver) => !NON_CHANNEL_DRIVERS.contains(&driver),
             // The kernel removes the `driver` link of a device before its hwmon device, so this
-            // can be a GPU that goes away.
-            None => !device.has_device,
+            // can be a GPU that goes away. Only a virtual chip has no `device` link.
+            None => !device.has_device && device.identity.device_path.starts_with(VIRTUAL_DEVICES),
         };
 
         for attribute in &attributes {
@@ -366,6 +368,18 @@ mod tests {
         fs::remove_file(fake.root().join("class/hwmon/hwmon2/device")).unwrap();
         let d = discover(&fake.sysfs(), None, &BTreeMap::new()).unwrap();
         assert_eq!(d.channels[0].id, "virtual_pwm1");
+    }
+
+    /// The `device` link of a chip that goes away can be missing or broken.
+    #[test]
+    fn a_chip_without_a_device_link_outside_devices_virtual_gives_no_channel() {
+        let fake = FakeSysfs::new();
+        let attrs = [("pwm1", "96"), ("pwm1_enable", "2")];
+        let device = "devices/pci0000:00/0000:0d:00.0";
+        fake.add_hwmon(2, "amdgpu", device, Some("amdgpu"), &attrs);
+        fs::remove_file(fake.root().join("class/hwmon/hwmon2/device")).unwrap();
+        let d = discover(&fake.sysfs(), None, &BTreeMap::new()).unwrap();
+        assert!(d.channels.is_empty(), "{:?}", d.channels);
     }
 
     /// Another chip can get the hwmon index of a chip that went away.

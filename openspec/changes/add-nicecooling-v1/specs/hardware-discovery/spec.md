@@ -36,7 +36,7 @@ The daemon SHALL identify a sensor or Channel by the hwmon `name` plus the resol
 - **THEN** every Curve, Loop and name in the configuration still refers to the same Channel or sensor
 
 ### Requirement: GPU as an Input
-The daemon SHALL offer the GPU sensors that the hwmon driver exposes as Inputs. It MUST NOT control the GPU fan. It SHALL take Channels only from hwmon devices whose driver is not `amdgpu`, `radeon`, `nouveau`, `i915`, `xe` or `aquacomputer_d5next`. A hwmon device that has a `device` link and no driver SHALL give no Channel.
+The daemon SHALL offer the GPU sensors that the hwmon driver exposes as Inputs. It MUST NOT control the GPU fan. It SHALL take Channels only from hwmon devices whose driver is not `amdgpu`, `radeon`, `nouveau`, `i915`, `xe` or `aquacomputer_d5next`. A hwmon device with no driver SHALL give no Channel, except a virtual one below `devices/virtual/` that has no `device` link.
 
 #### Scenario: GPU temperature in a Curve
 - **WHEN** the user selects a GPU temperature as the Input of a Curve
