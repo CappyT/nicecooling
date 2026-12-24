@@ -200,6 +200,7 @@ With a lease, the daemon SHALL keep each entry of the snapshot unchanged and SHA
 #### Scenario: USB chip that enumerated again under control
 - **WHEN** the daemon died while it controlled a USB chip, and the next start finds a lease, no chip at the old device path and a chip with the same hwmon name at another one
 - **THEN** the daemon adds no entry for the new chip, because its value can be a Duty of the daemon, and raises `no-bios-snapshot` for its Channels
+- **AND** the journal line of each Channel says to stop the daemon, remove power from the controller, delete the lease file by its full path and start the daemon
 
 #### Scenario: Chip with a read-only Channel
 - **WHEN** the `corsair-psu` driver exposes `pwm1` and `pwm1_enable` with mode 0444 next to the `nct6798` chip

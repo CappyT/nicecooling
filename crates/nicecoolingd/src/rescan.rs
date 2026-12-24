@@ -21,6 +21,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::dbus::{Hub, sensor_meta};
+use crate::lease::Lease;
 use crate::snapshot::BiosSnapshot;
 use crate::sources::hwmon::{ChipDirs, chip_readers, spawn_source};
 use crate::state::atomic::write_atomic;
@@ -170,6 +171,7 @@ pub struct Rescan {
     pub skipped: BTreeSet<String>,
     /// The BIOS snapshot of the start.
     pub snapshot: BiosSnapshot,
+    pub lease: Lease,
     /// Each chip of a source or a Channel, by the directory where it was found first.
     pub chips: BTreeMap<PathBuf, DeviceIdentity>,
     pub dirs: ChipDirs,
@@ -227,7 +229,7 @@ impl Rescan {
                 id: c.id.clone(),
                 refused: self
                     .snapshot
-                    .new_entry(c, &found.channels)
+                    .new_entry(c, &found.channels, &self.lease)
                     .err()
                     .map(|e| format!("the BIOS snapshot cannot hold it: {e}")),
             })

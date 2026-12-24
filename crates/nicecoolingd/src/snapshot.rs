@@ -72,8 +72,14 @@ impl BiosSnapshot {
 
     /// The entry that a new start would add for a Channel. `present` holds every Channel of the
     /// hardware. A chip with the name of a chip that is gone can be the same one at another path,
-    /// for example a USB chip that enumerated again. Its value can be a Duty of the daemon.
-    pub fn new_entry(&self, channel: &Channel, present: &[Channel]) -> io::Result<ChannelSnapshot> {
+    /// for example a USB chip that enumerated again. Its value can be a Duty of the daemon, so the
+    /// error names the steps that bring its own state back.
+    pub fn new_entry(
+        &self,
+        channel: &Channel,
+        present: &[Channel],
+        lease: &Lease,
+    ) -> io::Result<ChannelSnapshot> {
         let name = &channel.device.hwmon_name;
         let is_present = |c: &ChipSnapshot| {
             present
@@ -86,8 +92,11 @@ impl BiosSnapshot {
             .find(|c| c.hwmon_name == *name && !is_present(c))
         {
             return Err(io::Error::other(format!(
-                "{}: it can be the chip that was at {}",
-                channel.id, gone.device_path
+                "{}: it can be the chip that was at {} and hold a Duty of the daemon. To control \
+                 it, stop the daemon, remove power from the controller, delete {}, start the daemon",
+                channel.id,
+                gone.device_path,
+                lease.path().display()
             )));
         }
         take_channel(channel)
@@ -95,13 +104,13 @@ impl BiosSnapshot {
 
     /// Adds an entry for each Channel that has none and can get one. Returns the ids that it
     /// added.
-    fn add_missing(&mut self, channels: &[Channel]) -> Vec<String> {
+    fn add_missing(&mut self, channels: &[Channel], lease: &Lease) -> Vec<String> {
         let mut added = Vec::new();
         for channel in channels {
             if self.channel(&channel.device, channel.number).is_some() {
                 continue;
             }
-            match self.new_entry(channel, channels) {
+            match self.new_entry(channel, channels, lease) {
                 Ok(entry) => {
                     self.insert(&channel.device, entry);
                     added.push(channel.id.clone());
@@ -199,8 +208,8 @@ fn load_snapshot(store: &StateStore) -> Option<state::Loaded<BiosSnapshot>> {
 /// The takeover steps before the first write. With no lease it takes a new snapshot,
 /// before any Channel changes. With a lease it keeps the entries of the existing snapshot and adds
 /// the Channels that it lacks: the daemon writes no Channel without an entry, so such a Channel
-/// still has its BIOS state. A Channel that cannot be read gets no entry, and the daemon leaves it
-/// on its Hardware curve.
+/// still has its BIOS state. A Channel that cannot be read gets no entry, and the daemon does not
+/// control it.
 pub fn prepare(
     store: &StateStore,
     lease: &Lease,
@@ -214,7 +223,7 @@ pub fn prepare(
         match load_snapshot(store) {
             Some(loaded) if !loaded.fallback => {
                 let mut snapshot = loaded.value;
-                added = snapshot.add_missing(channels);
+                added = snapshot.add_missing(channels, lease);
                 if !added.is_empty()
                     && let Err(e) = store.save(SNAPSHOT_FILE, &snapshot)
                 {
@@ -227,7 +236,7 @@ pub fn prepare(
         }
     } else {
         let mut snapshot = BiosSnapshot::new(board, now_us);
-        added = snapshot.add_missing(channels);
+        added = snapshot.add_missing(channels, lease);
         store.save(SNAPSHOT_FILE, &snapshot)?;
         // The load also writes the last-known-good copy.
         if load_snapshot(store).is_none_or(|s| s.value != snapshot) {

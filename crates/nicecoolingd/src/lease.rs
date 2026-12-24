@@ -29,6 +29,10 @@ impl Lease {
         }
     }
 
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn exists(&self) -> bool {
         self.path.exists()
     }

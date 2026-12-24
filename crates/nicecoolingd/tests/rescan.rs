@@ -317,21 +317,64 @@ async fn a_controlled_channel_stays_under_control_after_a_driver_reload() {
 }
 
 /// A USB fan controller enumerates again: the same name at another device path. Its value can be a
-/// Duty of the daemon, so no start takes it as the BIOS state, and a restart does not help.
+/// Duty of the daemon, so no start takes it as the BIOS state until the user follows the journal
+/// line.
 #[tokio::test]
-async fn a_chip_that_replaces_a_controlled_one_does_not_restart_the_daemon() {
+async fn a_chip_that_replaces_a_controlled_one_needs_the_steps_of_the_journal_line() {
+    const NEW_DEVICE: &str = "devices/platform/nct6775.688";
     let late = Late::new("replaced");
     late.load_chip(21);
     let mut daemon = late.start().await;
     daemon.run(Some(5)).await;
     late.unload_chip(21);
-    late.load_chip_at(22, "devices/platform/nct6775.688");
+    late.load_chip_at(22, NEW_DEVICE);
     late.write("pwm1", "77");
     late.write("pwm1_enable", "1");
     assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit);
     assert!(!late.marker().exists());
     assert!(is_missing(&mut daemon));
     assert_eq!(late.pwm("nct6799", 1), pwm(77, 1));
+    drop(daemon);
+
+    // The restore does not find the old chip, so the lease stays and the next start refuses too.
+    restore_bios(&late.options.paths).unwrap();
+    let lease = late.state().join("lease.json");
+    assert!(lease.exists());
+    let child = spawn_process(&late);
+    let (_, journal) = journal_of(child, Duration::ZERO);
+    let line = journal
+        .lines()
+        .find(|l| l.contains("it can be the chip that was at"))
+        .unwrap_or_else(|| panic!("{journal}"));
+    assert!(line.contains("_pwm1: "), "{line}");
+    assert!(line.contains("remove power from the controller"), "{line}");
+    assert!(
+        line.contains(&format!("delete {}", lease.display())),
+        "{line}"
+    );
+    assert_eq!(late.pwm("nct6799", 1), pwm(77, 1));
+
+    // The steps of the line. Without power the controller goes back to its own state.
+    restore_bios(&late.options.paths).unwrap();
+    late.write("pwm1", "96");
+    late.write("pwm1_enable", "5");
+    fs::remove_file(&lease).unwrap();
+    let mut daemon = late.start().await;
+    daemon.run(Some(5)).await;
+    let snapshot = read_snapshot(&StateStore::new(late.state())).unwrap();
+    let chip = snapshot
+        .chips
+        .iter()
+        .find(|c| c.hwmon_name == "nct6799")
+        .unwrap();
+    assert_eq!(chip.device_path, format!("/{NEW_DEVICE}"));
+    assert_eq!(chip.channels.len(), 1);
+    let warnings = &daemon.runner.context().warnings;
+    assert!(
+        !warnings
+            .iter()
+            .any(|(event, _)| event == "no-bios-snapshot")
+    );
 }
 
 /// The report of the last tick for `nct6799_pwm1`: the Duty and the flags.

@@ -354,6 +354,7 @@ pub async fn start<N: Notifier + 'static>(
         controlled,
         skipped,
         snapshot: snapshot.unwrap_or_default(),
+        lease: Lease::new(&paths.state_dir),
         chips: chips_of(&discovery),
         dirs: dirs.clone(),
         late: late_tx,

@@ -98,7 +98,7 @@ Alarms and Warnings use one identifier each. The app maps an identifier to its t
 | `lost-input` | warning | Channel id |
 | `another-writer` | warning | Channel id |
 | `manual-at-snapshot` | warning | Channel id |
-| `no-bios-snapshot` | warning | Channel id: the BIOS snapshot has no entry for the Channel, for example because its `pwm<N>_enable` is read-only, so the daemon leaves it on its Hardware curve |
+| `no-bios-snapshot` | warning | Channel id: the BIOS snapshot has no entry for the Channel, for example because its `pwm<N>_enable` is read-only. The daemon does not control it, and the Channel keeps its mode and its Duty. A USB controller that enumerated again under control can hold a Duty of the daemon. To control it, stop the daemon, remove power from the controller, delete `/var/lib/nicecooling/lease.json`, start the daemon |
 | `missing-channel` | warning | Channel id: a Curve or a fixed Duty names a Channel that the hardware does not have now, for example because the driver of the chip is not loaded. It clears within 10 s after the chip is back |
 | `state-fallback` | warning | empty: the state loaded from the last-known-good copy, or no copy loaded |
 | `leakshield-unknown-firmware` | warning | Leakshield id: the field registry does not cover the firmware of the device, so the daemon sends no Feed message to it. The Warning clears when the registry covers the firmware |
