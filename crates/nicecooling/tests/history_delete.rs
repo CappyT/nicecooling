@@ -222,3 +222,21 @@ fn period_request_for_a_key_that_is_not_valid_starts_its_prune_again() {
     assert_eq!(db.sample_period().unwrap(), Some(SamplePeriod::TwoDays));
     assert_eq!(db.count("samples").unwrap(), 0);
 }
+
+#[test]
+fn disk_size_sums_the_three_files() {
+    let dir = Dir::new();
+    let path = dir.database();
+    std::fs::write(&path, vec![0; 1000]).unwrap();
+    assert_eq!(delete::disk_size(&path), 1000);
+    std::fs::write(dir.0.join("history.db-wal"), vec![0; 200]).unwrap();
+    std::fs::write(dir.0.join("history.db-shm"), vec![0; 30]).unwrap();
+    std::fs::write(dir.0.join("history.db.bak"), vec![0; 4]).unwrap();
+    assert_eq!(delete::disk_size(&path), 1230);
+}
+
+#[test]
+fn disk_size_of_a_missing_file_is_0() {
+    let dir = Dir::new();
+    assert_eq!(delete::disk_size(&dir.database()), 0);
+}

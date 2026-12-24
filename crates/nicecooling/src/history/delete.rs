@@ -1,4 +1,7 @@
-//! The counts of the rows that a delete removes. They run with the reader open.
+//! The counts of the rows that a delete removes, and the size of the store on disk. They run with
+//! the reader open.
+
+use std::path::Path;
 
 use rusqlite::params;
 
@@ -25,4 +28,16 @@ pub fn count_older_than(db: &HistoryDb, table: Table, t: i64) -> rusqlite::Resul
         count += statement.query_row(params![series, t], |row| row.get::<_, i64>(0))? as u64;
     }
     Ok(count)
+}
+
+/// The bytes of the database file and its two WAL files. A file that is not there counts 0.
+pub fn disk_size(path: &Path) -> u64 {
+    ["", "-wal", "-shm"]
+        .iter()
+        .map(|suffix| {
+            let mut file = path.as_os_str().to_owned();
+            file.push(suffix);
+            std::fs::metadata(file).map_or(0, |data| data.len())
+        })
+        .sum()
 }
