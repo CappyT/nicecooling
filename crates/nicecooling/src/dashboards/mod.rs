@@ -1,5 +1,7 @@
 //! The Dashboards of the user: the model and its TOML form (`docs/storage.md`).
 
+pub mod grid;
+
 use serde::{Deserialize, Serialize};
 
 /// Dashboards of one user.
