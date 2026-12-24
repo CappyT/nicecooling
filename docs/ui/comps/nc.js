@@ -35,6 +35,8 @@
     grip: '<path d="M6 4v.1M10 4v.1M6 8v.1M10 8v.1M6 12v.1M10 12v.1" stroke-width="2"/>',
     menu: '<path d="M3 4.5h10M3 8h10M3 11.5h10"/>',
     undo: '<path d="M5 3L2.5 5.5 5 8M2.5 5.5h7a3.5 3.5 0 0 1 0 7H6"/>',
+    redo: '<path d="M11 3l2.5 2.5L11 8M13.5 5.5h-7a3.5 3.5 0 0 0 0 7H10"/>',
+    grid: '<rect x="2.5" y="2.5" width="4.5" height="6.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="3.5" rx="1"/><rect x="2.5" y="11" width="4.5" height="2.5" rx="1"/><rect x="9" y="8" width="4.5" height="5.5" rx="1"/>',
     graph: '<circle cx="3.5" cy="8" r="1.8"/><circle cx="12.5" cy="4" r="1.8"/><circle cx="12.5" cy="12" r="1.8"/><path d="M5.3 8C8 8 8 4 10.7 4M5.3 8C8 8 8 12 10.7 12"/>'
   };
   var F = { // filled icons
@@ -56,7 +58,7 @@
     var lsEnd = d.ls === 'alarm' ? icon('alarm', 't-alarm') : d.ls === 'warn' ? icon('warn', 't-warn') : d.ls === 'off' ? icon('off', 't-off') : '';
     var al = +d.alarms || 0, wn = +d.warnings || 0;
     var side = '<nav class="sidebar"><div class="app">nicecooling</div>' +
-      nav('overview', 'Overview', 'home') + nav('loops', 'Loops', 'loop') + nav('channels', 'Channels', 'fan') + nav('sensors', 'Sensors', 'gauge') +
+      nav('overview', 'Overview', 'home') + nav('dashboards', 'Dashboards', 'grid') + nav('loops', 'Loops', 'loop') + nav('channels', 'Channels', 'fan') + nav('sensors', 'Sensors', 'gauge') +
       '<h6>Devices</h6>' + nav('leakshield', 'Leakshield', 'shield', lsEnd) +
             '<h6>Control</h6>' + nav('profiles', 'Profiles', 'layers') + nav('graphs', 'Graphs', 'graph') + nav('alarms', 'Alarms', 'bell', al + wn ? '<b>' + (al + wn) + '</b>' : '') + nav('history', 'History', 'chart') +
       '<div class="grow"></div>' + nav('settings', 'Settings', 'sliders') + '</nav>';

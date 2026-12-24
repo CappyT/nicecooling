@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Dashboards: Edit mode</title>
+<meta name="viewport" content="width=1280"><link rel="stylesheet" href="nc.css"><script src="it.js"></script><script src="nc.js"></script></head>
+<!-- Edit mode at 1100x700 with each Tile kind at its minimum size. The gauge "Pressure" is selected, and a drag of its handle shows the target of 3x3. ?dialog=tile shows the Tile settings of that Tile. Values are synthetic. -->
+<body data-page="dashboards" data-title="Dashboards">
+<div class="tabbar"><nav class="tabs"><span class="on">Main loop</span><span>GPU</span><span>Fans</span><span>Radiators</span><span>Render night</span><span>Pump test</span><span>Quiet check</span><span>Case air</span><span>Storage</span></nav><span class="end"><button class="btn sm"><i data-i="plus"></i>New Dashboard</button></span></div>
+<div class="gbar"><button class="btn sm"><i data-i="plus"></i>Add Tile</button><button class="btn sm flat icon" aria-label="Undo"><i data-i="undo"></i></button><button class="btn sm flat icon" aria-label="Redo" disabled><i data-i="redo"></i></button><span class="grow"></span><button class="btn sm">Dashboard<i data-i="down"></i></button><button class="btn sm suggested">Done</button></div>
+<main class="page"><div class="dash" data-rows="13">
+  <div class="tile warn" style="grid-area:1/1/span 1/span 2"><div class="tt"><i data-i="warn"></i><span>Upper radiator water temperature</span></div><div class="n"><b>36.2</b><small>°C</small></div></div>
+  <div class="tile" style="grid-area:1/3/span 1/span 2"><div class="tt"><span>Waterpump</span></div><div class="n"><b>2 840</b><small>rpm</small></div></div>
+  <div class="tile" style="grid-area:1/5/span 1/span 2"><div class="tt"><span>Fill level</span></div><div class="n"><b>68</b><small>%</small></div><div class="trk"><i style="width:68%"></i></div></div>
+  <div class="tile" style="grid-area:1/7/span 1/span 2"><div class="tt"><i data-i="off"></i><span>Chassis Fan 1</span></div><div class="n"><b>--</b><small></small></div></div>
+  <div class="tile" style="grid-area:1/9/span 1/span 2"><div class="tt"><span>Delta T</span></div><div class="nf">Sensor not found</div><div class="nf mono">derived_2</div></div>
+  <div class="tile head" style="grid-area:1/11/span 1/span 1"><span>GPU</span></div>
+  <div class="tile note" style="grid-area:1/12/span 1/span 1">PC 2</div>
+  <div class="target" style="grid-area:3/1/span 3/span 3"></div>
+  <div class="tile sel" style="grid-area:3/1/span 2/span 2"><div class="tt"><span>Pressure</span></div><div class="ring"><svg width="96" height="96"><circle class="tk" cx="48" cy="48" r="44" stroke-width="8" stroke-dasharray="207.3 276.5" transform="rotate(135 48 48)"/><circle class="fl" cx="48" cy="48" r="44" stroke-width="8" stroke-dasharray="137.3 276.5" transform="rotate(135 48 48)"/></svg><div class="rn">298<small>mbar</small></div></div><i class="hdl"></i></div>
+  <div class="tile" style="grid-area:3/5/span 2/span 3"><div class="ch"><div class="tt"><span>Water temperature</span></div><div class="n"><b>31.4</b><small>°C</small></div></div><svg class="plot" viewBox="0 0 175 94" height="94"><path class="grid" d="M0 56.0H175M0 34.0H175M0 12.0H175"/><path class="axis" d="M0 78H175"/><path class="ln" d="M0.0 45.2L2.2 42.8L4.4 42.3L6.6 43.0L8.8 41.8L10.9 41.4L13.1 40.5L15.3 39.8L17.5 41.1L19.7 41.0L21.9 38.8L24.1 39.6L26.2 38.7L28.4 40.5L30.6 39.4L32.8 38.8L35.0 40.1L37.2 38.6L39.4 38.9L41.6 41.3L43.8 41.6L45.9 40.7L48.1 40.1L50.3 41.9L52.5 42.7L54.7 42.7L56.9 44.2L59.1 44.3L61.2 44.4L63.4 44.9L65.6 46.1L67.8 46.8L70.0 47.4L72.2 47.5L74.4 48.6L76.6 49.9L78.8 48.6L80.9 49.9L83.1 50.4L85.3 52.1L87.5 50.8L89.7 51.7L91.9 54.1L94.1 54.1L96.3 53.7L98.4 54.2L100.6 54.1L102.8 55.7L105.0 55.1L107.2 55.8L109.4 57.0L111.6 56.6L113.8 56.0L115.9 56.3L118.1 57.2L120.3 57.0L122.5 58.3L124.7 57.7L126.9 56.3L129.1 57.0L131.2 57.3L133.4 56.1L135.6 55.4L137.8 55.0L140.0 55.3L142.2 54.6L144.4 53.9L146.6 52.6L148.8 52.5L150.9 52.1L153.1 51.1L155.3 51.4L157.5 50.5L159.7 48.0L161.9 46.4L164.1 46.3L166.2 45.8L168.4 45.3L170.6 43.4L172.8 41.2L175.0 40.6"/></svg></div>
+  <div class="tile alarm" style="grid-area:3/9/span 2/span 2"><div class="tt"><i data-i="alarm"></i><span>Pressure</span></div><div class="ring"><svg width="96" height="96"><circle class="tk" cx="48" cy="48" r="44" stroke-width="8" stroke-dasharray="207.3 276.5" transform="rotate(135 48 48)"/><circle class="fl" cx="48" cy="48" r="44" stroke-width="8" stroke-dasharray="207.3 276.5" transform="rotate(135 48 48)"/></svg><div class="rn">450<small>mbar</small></div><div class="lc">above 400 mbar</div></div></div>
+  <div class="tile alarm" style="grid-area:3/11/span 2/span 2"><div class="tt"><i data-i="alarm"></i><span>GPU temperature</span></div><div class="n big"><b>84.0</b><small>°C</small></div><div class="lc">above 80.0 °C</div></div>
+</div></main>
+<div class="scrim" id="tile" style="display:none"><div class="dialog tset" role="dialog" aria-labelledby="t">
+  <header id="t">Tile settings</header>
+  <div class="fr"><span>Kind</span><span class="select"><span class="nm">Gauge</span><i data-i="down"></i></span></div>
+  <div class="fr"><span>Sensor</span><span class="select"><span class="nm">Pressure</span><b>298 mbar</b><i data-i="down"></i></span></div>
+  <div class="fr"><span>Title</span><span class="input dim">Pressure</span></div>
+  <div class="fr"><span>Decimals</span><span class="select"><span class="nm">0</span><i data-i="down"></i></span></div>
+  <div class="fr"><span>Minimum</span><span class="input">0<span class="u">mbar</span></span></div>
+  <div class="fr"><span>Maximum</span><span class="input">450<span class="u">mbar</span></span></div>
+  <div class="fr"><span>Warning limit</span><span class="switch on"></span><span class="select"><span class="nm">below</span><i data-i="down"></i></span><span class="input">260<span class="u">mbar</span></span></div>
+  <div class="fr"><span>Alarm limit</span><span class="switch"></span><span class="select off"><span class="nm">below</span><i data-i="down"></i></span><span class="input off"><span class="u">mbar</span></span></div>
+  <p class="cap">A limit colors this Tile only. It raises no Alarm and runs no alarm response.</p>
+  <footer><button class="btn">Remove</button><span class="grow"></span><button class="btn">Cancel</button><button class="btn suggested">Save</button></footer>
+</div></div>
+<script>
+// The cells of the grid, behind the Tiles. No cell shows under a Tile.
+(function () {
+  var g = document.querySelector('.dash'), used = {}, h = '';
+  g.querySelectorAll('.tile').forEach(function (t) {
+    var a = t.style.gridArea.match(/\d+/g).map(Number);
+    for (var r = 0; r < a[2]; r++) for (var c = 0; c < a[3]; c++) used[(a[0] + r) + '-' + (a[1] + c)] = 1;
+  });
+  for (var r = 1; r <= +g.dataset.rows; r++) for (var c = 1; c <= 12; c++) if (!used[r + '-' + c]) h += '<i class="cell" style="grid-area:' + r + '/' + c + '"></i>';
+  g.insertAdjacentHTML('afterbegin', h);
+  if (new URLSearchParams(location.search).get('dialog') === 'tile') document.getElementById('tile').style.display = '';
+})();
+</script>
+</body></html>

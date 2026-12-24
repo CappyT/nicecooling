@@ -208,3 +208,38 @@ tr.sel td small,.rows .sel .cap,.tile.on .cap{color:var(--fg)}
   .gpal.open{display:block}
 }
 .gpan .ph{padding-bottom:0}.gpan .foot{border-top:1px solid var(--border);margin-top:4px;padding-top:5px;min-height:38px}.bandg i{display:block}
+
+/* dashboards: tab strip with commands, grid, Tiles, Edit mode, Tile settings */
+.tabbar{display:flex;align-items:center;flex:none;height:39px;border-bottom:1px solid var(--border);background:var(--headerbar)}
+.tabbar .tabs{flex:1;min-width:0;border:0}.tabbar .end{display:flex;gap:6px;padding:0 18px 0 6px;flex:none}
+.dash{position:relative;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:60px;gap:12px}
+.dash>.cell{border:1px solid var(--border);border-radius:6px}
+.tile{position:relative;display:flex;flex-direction:column;min-width:0;padding:8px 12px;border-radius:12px;background:var(--card);box-shadow:var(--shadow);white-space:nowrap}
+.tile .tt{display:flex;align-items:center;gap:4px;height:16px;flex:none;font-size:12px;line-height:16px;color:var(--fg-dim);min-width:0}
+.tile .tt span{overflow:hidden;text-overflow:ellipsis;min-width:0}.tile .tt svg.i{width:12px;height:12px}
+.tile .n{display:flex;align-items:baseline;gap:4px;height:22px;flex:none;font-size:16px;line-height:22px;font-weight:700}
+.tile .n small,.tile .rn small{font-size:12px;line-height:16px;font-weight:400;color:var(--fg-dim)}
+.tile .n.big{height:32px;font-size:28px;line-height:32px;font-weight:800;margin:auto 0}
+.tile .lc{height:16px;flex:none;font-size:12px;line-height:16px;overflow:hidden;text-overflow:ellipsis}
+.tile .trk{height:4px;margin-top:2px;flex:none;border-radius:2px;background:var(--track);overflow:hidden}.tile .trk i{display:block;height:100%;background:var(--s1)}
+.tile .ring{position:relative;flex:1;min-height:0;margin-top:4px;display:grid;place-items:center}
+.tile .ring svg{display:block;fill:none}.tile .ring .tk{stroke:var(--track)}.tile .ring .fl{stroke:var(--s1)}
+.tile .rn{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:16px;line-height:22px;font-weight:700}
+.tile .rn.big{font-size:28px;line-height:32px;font-weight:800}.tile .ring .lc{position:absolute;left:0;right:0;bottom:0;text-align:center}
+.tile .ch{display:flex;align-items:center;gap:9px;height:22px;flex:none}.tile .ch .tt{flex:1}
+.tile .plot{margin:0}.tile .plot .ln{stroke:var(--s1);stroke-width:2;fill:none;stroke-linejoin:round}
+.tile .nf{font-size:12px;line-height:14px;overflow:hidden;text-overflow:ellipsis}.tile .nf.mono{color:var(--fg-dim)}
+.tile.warn{background:var(--warning-tint)}.tile.alarm{background:var(--alarm-tint)}
+.tile.warn .tt,.tile.alarm .tt,.tile.warn small,.tile.alarm small,.tile.warn .lc,.tile.alarm .lc{color:var(--fg)}
+.tile.warn .tt svg,.tile.warn .n,.tile.warn .rn{color:var(--warning)}.tile.alarm .tt svg,.tile.alarm .n,.tile.alarm .rn{color:var(--alarm)}
+.tile.warn .fl{stroke:var(--warning)}.tile.alarm .fl{stroke:var(--alarm)}.tile.warn .trk i{background:var(--warning)}.tile.alarm .trk i{background:var(--alarm)}
+.tile.warn .plot text,.tile.alarm .plot text{fill:var(--fg)}
+.tile.head{background:transparent;box-shadow:none;justify-content:flex-end;font-weight:700}.tile.head span{overflow:hidden;text-overflow:ellipsis}
+.tile.note{white-space:normal;overflow:hidden}
+.tile.sel{outline:2px solid var(--accent-bg);outline-offset:2px}
+.tile .hdl{position:absolute;right:-8px;bottom:-8px;width:12px;height:12px;border-radius:3px;background:var(--accent-bg);box-shadow:0 0 0 2px var(--window)}
+.target{border:2px solid var(--accent);border-radius:12px;pointer-events:none}.target.no{border:2px dashed var(--border-strong)}
+.tset{width:480px}.tset>header{padding:18px 18px 9px;font-size:18px;line-height:24px;font-weight:700}
+.tset .fr{display:flex;align-items:center;gap:9px;min-height:42px;padding:4px 18px}.tset .fr>span:first-child{width:128px;flex:none}
+.tset .fr .input,.tset .fr .select{flex:1}.tset .fr .switch+.select{flex:0 0 112px}.tset .off{opacity:.5}
+.tset p{padding:6px 18px}.tset footer{display:flex;gap:6px;padding:9px 18px 18px}.tset footer .grow{flex:1}

@@ -44,5 +44,10 @@ window.NC_IT = {
   'Inputs': 'Ingressi', 'Delete node': 'Elimina il nodo', 'Runs the response when A becomes true.': 'Esegue la risposta quando A diventa vero.', 'Kind': 'Tipo',
   'This response can power off or restart the PC': 'Questa risposta puo spegnere o riavviare il PC', 'Countdown': 'Conto alla rovescia', 'Hold time': 'Tempo di tenuta', 'Repeat every': 'Ripeti ogni', 'Off': 'No',
   'Minimum interval': 'Intervallo minimo', 'Run once': 'Esegui una volta', 'Runs now with the parameters of the draft. It counts for the Response pause.': 'Esegue ora con i parametri della bozza. Conta per la pausa delle risposte.',
-  'Last runs': 'Ultime esecuzioni', 'Cancelled': 'Annullata', 'Failed': 'Fallita'
+  'Last runs': 'Ultime esecuzioni', 'Cancelled': 'Annullata', 'Failed': 'Fallita',
+  'Dashboards': 'Dashboard', 'New Dashboard': 'Nuova Dashboard', 'Add Tile': 'Aggiungi riquadro', 'Done': 'Fine', 'Dashboard': 'Dashboard', 'Tile settings': 'Impostazioni del riquadro',
+  'Upper radiator water temperature': 'Temperatura acqua del radiatore superiore', 'Radiator out': 'Uscita radiatore', 'Flow': 'Portata', 'CPU temperature': 'Temperatura CPU', 'GPU temperature': 'Temperatura GPU',
+  'Sensor not found': 'Sensore non trovato', 'Radiators': 'Radiatori', 'Cleaned in November.': 'Pulito a novembre.', 'above 35.0 °C': 'sopra 35,0 °C', 'above 80.0 °C': 'sopra 80,0 °C', 'above 400 mbar': 'sopra 400 mbar',
+  '31.4': '31,4', '36.2': '36,2', '84.0': '84,0', '62.5': '62,5', 'Gauge': 'Indicatore', 'Title': 'Titolo', 'Decimals': 'Decimali', 'Warning limit': 'Limite di avviso', 'Alarm limit': 'Limite di allarme', 'below': 'sotto', 'Save': 'Salva',
+  'A limit colors this Tile only. It raises no Alarm and runs no alarm response.': 'Un limite colora solo questo riquadro. Non genera Allarmi e non esegue la risposta agli allarmi.'
 };
