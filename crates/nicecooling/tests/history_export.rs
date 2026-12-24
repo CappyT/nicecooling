@@ -11,6 +11,7 @@ use nicecooling::history::export::{
     self, Export, ExportError, LARGE_EXPORT_BYTES, Outcome, Plan, Request, proposed_name,
 };
 use nicecooling::history::query::Resolution;
+use nicecooling::history::request::{HistoryHandle, OperationGuard};
 use nicecooling::history::{HistoryDb, HistoryWriter, MinuteRow, SampleRow};
 
 fn column(sensor: &str, name: &str, unit: &str) -> Column {
@@ -315,6 +316,11 @@ fn proposed_csv_name_has_both_times() {
     );
 }
 
+/// A guard of a history that has no other operation.
+fn guard() -> OperationGuard {
+    HistoryHandle::channel().0.begin().unwrap()
+}
+
 /// Export the range of `db` to `path`.
 fn export_to(
     db: &HistoryDb,
@@ -327,6 +333,7 @@ fn export_to(
         columns,
         plan,
         offset: &rome,
+        guard: guard(),
     }
     .run(
         path,
@@ -464,6 +471,7 @@ fn export_gives_the_exact_row_count() {
         columns: &columns,
         plan: &plan,
         offset: &rome,
+        guard: guard(),
     }
     .run(
         &dir.0.join("out.csv"),
@@ -490,6 +498,7 @@ fn cancel_removes_the_part_file() {
         columns: &columns,
         plan: &plan,
         offset: &rome,
+        guard: guard(),
     }
     .run(
         &dir.0.join("out.csv"),
@@ -542,6 +551,7 @@ fn write_error_after_10_000_rows_removes_the_part_file_and_keeps_an_old_file() {
         columns: &columns,
         plan: &plan,
         offset: &rome,
+        guard: guard(),
     }
     .run(
         &path,
@@ -598,6 +608,7 @@ fn recording_goes_on_during_an_export() {
         columns: &columns,
         plan: &plan,
         offset: &rome,
+        guard: guard(),
     }
     .run(
         &dir.0.join("out.csv"),

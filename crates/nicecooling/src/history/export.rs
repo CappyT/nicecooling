@@ -10,6 +10,7 @@ use rusqlite::{Row, Rows, params};
 use super::csv::{self, Column};
 use super::db::HistoryDb;
 use super::query::{Resolution, data_kind};
+use super::request::OperationGuard;
 
 /// The size of a row: the time field with the line end, and one value column.
 const ROW_BYTES: u64 = 26;
@@ -128,6 +129,8 @@ pub struct Export<'a> {
     pub columns: &'a [Column],
     pub plan: &'a Plan,
     pub offset: &'a dyn Fn(i64) -> i32,
+    /// The history operation. It ends when the file is complete or removed.
+    pub guard: OperationGuard,
 }
 
 impl Export<'_> {
@@ -155,6 +158,7 @@ impl Export<'_> {
         if !matches!(result, Ok(Outcome::Complete { .. })) {
             let _ = std::fs::remove_file(&part);
         }
+        drop(self.guard);
         result
     }
 

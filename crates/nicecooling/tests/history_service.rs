@@ -5,7 +5,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
+use nicecooling::history::csv::Column;
+use nicecooling::history::delete::TimeRange;
+use nicecooling::history::export::{self, Export, Outcome};
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
+use nicecooling::history::query::{Resolution, load_series, window_kind};
 use nicecooling::history::request::{Done, HistoryHandle, HistoryReply, HistoryRequest};
 use nicecooling::history::service::{HistoryService, StepInput};
 use nicecooling::history::{HistoryDb, HistoryWriter, SampleRow};
@@ -384,4 +388,134 @@ fn after_lost_events_the_next_1024_events_get_their_minute_rows() {
     let mut expected = vec![(1920, 4)];
     expected.extend((0..17).map(|i| (1980 + i * 60, 60)));
     assert_eq!(minutes(&path), expected);
+}
+
+/// A store with one Sample per second of the last `count` seconds before `T0`.
+fn filled(path: &Path, count: i64) {
+    let samples: Vec<_> = (T0 - count..T0).map(sample).collect();
+    HistoryDb::open(path)
+        .unwrap()
+        .write_batch(&samples, &[])
+        .unwrap();
+}
+
+#[test]
+fn guard_is_held_until_the_reply_after_the_compaction() {
+    let dir = Dir::new();
+    let path = dir.database();
+    filled(&path, 20_000);
+    let Rig {
+        service, handle, ..
+    } = rig(&path);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (busy, log) = (handle.clone(), seen.clone());
+    let mut service = service.with_compaction(
+        64_000,
+        |_| Ok(u64::MAX / 4),
+        move |_| {
+            log.lock().unwrap().push(busy.busy());
+            Ok(())
+        },
+    );
+    let answer = handle.send(HistoryRequest::DeleteAll { notes: false }, handle.begin());
+    service.step(StepInput::NoEvent, T0);
+    assert_eq!(*seen.lock().unwrap(), [true]);
+    assert_eq!(reply(&answer).unwrap().samples, 20_000);
+    assert!(!handle.busy());
+}
+
+#[test]
+fn busy_is_true_while_a_request_with_a_guard_waits() {
+    let dir = Dir::new();
+    let mut rig = rig(&dir.database());
+    let request = HistoryRequest::DeleteRange {
+        range: TimeRange { from: 0, to: T0 },
+        scope: None,
+    };
+    let _answer = rig.handle.send(request, rig.handle.begin());
+    assert!(rig.handle.busy());
+    assert!(rig.handle.begin().is_none());
+    rig.service.step(StepInput::NoEvent, T0);
+    assert!(!rig.handle.busy());
+}
+
+#[test]
+fn export_holds_its_guard_until_the_file_is_complete() {
+    let dir = Dir::new();
+    let path = dir.database();
+    filled(&path, 200);
+    let db = reader(&path);
+    let (handle, _requests) = HistoryHandle::channel();
+    let columns = [Column {
+        sensor: "temp".into(),
+        name: "Temperature".into(),
+        unit: "°C".into(),
+    }];
+    let plan = export::plan(
+        &db,
+        &export::Request {
+            columns: &columns,
+            range: (T0 - 200, T0),
+            now: T0,
+            kind: None,
+            min_max: false,
+        },
+    )
+    .unwrap();
+    let mut busy = Vec::new();
+    let file = dir.0.join("out.csv");
+    let outcome = Export {
+        db: &db,
+        columns: &columns,
+        plan: &plan,
+        offset: &|_| 0,
+        guard: handle.begin().unwrap(),
+    }
+    .run(
+        &file,
+        |part| std::fs::File::create(part),
+        &mut |_| busy.push(handle.busy()),
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(outcome, Outcome::Complete { rows: 200 });
+    assert!(!busy.is_empty() && busy.iter().all(|busy| *busy));
+    assert!(file.exists());
+    assert!(!handle.busy());
+}
+
+#[test]
+fn chart_read_works_while_an_operation_runs() {
+    let dir = Dir::new();
+    let path = dir.database();
+    filled(&path, 20_000);
+    let Rig {
+        service, handle, ..
+    } = rig(&path);
+    let points = Arc::new(Mutex::new(None));
+    let (found, file) = (points.clone(), path.clone());
+    // The read runs inside the compaction step of a delete.
+    let mut service = service.with_compaction(
+        64_000,
+        |_| Ok(u64::MAX / 4),
+        move |_| {
+            let db = reader(&file);
+            let ids = ["temp".to_owned()];
+            let kind = window_kind(&db, &ids, T0 - 20_000, T0)?;
+            assert_eq!(kind, Resolution::Samples);
+            let series = load_series(&db, "temp", T0 - 20_000, T0, kind)?;
+            *found.lock().unwrap() = Some(series.points().count());
+            Ok(())
+        },
+    );
+    let request = HistoryRequest::DeleteRange {
+        range: TimeRange {
+            from: T0 - 20_000,
+            to: T0 - 5_001,
+        },
+        scope: None,
+    };
+    let _answer = handle.send(request, handle.begin());
+    service.step(StepInput::NoEvent, T0);
+    assert_eq!(*points.lock().unwrap(), Some(5_000));
 }
