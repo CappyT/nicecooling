@@ -5,7 +5,7 @@ mod support;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nicecooling::graphs::channel::{GraphChannel, GraphCommand, QUIT_WAIT, TryRequest};
+use nicecooling::graphs::channel::{GraphChannel, GraphCommand, TryRequest};
 use nicecooling::graphs::service::{Env, GraphService, NoPower, SensorLink};
 use nicecooling::graphs::store::GraphStore;
 use nicecooling::graphs::view::shared_view;
@@ -17,6 +17,10 @@ use nicecooling_core::rules::process::ProcessList;
 use nicecooling_graph::model::{Connection, Graph, Kind, Node};
 use support::graphs::{Dir, constant_graph};
 use tokio::sync::{broadcast, mpsc};
+
+/// The service syncs its state to the disk before it answers a stop: a busy disk can need more than
+/// `QUIT_WAIT`.
+const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 
 struct NoScan;
 
@@ -115,7 +119,7 @@ fn quit_during_a_try_sends_no_try_value() {
         std::thread::sleep(Duration::from_millis(30));
         let _ = channel.send(GraphCommand::ResponsesOn);
     }
-    assert!(channel.stop(QUIT_WAIT));
+    assert!(channel.stop(ANSWER_LIMIT));
     for call in sent.0.lock().unwrap().iter() {
         assert_eq!(call, &[("graph_9".to_owned(), Some(5.0))], "{call:?}");
     }

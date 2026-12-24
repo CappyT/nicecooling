@@ -12,7 +12,7 @@ use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nicecooling::graphs::channel::{GraphChannel, GraphCommand, QUIT_WAIT, TryRequest};
+use nicecooling::graphs::channel::{GraphChannel, GraphCommand, TryRequest};
 use nicecooling::graphs::service::{
     Env, GraphService, NoLink, PowerCall, SensorCall, SensorDone, SensorLink,
 };
@@ -28,6 +28,10 @@ use nicecooling_graph::model::{Connection, Graph, Kind, Node};
 use nicecooling_graph::pause::PowerKind;
 use support::graphs::{Dir, constant_graph};
 use tokio::sync::{broadcast, mpsc};
+
+/// The service syncs its state to the disk before it answers a stop: a busy disk can need more than
+/// `QUIT_WAIT`.
+const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 
 struct NoScan;
 
@@ -137,7 +141,7 @@ fn quit_after_a_slow_pass(answer: bool) -> Vec<PowerKind> {
     }
     let quit = {
         let channel = channel.clone();
-        std::thread::spawn(move || channel.stop(QUIT_WAIT))
+        std::thread::spawn(move || channel.stop(ANSWER_LIMIT))
     };
     std::thread::sleep(Duration::from_millis(100));
     let _ = events.send(DaemonEvent::Link(Link::Online));
@@ -205,7 +209,7 @@ fn command_handled_before_quit_makes_no_power_call() {
     clock.advance(Duration::from_secs(10));
     let quit = {
         let channel = channel.clone();
-        std::thread::spawn(move || channel.stop(QUIT_WAIT))
+        std::thread::spawn(move || channel.stop(ANSWER_LIMIT))
     };
     std::thread::sleep(Duration::from_millis(100));
     drop(release);

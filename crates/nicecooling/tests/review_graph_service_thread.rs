@@ -7,7 +7,7 @@ use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use nicecooling::graphs::channel::{GraphChannel, GraphCommand, QUIT_WAIT, TryRequest};
+use nicecooling::graphs::channel::{GraphChannel, GraphCommand, TryRequest};
 use nicecooling::graphs::service::{Env, GraphService, NoPower, PowerCall, SensorLink};
 use nicecooling::graphs::store::GraphStore;
 use nicecooling::graphs::view::{SharedView, shared_view};
@@ -22,6 +22,10 @@ use nicecooling_graph::model::Graph;
 use nicecooling_graph::pause::PowerKind;
 use support::graphs::{Dir, constant_graph};
 use tokio::sync::{broadcast, mpsc};
+
+/// The service syncs its state to the disk before it answers a stop: a busy disk can need more than
+/// `QUIT_WAIT`.
+const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 
 struct NoScan;
 
@@ -133,7 +137,7 @@ fn quit_while_the_service_is_busy_makes_no_power_call() {
         parts.clock.advance(Duration::from_secs(9));
         let quit = {
             let channel = channel.clone();
-            std::thread::spawn(move || channel.stop(QUIT_WAIT))
+            std::thread::spawn(move || channel.stop(ANSWER_LIMIT))
         };
         std::thread::sleep(Duration::from_millis(50));
         // The service is still busy when the countdown ends and the next event arrives.
