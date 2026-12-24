@@ -5,7 +5,7 @@
 %global debug_package %{nil}
 
 Name:           nicecooling
-Version:        0.2.0~beta.3
+Version:        0.2.0~beta.4
 Release:        1%{?dist}
 Summary:        Fan, pump and Leakshield control for a water-cooled desktop
 License:        GPL-3.0-or-later
@@ -127,6 +127,12 @@ install -d -m 0700 %{buildroot}%{_sharedstatedir}/nicecooling
 %dir %attr(0700,root,root) %{_sharedstatedir}/nicecooling
 
 %changelog
+* Fri Dec 25 2026 NiceCooling <nicecooling@localhost.invalid> - 0.2.0~beta.4-1
+- Fit the Dashboards, the dialogs and the Graph editor in a window with a shadow
+- Round window corners
+- Heavier numbers in the Tiles of a Dashboard
+- Keep the peaks of a chart line at their values
+
 * Thu Dec 24 2026 NiceCooling <nicecooling@localhost.invalid> - 0.2.0~beta.3-1
 - Dashboards: pages with value, gauge, bar, chart and text Tiles
 - Do not set the Channels to 100% at a stop when the BIOS restore is right
