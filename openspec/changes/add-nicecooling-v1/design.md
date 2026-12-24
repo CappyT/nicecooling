@@ -233,6 +233,7 @@ The BIOS snapshot holds every writable `pwmN*` attribute of every Channel: 22 pe
 - `nct6775` refuses a write of `pwmN` in an automatic mode (`pwmN_enable` 2 or more) with `EBUSY`. When a Channel reads an automatic mode at restore time, a restore to an automatic mode skips `pwmN`, and a restore to manual mode writes `pwmN_enable` before `pwmN`.
 - The read-back skips `pwmN` of a Channel automatic in the snapshot: the chip sets it.
 - `--restore-bios` sets each Channel that does not read back as the snapshot to manual mode at raw 255. The lease stays. After the stop nothing controls that Channel, and full speed is the safe state.
+- A start with a lease follows a run whose restore did not match or did not run. The first tick gives each Channel that has a snapshot entry and no Curve or fixed Duty its entry back, with the same release as a change of its control to `hardware`. Without it such a Channel stays at full speed.
 - On first start with a Channel already in manual mode, the daemon takes the snapshot anyway. It marks that Channel "manual at snapshot" and raises a Warning.
 - `--restore-bios` with no lease does nothing and exits 0.
 - `--restore-bios` with a lease and no readable snapshot or copy sets every controlled Channel to manual mode at raw 255 and raises the `state-fallback` Warning.

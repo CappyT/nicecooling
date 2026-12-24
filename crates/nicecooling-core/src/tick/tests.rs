@@ -21,6 +21,7 @@ struct Chip {
     fail_release: bool,
     /// Channels that the device refuses to take over.
     blocked: Vec<String>,
+    left_by_earlier_run: Vec<String>,
 }
 
 impl Chip {
@@ -44,6 +45,10 @@ impl ChannelIo for SharedChip {
 
     fn can_take_over(&self, id: &str) -> bool {
         !self.0.lock().unwrap().blocked.iter().any(|b| b == id)
+    }
+
+    fn left_by_earlier_run(&self) -> Vec<String> {
+        self.0.lock().unwrap().left_by_earlier_run.clone()
     }
 
     fn read(&mut self, id: &str) -> io::Result<Readback> {
@@ -128,6 +133,7 @@ impl Harness {
             releases: Vec::new(),
             fail_release: false,
             blocked: Vec::new(),
+            left_by_earlier_run: Vec::new(),
         }));
         for setup in &config.channels {
             chip.lock().unwrap().set(&setup.id, 200, 5);
@@ -225,6 +231,7 @@ fn stage_order() {
         releases: Vec::new(),
         fail_release: false,
         blocked: Vec::new(),
+        left_by_earlier_run: Vec::new(),
     }));
     let standard = Pipeline::standard(Box::new(values), Box::new(SharedChip(chip)));
     assert_eq!(
@@ -856,6 +863,29 @@ fn channel_removed_from_config_is_released() {
     h.ctx.config.channels.clear();
     h.ticks(2);
     assert_eq!(h.chip.lock().unwrap().releases, ["ch"]);
+}
+
+/// A crash or a failed restore: the run starts with Channels in manual mode at raw 255.
+#[test]
+fn channels_of_an_earlier_run_are_released_unless_they_are_under_control() {
+    let mut h = settled_fixed(Duration::ZERO);
+    {
+        let mut chip = h.chip.lock().unwrap();
+        chip.set("other", 255, 0);
+        chip.left_by_earlier_run = vec!["ch".into(), "other".into()];
+        chip.writes.clear();
+    }
+    h.pipeline = Pipeline::standard(
+        Box::new(h.values.clone()),
+        Box::new(SharedChip(h.chip.clone())),
+    );
+    h.ticks(3);
+    let chip = h.chip.lock().unwrap();
+    assert_eq!(chip.releases, ["other"]);
+    assert_eq!(chip.actual("other").enable, 5);
+    // The Channel under control gets one write that sets manual mode.
+    assert_eq!(chip.writes.len(), 1);
+    assert!(chip.writes[0].0 == "ch" && chip.writes[0].2);
 }
 
 #[test]

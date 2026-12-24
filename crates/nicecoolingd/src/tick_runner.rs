@@ -187,6 +187,19 @@ impl ChannelIo for SysfsChannels {
         write_attr(&dir, &format!("pwm{n}"), &raw.to_string())
     }
 
+    /// A lease at the start is from a run whose restore did not match or did not run. The snapshot
+    /// tells what each Channel goes back to.
+    fn left_by_earlier_run(&self) -> Vec<String> {
+        let Some(snapshot) = self.snapshot.as_ref().filter(|_| self.lease.exists()) else {
+            return Vec::new();
+        };
+        self.channels
+            .iter()
+            .filter(|(id, (_, number))| snapshot.channel(&self.devices[*id], *number).is_some())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     fn release(&mut self, id: &str) -> io::Result<()> {
         let (dir, number) = self.channel(id)?;
         let device = &self.devices[id];

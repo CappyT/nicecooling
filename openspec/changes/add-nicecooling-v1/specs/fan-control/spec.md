@@ -175,6 +175,17 @@ The daemon SHALL NOT take control of a Channel that has no Curve and no fixed Du
 - **WHEN** the CPU Fan Channel has no Curve and no fixed Duty
 - **THEN** the daemon does not write it and the chip runs its Hardware curve
 
+### Requirement: Channels that an earlier run left in manual mode
+When the daemon starts and a takeover lease exists, it SHALL restore the BIOS snapshot entry of each Channel that has an entry and that has no Curve and no fixed Duty. It SHALL do this in the first tick, unless the pump stop override runs. Without a lease it SHALL NOT write those Channels.
+
+#### Scenario: Start after a restore that did not match
+- **WHEN** `--restore-bios` left `nct6798_pwm1` in manual mode at raw 255, the lease exists, and the active Profile has no Curve and no fixed Duty for that Channel
+- **THEN** the first tick restores the snapshot entry of `nct6798_pwm1`, and `pwm1_enable` reads 5 again
+
+#### Scenario: Start after a crash without a restore
+- **WHEN** the daemon died while a Curve controlled `nct6798_pwm1`, no restore ran, and the next start has a Profile without control of that Channel
+- **THEN** the first tick restores the snapshot entry of `nct6798_pwm1`
+
 ### Requirement: BIOS snapshot
 Before the daemon takes control, it SHALL save the BIOS snapshot of every writable attribute of every Channel that the snapshot can hold. It SHALL write a takeover lease file before the first manual write. It SHALL refresh the snapshot only when no lease exists.
 

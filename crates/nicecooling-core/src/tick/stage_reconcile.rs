@@ -43,6 +43,10 @@ pub trait ChannelIo: Send {
     }
     /// Writes `pwmN`. With `set_manual` it first sets `pwmN_enable` to 1.
     fn write(&mut self, channel: &str, raw: u8, set_manual: bool) -> io::Result<()>;
+    /// The Channels that an earlier run of the daemon can have left in manual mode.
+    fn left_by_earlier_run(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// Gives the Channel back to its BIOS state. The stage calls it once for each Channel that
     /// was under control and is not any more. An `Err` makes the stage call it again next tick.
     fn release(&mut self, channel: &str) -> io::Result<()>;
@@ -73,19 +77,22 @@ struct ChannelState {
 /// Every tick reads the Channel back and checks that it is in manual mode at a raw value that the
 /// daemon wrote in the last `CACHE_GRACE` (or the last one it wrote). A Duty that changes every tick
 /// is not a mismatch, and a mode reset during a ramp is corrected on the next tick.
-/// A Channel that is not under control any more goes back to its BIOS state. A Channel that the
-/// device cannot take over stays on its Hardware curve. A Channel that the device does not have
-/// raises the Warning `missing-channel`.
+/// A Channel that is not under control any more goes back to its BIOS state, also when an earlier run
+/// of the daemon had the control. A Channel that the device cannot take over stays on its Hardware
+/// curve. A Channel that the device does not have raises the Warning `missing-channel`.
 pub struct ReconcileStage {
     io: Box<dyn ChannelIo>,
     state: BTreeMap<String, ChannelState>,
 }
 
 impl ReconcileStage {
+    /// A Channel of an earlier run starts as one under control. The first tick then releases it, or
+    /// takes it over again.
     pub fn new(io: Box<dyn ChannelIo>) -> Self {
+        let left = io.left_by_earlier_run().into_iter();
         Self {
+            state: left.map(|id| (id, ChannelState::default())).collect(),
             io,
-            state: BTreeMap::new(),
         }
     }
 

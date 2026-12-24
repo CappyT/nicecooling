@@ -1098,6 +1098,13 @@ mod tests {
         assert_eq!(read_attr(&env.chip_dir(), "pwm3_enable").unwrap(), "1");
     }
 
+    /// The attributes that differ from `before`, without Channel 3 of the Super I/O chip.
+    fn changed_beside_channel_3(env: &Env, before: &BTreeMap<PathBuf, String>) -> Vec<String> {
+        let mut changed = Env::diff(&env.pwm_files(), before);
+        changed.retain(|line| !line.contains("/pwm3"));
+        changed
+    }
+
     /// The BIOS sets the floor 1 at each boot. The snapshot is from an earlier boot and has 0.
     #[tokio::test]
     async fn a_stop_after_a_reboot_matches_the_snapshot_and_removes_the_lease() {
@@ -1123,6 +1130,39 @@ mod tests {
             let floor = ("pwm1_floor".to_owned(), "0".to_owned());
             assert!(env.chip(&snapshot).channels[0].attributes.contains(&floor));
         }
+    }
+
+    /// A restore that failed leaves the lease and each Channel in manual mode at raw 255.
+    #[tokio::test]
+    async fn a_start_with_a_lease_gives_the_other_channels_their_bios_state_back() {
+        let env = Env::new("lease-hardware");
+        let before = env.pwm_files();
+        env.prepare();
+        env.lease().create("boot", 1).unwrap();
+        for n in 1..=7 {
+            assert_eq!(set_full_speed(&env.chip_dir(), n), Vec::<String>::new());
+        }
+        assert!(!changed_beside_channel_3(&env, &before).is_empty());
+        run_daemon(&env).await;
+        assert_eq!(
+            changed_beside_channel_3(&env, &before),
+            Vec::<String>::new()
+        );
+        assert!(env.lease().exists());
+    }
+
+    /// Without a lease the daemon never wrote a Channel, so it leaves a manual one as it is.
+    #[tokio::test]
+    async fn a_start_without_a_lease_changes_no_other_channel() {
+        let env = Env::new("no-lease-manual");
+        env.prepare();
+        assert_eq!(set_full_speed(&env.chip_dir(), 1), Vec::<String>::new());
+        let before = env.pwm_files();
+        run_daemon(&env).await;
+        assert_eq!(
+            changed_beside_channel_3(&env, &before),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
