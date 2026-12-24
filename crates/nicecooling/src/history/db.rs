@@ -317,6 +317,13 @@ impl HistoryDb {
             .collect()
     }
 
+    pub(super) fn series_ids(&self) -> rusqlite::Result<Vec<i64>> {
+        self.conn
+            .prepare_cached("SELECT id FROM series")?
+            .query_map([], |row| row.get(0))?
+            .collect()
+    }
+
     /// The unit of a sensor series, `None` for a sensor that was never recorded.
     pub fn series_unit(&self, sensor: &str) -> rusqlite::Result<Option<String>> {
         self.conn

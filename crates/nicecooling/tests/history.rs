@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
 use nicecooling::history::{
     HistoryDb, HistoryWriter, MINUTE_RETENTION_S, MinuteRow, OpenError, SAMPLE_RETENTION_S,
-    SampleRow, WAL_SIZE_LIMIT,
+    SampleRow, WAL_SIZE_LIMIT, prune,
 };
 use rusqlite::Connection;
 
@@ -691,4 +691,164 @@ fn new_sensor_is_recorded() {
     simulate(&mut writer, T0 + 20, 21, &["temp", "new"], |_, _| Some(1.0));
     assert_eq!(sample_count(writer.db(), "temp"), 0);
     assert_eq!(sample_count(writer.db(), "new"), 21);
+}
+
+const DAY: i64 = 86_400;
+
+/// A writer whose store holds one Sample and one Minute row of each age in seconds.
+fn writer_with_ages(now: i64, samples: &[i64], minutes: &[i64]) -> HistoryWriter {
+    let mut db = HistoryDb::open_in_memory().unwrap();
+    let samples: Vec<_> = samples
+        .iter()
+        .map(|age| SampleRow {
+            sensor: "s".into(),
+            unit: "degC".into(),
+            t: now - age,
+            value: Some(1.0),
+        })
+        .collect();
+    let minutes: Vec<_> = minutes
+        .iter()
+        .map(|age| MinuteRow {
+            sensor: "s".into(),
+            unit: "degC".into(),
+            t: now - age,
+            mean: Some(1.0),
+            min: Some(1.0),
+            max: Some(1.0),
+            n: 60,
+        })
+        .collect();
+    db.write_batch(&samples, &minutes).unwrap();
+    HistoryWriter::new(db)
+}
+
+/// The ages of the rows that are left in each table.
+fn ages(writer: &HistoryWriter, now: i64) -> (Vec<i64>, Vec<i64>) {
+    let db = writer.db();
+    (
+        db.samples("s", 0, i64::MAX)
+            .unwrap()
+            .iter()
+            .map(|row| now - row.0)
+            .collect(),
+        db.minutes("s", 0, i64::MAX)
+            .unwrap()
+            .iter()
+            .map(|row| now - row.t)
+            .collect(),
+    )
+}
+
+#[test]
+fn prune_with_24h_removes_a_25h_sample_and_keeps_its_minute_row() {
+    let mut writer = writer_with_ages(T0, &[25 * 3600, 23 * 3600], &[25 * 3600]);
+    writer.db().set_sample_period(SamplePeriod::Day).unwrap();
+    assert_eq!(writer.prune_now(T0).unwrap(), (1, 0));
+    assert_eq!(ages(&writer, T0), (vec![23 * 3600], vec![25 * 3600]));
+}
+
+#[test]
+fn prune_with_7d_keeps_a_6d_sample() {
+    let mut writer = writer_with_ages(T0, &[8 * DAY, 6 * DAY], &[]);
+    writer.db().set_sample_period(SamplePeriod::Week).unwrap();
+    writer.prune_now(T0).unwrap();
+    assert_eq!(ages(&writer, T0).0, [6 * DAY]);
+}
+
+#[test]
+fn prune_with_90d_removes_a_91d_minute_row() {
+    let mut writer = writer_with_ages(T0, &[], &[91 * DAY, 89 * DAY]);
+    writer
+        .db()
+        .set_minute_period(MinutePeriod::ThreeMonths)
+        .unwrap();
+    writer.prune_now(T0).unwrap();
+    assert_eq!(ages(&writer, T0).1, [89 * DAY]);
+}
+
+#[test]
+fn prune_with_2y_removes_a_731d_minute_row() {
+    let mut writer = writer_with_ages(T0, &[], &[731 * DAY, 729 * DAY]);
+    writer
+        .db()
+        .set_minute_period(MinutePeriod::TwoYears)
+        .unwrap();
+    writer.prune_now(T0).unwrap();
+    assert_eq!(ages(&writer, T0).1, [729 * DAY]);
+}
+
+#[test]
+fn prune_runs_at_the_first_tick_and_then_hourly() {
+    let limit = 2 * DAY;
+    // The ages at T0: too old, 30 minutes left, 90 minutes left.
+    let mut writer = writer_with_ages(T0, &[limit + 1, limit - 1800, limit - 5400], &[]);
+    writer.tick(T0).unwrap();
+    assert_eq!(ages(&writer, T0).0, [limit - 1800, limit - 5400]);
+    writer.tick(T0 + 3599).unwrap();
+    assert_eq!(ages(&writer, T0).0.len(), 2, "no prune before one hour");
+    writer.tick(T0 + 3600).unwrap();
+    assert_eq!(ages(&writer, T0).0, [limit - 5400]);
+}
+
+#[test]
+fn prune_reads_the_period_keys_before_each_run() {
+    let mut writer = writer_with_ages(T0, &[36 * 3600], &[60 * DAY]);
+    writer.tick(T0).unwrap();
+    assert_eq!(ages(&writer, T0), (vec![36 * 3600], vec![60 * DAY]));
+    // A second app process of the same user changes the keys.
+    set_meta(writer.db(), "sample_period", "24h");
+    set_meta(writer.db(), "minute_period", "30d");
+    writer.tick(T0 + 3600).unwrap();
+    assert_eq!(ages(&writer, T0), (vec![], vec![]));
+}
+
+#[test]
+fn sample_period_3d_prunes_no_sample_and_keeps_the_prune_of_the_minute_rows() {
+    let mut writer = writer_with_ages(T0, &[20 * DAY], &[91 * DAY, DAY]);
+    set_meta(writer.db(), "sample_period", "3d");
+    writer
+        .db()
+        .set_minute_period(MinutePeriod::ThreeMonths)
+        .unwrap();
+    writer.tick(T0).unwrap();
+    assert_eq!(ages(&writer, T0), (vec![20 * DAY], vec![DAY]));
+}
+
+#[test]
+fn minute_period_that_is_not_a_choice_prunes_no_minute_row() {
+    let mut writer = writer_with_ages(T0, &[3 * DAY, DAY], &[4000 * DAY]);
+    set_meta(writer.db(), "minute_period", "10y");
+    writer.tick(T0).unwrap();
+    assert_eq!(ages(&writer, T0), (vec![DAY], vec![4000 * DAY]));
+}
+
+/// The steps of the query plan of a statement.
+fn query_plan(db: &HistoryDb, sql: &str) -> Vec<String> {
+    let mut statement = db
+        .connection()
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap();
+    let arguments = vec![0_i64; statement.parameter_count()];
+    statement
+        .query_map(rusqlite::params_from_iter(arguments), |row| row.get(3))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn prune_statements_search_the_primary_key() {
+    let db = HistoryDb::open_in_memory().unwrap();
+    for sql in [prune::PRUNE_SAMPLES, prune::PRUNE_MINUTES] {
+        let plan = query_plan(&db, sql);
+        assert!(
+            plan.iter().all(|step| !step.starts_with("SCAN")),
+            "{plan:?}"
+        );
+        assert!(
+            plan[0].contains("USING PRIMARY KEY (series=? AND t<?)"),
+            "{plan:?}"
+        );
+    }
 }

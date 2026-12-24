@@ -112,9 +112,12 @@ impl HistoryWriter {
         Ok(())
     }
 
-    /// Prune at once. Returns the number of deleted rows of each table.
+    /// Prune at once with the two periods of the database. A stored period that is not a choice
+    /// deletes nothing. Returns the number of deleted rows of each table.
     pub fn prune_now(&mut self, now: i64) -> rusqlite::Result<(usize, usize)> {
-        let removed = prune(&mut self.db, now)?;
+        let samples = self.db.sample_period()?.map(|period| period.seconds());
+        let minutes = self.db.minute_period()?.map(|period| period.seconds());
+        let removed = prune(&mut self.db, now, samples, minutes)?;
         self.last_prune = Some(now);
         Ok(removed)
     }
