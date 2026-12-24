@@ -157,7 +157,7 @@ A new integration test file of the app is under `crates/nicecooling/tests/` and 
 
 ## 3. Screen file, comps and the design system
 
-- [ ] 3.1 Create `docs/ui/screens/dashboards.md`, in the form of `docs/ui/screens/overview.md`, with these sections:
+- [x] 3.1 Create `docs/ui/screens/dashboards.md`, in the form of `docs/ui/screens/overview.md`, with these sections:
   - Layout: the tab strip with its "More" menu, the grid of design P3 with its numbers, the geometry inside each Tile kind at its minimum and its default size by design P5, the toolbar of Edit mode, the Tile settings dialog. This task chooses the numbers that design P5 does not give: the width of the ring, the diameter of the ring at each size, and the places of the labels. The owner approves them in task 3.4.
   - States: every row of design P10, the limit states of design P8 with the token of each part, the two empty states, the four file states of design P13, the line of a failed write with "Try again", Edit mode, and the target outline of a drag, possible and not possible.
   - Interactions: the key table of design P11.
