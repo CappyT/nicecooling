@@ -98,6 +98,11 @@ impl ScreenView {
         }
         match key {
             InputKey::SensorSearch if changes => self.sensors.search = value,
+            InputKey::RecordedSearch if changes => {
+                if let Some(search) = self.settings_ui.recorded.as_mut() {
+                    *search = value;
+                }
+            }
             InputKey::SensorRename => {
                 if changes && let Some(rename) = self.sensors.rename.as_mut() {
                     rename.1 = value;

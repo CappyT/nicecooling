@@ -1411,6 +1411,14 @@ settings:
     delete_sample: Messwerte löschen
     delete_minute: Minutenzeilen löschen
     cancel: Abbrechen
+    recorded: Aufgezeichnete Sensoren
+    recorded_count: "%{recorded} von %{all} aufgezeichnet"
+    not_recorded_count: "%{count} nicht aufgezeichnet"
+    choose: Auswählen
+    search: Sensoren suchen
+    offline: Der Daemon ist offline. Die anderen Sensoren erscheinen, wenn er sich verbindet.
+    recorded_note: Die gespeicherten Zeilen eines Sensors bleiben, wenn sein Schalter aus ist. Lösche sie im Bildschirm Verlauf.
+    close: Schließen
 first_run:
   title: nicecooling einrichten
   loop_name: Haupt-Loop

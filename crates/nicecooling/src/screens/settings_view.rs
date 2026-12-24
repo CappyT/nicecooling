@@ -23,10 +23,11 @@ use crate::screens::controls::{Pick, act};
 use crate::screens::settings::{
     BrokerState, Change, ConnectionKind, DeleteDialog, HistoryCard, InfoRow, NetworkCard,
     NetworkChange, NetworkError, NetworkField, NetworkRow, PeriodChange, PeriodRow, PeriodStep,
-    SettingsModel, SwitchRow, stored_text,
+    RecordedDialog, SettingsModel, SwitchRow, set_recorded, stored_text,
 };
 use crate::screens::ui::{
-    caption, card, card_header, card_row, field_row, heading, label, modal, notice_row, page,
+    caption, card, card_header, card_row, field_row, heading, label, modal, modal_of, notice_row,
+    page,
 };
 use crate::smtp::settings::SmtpSecurity;
 use crate::tokens::Palette;
@@ -214,6 +215,9 @@ impl ScreenView {
         if let Some(error) = &model.error {
             content = content.child(notice_row(error.clone(), true, p));
         }
+        if let Some(dialog) = &model.history.recorded_dialog {
+            content = content.child(self.recorded_dialog(dialog, p, window, cx));
+        }
         if let Some(dialog) = &model.history.confirm {
             content = content.child(delete_dialog(
                 dialog,
@@ -274,16 +278,108 @@ impl ScreenView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let view = cx.entity();
         card(p)
             .child(card_header(model.title.clone(), p))
             .child(self.period_row("settings-sample-period", &model.sample, p, cx))
             .child(self.period_row("settings-minute-period", &model.minute, p, cx))
             .child(
                 field_row(p)
+                    .child(label(model.recorded_label.clone()).flex_1())
+                    .child(div().flex_none().child(model.recorded.clone()))
+                    .child(
+                        Self::small_button("settings-recorded", model.choose.clone(), None)
+                            .on_click(act(&view, |this, _, _| {
+                                this.settings_ui.recorded = Some(String::new());
+                            })),
+                    ),
+            )
+            .child(
+                field_row(p)
                     .child(label(model.size_label.clone()).flex_1())
                     .child(div().flex_none().child(model.size.clone())),
             )
             .into_any_element()
+    }
+
+    /// The dialog "Recorded sensors": one switch for each sensor and each Channel.
+    fn recorded_dialog(
+        &mut self,
+        dialog: &RecordedDialog,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let text = self.settings_ui.recorded.clone().unwrap_or_default();
+        let search = self.input(InputKey::RecordedSearch, &text, &dialog.search, window, cx);
+        let mut list = v_flex()
+            .id("settings-recorded-list")
+            .max_h(px(360.))
+            .overflow_y_scroll();
+        for row in &dialog.rows {
+            let (view, id) = (view.clone(), row.id.clone());
+            list = list.child(
+                h_flex()
+                    .w_full()
+                    .flex_none()
+                    .min_h(px(40.))
+                    .py(px(3.))
+                    .pr(px(12.))
+                    .gap(px(12.))
+                    .border_t_1()
+                    .border_color(p.border)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(label(row.name.clone()))
+                            .when(!row.device.is_empty(), |cell| {
+                                cell.child(caption(row.device.clone(), p))
+                            }),
+                    )
+                    .child(
+                        Switch::new(SharedString::from(format!("recorded-{}", row.id)))
+                            .checked(row.on)
+                            .on_click(move |on, _, cx| {
+                                let on = *on;
+                                view.update(cx, |this, cx| {
+                                    this.model.update(cx, |app, cx| {
+                                        set_recorded(&mut app.settings, &id, on);
+                                        cx.notify();
+                                    });
+                                    cx.notify();
+                                })
+                            }),
+                    ),
+            );
+        }
+        let mut body = vec![
+            Self::field_input(&search, None, false, p)
+                .prefix(icon(NcIcon::Search, p.fg_dim))
+                .into_any_element(),
+            list.into_any_element(),
+        ];
+        body.extend(
+            dialog
+                .offline
+                .clone()
+                .map(|text| div().child(text).into_any_element()),
+        );
+        body.push(caption(dialog.note.clone(), p).into_any_element());
+        modal_of(
+            480.,
+            dialog.title.clone(),
+            "",
+            body,
+            vec![
+                Self::button("settings-recorded-close", dialog.close.clone())
+                    .on_click(act(&view, |this, _, _| this.settings_ui.recorded = None))
+                    .into_any_element(),
+            ],
+            p,
+        )
+        .into_any_element()
     }
 
     fn period_row(

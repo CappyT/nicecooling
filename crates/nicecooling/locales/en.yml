@@ -1411,6 +1411,14 @@ settings:
     delete_sample: Delete samples
     delete_minute: Delete minute rows
     cancel: Cancel
+    recorded: Recorded sensors
+    recorded_count: "%{recorded} of %{all} recorded"
+    not_recorded_count: "%{count} not recorded"
+    choose: Choose
+    search: Search sensors
+    offline: The daemon is offline. The other sensors show when it connects.
+    recorded_note: The stored rows of a sensor stay when its switch goes off. Delete them in the History screen.
+    close: Close
 first_run:
   title: Set up nicecooling
   loop_name: Main loop

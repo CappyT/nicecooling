@@ -1411,6 +1411,14 @@ settings:
     delete_sample: Elimina i campioni
     delete_minute: Elimina le righe al minuto
     cancel: Annulla
+    recorded: Sensori registrati
+    recorded_count: "%{recorded} di %{all} registrati"
+    not_recorded_count: "%{count} non registrati"
+    choose: Scegli
+    search: Cerca sensori
+    offline: Il demone è offline. Gli altri sensori compaiono quando si connette.
+    recorded_note: Le righe salvate di un sensore restano quando spegni il suo interruttore. Eliminale nella schermata Cronologia.
+    close: Chiudi
 first_run:
   title: Configura nicecooling
   loop_name: Loop principale

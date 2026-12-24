@@ -1411,6 +1411,14 @@ settings:
     delete_sample: Supprimer les échantillons
     delete_minute: Supprimer les lignes par minute
     cancel: Annuler
+    recorded: Capteurs enregistrés
+    recorded_count: "%{recorded} sur %{all} enregistrés"
+    not_recorded_count: "%{count} non enregistrés"
+    choose: Choisir
+    search: Rechercher des capteurs
+    offline: Le démon est hors ligne. Les autres capteurs apparaissent quand il se connecte.
+    recorded_note: Les lignes enregistrées d'un capteur restent quand son interrupteur est désactivé. Supprimez-les dans l'écran Historique.
+    close: Fermer
 first_run:
   title: Configurer nicecooling
   loop_name: Loop principal

@@ -960,9 +960,21 @@ pub fn modal(
     buttons: Vec<AnyElement>,
     p: &Palette,
 ) -> Div {
+    modal_of(440., title, text, body, buttons, p)
+}
+
+/// `modal` with another width.
+pub fn modal_of(
+    width: f32,
+    title: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    body: Vec<AnyElement>,
+    buttons: Vec<AnyElement>,
+    p: &Palette,
+) -> Div {
     let text: SharedString = text.into();
     let dialog = v_flex()
-        .w(px(440.))
+        .w(px(width))
         .p(px(18.))
         .gap(px(12.))
         .rounded(px(15.))

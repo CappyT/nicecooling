@@ -749,6 +749,8 @@ pub struct SettingsUi {
     pub size: Option<u64>,
     pub store: Option<StoreState>,
     pub confirm: Option<PeriodConfirm>,
+    /// The dialog "Recorded sensors" is open, with this text in its search.
+    pub recorded: Option<String>,
 }
 
 impl SettingsUi {
@@ -855,22 +857,99 @@ pub struct HistoryCard {
     pub title: String,
     pub sample: PeriodRow,
     pub minute: PeriodRow,
+    pub recorded_label: String,
+    /// "61 of 62 recorded".
+    pub recorded: String,
+    pub choose: String,
     pub size_label: String,
     pub size: String,
     pub confirm: Option<DeleteDialog>,
+    pub recorded_dialog: Option<RecordedDialog>,
 }
 
-/// The number of recorded sensors and Channels. `None` without a snapshot.
-fn recorded_series(input: &ScreenInput<'_>, store: &SettingsStore) -> Option<usize> {
+/// One sensor or Channel of the dialog "Recorded sensors".
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordedRow {
+    pub id: String,
+    pub name: String,
+    pub device: String,
+    pub on: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordedDialog {
+    pub title: String,
+    pub search: String,
+    pub rows: Vec<RecordedRow>,
+    /// The daemon did not report its sensors yet.
+    pub offline: Option<String>,
+    pub note: String,
+    pub close: String,
+}
+
+/// The sensors and the Channels of the snapshot, then the ids of the list of not recorded sensors
+/// that the snapshot does not hold. The second value is the number of the rows of the snapshot.
+fn recorded_rows(input: &ScreenInput<'_>, store: &SettingsStore) -> (Vec<RecordedRow>, usize) {
     let snapshot = &input.state.snapshot;
-    let excluded = store.values.history_prefs().excluded;
-    let mut ids = snapshot
+    let mut excluded = store.values.history_prefs().excluded;
+    let mut row = |id: &str, name: &str, device: String| RecordedRow {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        device,
+        on: !excluded.remove(id),
+    };
+    let mut rows: Vec<RecordedRow> = snapshot
         .sensors
-        .keys()
-        .chain(snapshot.channels.keys())
-        .peekable();
-    ids.peek()?;
-    Some(ids.filter(|id| !excluded.contains(*id)).count())
+        .values()
+        .map(|sensor| row(&sensor.id, &sensor.name, sensor.driver.clone()))
+        .collect();
+    let channels = input.locale.tr("nav.channels");
+    rows.extend(
+        snapshot
+            .channels
+            .values()
+            .map(|channel| row(&channel.id, &channel.name, channels.clone())),
+    );
+    let known = rows.len();
+    rows.extend(excluded.into_iter().map(|id| RecordedRow {
+        name: id.clone(),
+        id,
+        device: String::new(),
+        on: false,
+    }));
+    (rows, known)
+}
+
+/// A switch of the dialog "Recorded sensors". The history thread reads the list at each step.
+pub fn set_recorded(store: &mut SettingsStore, id: &str, on: bool) {
+    store.update(|s| {
+        s.history.excluded.retain(|other| other != id);
+        if !on {
+            s.history.excluded.push(id.to_owned());
+        }
+    });
+}
+
+fn recorded_dialog(
+    locale: Locale,
+    search: &str,
+    mut rows: Vec<RecordedRow>,
+    known: usize,
+) -> RecordedDialog {
+    let query = search.trim().to_lowercase();
+    rows.retain(|row| {
+        [&row.name, &row.device, &row.id]
+            .iter()
+            .any(|text| text.to_lowercase().contains(&query))
+    });
+    RecordedDialog {
+        title: locale.tr("settings.history.recorded"),
+        search: locale.tr("settings.history.search"),
+        rows,
+        offline: (known == 0).then(|| locale.tr("settings.history.offline")),
+        note: locale.tr("settings.history.recorded_note"),
+        close: locale.tr("settings.history.close"),
+    }
 }
 
 /// The row of one period. `stored` is the period of the database, or `None` when the stored value
@@ -962,7 +1041,9 @@ fn period_dialog(locale: Locale, confirm: &PeriodConfirm) -> DeleteDialog {
 
 fn history_card(input: &ScreenInput<'_>, store: &SettingsStore, ui: &SettingsUi) -> HistoryCard {
     let locale = input.locale;
-    let series = recorded_series(input, store);
+    let (rows, known) = recorded_rows(input, store);
+    let recorded = rows.iter().filter(|row| row.on).count();
+    let series = (known > 0).then_some(recorded);
     let (sample, minute) = match ui.store {
         Some(StoreState::Open { sample, minute }) => (sample, minute),
         _ => (None, None),
@@ -987,6 +1068,20 @@ fn history_card(input: &ScreenInput<'_>, store: &SettingsStore, ui: &SettingsUi)
             ui,
             series,
         ),
+        recorded_label: locale.tr("settings.history.recorded"),
+        recorded: if known > 0 {
+            locale.fmt(
+                "settings.history.recorded_count",
+                &[
+                    ("recorded", &recorded.to_string()),
+                    ("all", &known.to_string()),
+                ],
+            )
+        } else {
+            let count = rows.len().to_string();
+            locale.fmt("settings.history.not_recorded_count", &[("count", &count)])
+        },
+        choose: locale.tr("settings.history.choose"),
         size_label: locale.tr("settings.history.size"),
         size: ui
             .size
@@ -995,6 +1090,10 @@ fn history_card(input: &ScreenInput<'_>, store: &SettingsStore, ui: &SettingsUi)
             .confirm
             .as_ref()
             .map(|confirm| period_dialog(locale, confirm)),
+        recorded_dialog: ui
+            .recorded
+            .as_ref()
+            .map(|search| recorded_dialog(locale, search, rows, known)),
     }
 }
 

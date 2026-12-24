@@ -22,7 +22,7 @@ use nicecooling::screens::settings::{
     APP_VERSION, BrokerState, Change, ConnectionKind, HistoryCard, NetworkCard, NetworkChange,
     NetworkError, NetworkField, NetworkRow, NetworkUi, PASSWORD_DOTS, PeriodChange, PeriodStep,
     RowCount, STATE_DIRECTORY, SettingsModel, SettingsUi, StoreState, SwitchKey, apply,
-    broker_config, change_network, read_store,
+    broker_config, change_network, read_store, set_recorded,
 };
 use nicecooling::screens::{Feedback, ScreenInput};
 use nicecooling::smtp::settings::SmtpSecurity;
@@ -1627,4 +1627,145 @@ fn size_on_disk_is_read_again_after_a_reply(cx: &mut gpui::TestAppContext) {
     let size = megabytes(&screen.card(cx));
     assert!(size > 1.0, "{size} MB");
     cx.update(|cx| cx.quit());
+}
+
+/// The card with the dialog "Recorded sensors" open.
+fn recorded_of(state: &AppState, store: &SettingsStore, search: &str) -> HistoryCard {
+    let ui = SettingsUi {
+        recorded: Some(search.to_owned()),
+        ..default_store()
+    };
+    history_of(state, store, &ui)
+}
+
+/// The id and the switch of each row of the dialog.
+fn switches(card: &HistoryCard) -> Vec<(String, bool)> {
+    let dialog = card.recorded_dialog.as_ref().expect("the dialog");
+    let rows = dialog.rows.iter();
+    rows.map(|row| (row.id.clone(), row.on)).collect()
+}
+
+fn not_recording(ids: &[&str]) -> SettingsStore {
+    let mut store = SettingsStore::default();
+    for id in ids {
+        set_recorded(&mut store, id, false);
+    }
+    store
+}
+
+/// A state of an app that started with the daemon offline.
+fn never_connected() -> AppState {
+    AppState {
+        link: Link::Offline,
+        ..AppState::default()
+    }
+}
+
+#[test]
+fn recorded_dialog_lists_sensors_and_channels() {
+    let state = full();
+    let card = recorded_of(&state, &not_recording(&["nct6798_pwm6"]), "");
+    let rows = switches(&card);
+    let snapshot = &state.snapshot;
+    assert_eq!(rows.len(), snapshot.sensors.len() + snapshot.channels.len());
+    assert!(rows.contains(&("nct6798_temp1".into(), true)));
+    assert!(rows.contains(&("nct6798_pwm6".into(), false)));
+    let dialog = card.recorded_dialog.unwrap();
+    assert_eq!(dialog.title, "Recorded sensors");
+    assert_eq!(dialog.offline, None);
+    let row = dialog.rows.iter().find(|row| row.id == "nct6798_temp1");
+    let row = row.expect("a row");
+    assert_eq!(
+        (row.name.as_str(), row.device.as_str()),
+        ("Water temperature", "nct6798")
+    );
+}
+
+#[test]
+fn recorded_dialog_lists_an_id_that_the_snapshot_does_not_hold() {
+    let card = recorded_of(&with_series(2), &not_recording(&["gpu_temp"]), "");
+    let rows = &card.recorded_dialog.as_ref().unwrap().rows;
+    assert_eq!(rows.len(), 3);
+    assert_eq!((rows[2].name.as_str(), rows[2].on), ("gpu_temp", false));
+    // It is no sensor of the count.
+    assert_eq!(card.recorded, "2 of 2 recorded");
+}
+
+#[test]
+fn recorded_dialog_keeps_its_rows_while_the_daemon_is_offline() {
+    let mut state = with_series(62);
+    state.link = Link::Offline;
+    let card = recorded_of(&state, &SettingsStore::default(), "");
+    assert_eq!(switches(&card).len(), 62);
+    assert_eq!(card.recorded_dialog.unwrap().offline, None);
+}
+
+#[test]
+fn recorded_dialog_without_a_snapshot_has_the_list_and_the_offline_text() {
+    let card = recorded_of(&never_connected(), &not_recording(&["gpu_temp"]), "");
+    assert_eq!(switches(&card), [("gpu_temp".to_owned(), false)]);
+    assert_eq!(
+        card.recorded_dialog.unwrap().offline.as_deref(),
+        Some("The daemon is offline. The other sensors show when it connects.")
+    );
+}
+
+#[test]
+fn switch_off_adds_the_id_to_the_list() {
+    let mut store = SettingsStore::default();
+    set_recorded(&mut store, "s1", false);
+    set_recorded(&mut store, "s1", false);
+    assert_eq!(store.values.history.excluded, ["s1"]);
+    // The history thread reads the shared list.
+    assert!(store.history_prefs.lock().unwrap().excluded.contains("s1"));
+    let rows = switches(&recorded_of(&with_series(2), &store, ""));
+    assert_eq!(rows, [("s0".to_owned(), true), ("s1".to_owned(), false)]);
+}
+
+#[test]
+fn switch_on_removes_the_id() {
+    let mut store = not_recording(&["s0", "s1"]);
+    set_recorded(&mut store, "s0", true);
+    assert_eq!(store.values.history.excluded, ["s1"]);
+    assert!(!store.history_prefs.lock().unwrap().excluded.contains("s0"));
+}
+
+#[test]
+fn recorded_dialog_search_filters_the_rows() {
+    let store = not_recording(&["gpu_temp"]);
+    let ids = |search: &str| -> Vec<String> {
+        let rows = switches(&recorded_of(&full(), &store, search));
+        rows.into_iter().map(|row| row.0).collect()
+    };
+    assert_eq!(ids("water temp"), ["nct6798_temp1"]);
+    assert_eq!(ids("GPU"), ["gpu_temp"]);
+    assert!(ids("nothing like this").is_empty());
+    // The search changes the rows of the dialog, not the count of the card.
+    let count = |search: &str| recorded_of(&full(), &store, search).recorded;
+    assert_eq!(count("water temp"), count(""));
+}
+
+#[test]
+fn recorded_row_reads_61_of_62() {
+    let card = history_of(&with_series(62), &not_recording(&["s7"]), &default_store());
+    assert_eq!(card.recorded_label, "Recorded sensors");
+    assert_eq!(card.recorded, "61 of 62 recorded");
+    assert_eq!(card.recorded_dialog, None);
+}
+
+#[test]
+fn recorded_row_reads_1_not_recorded_without_a_snapshot() {
+    let store = not_recording(&["gpu_temp"]);
+    let card = history_of(&never_connected(), &store, &default_store());
+    assert_eq!(card.recorded, "1 not recorded");
+}
+
+#[test]
+fn recorded_dialog_says_that_the_rows_stay() {
+    let card = recorded_of(&with_series(1), &SettingsStore::default(), "");
+    assert_eq!(
+        card.recorded_dialog.unwrap().note,
+        "The stored rows of a sensor stay when its switch goes off. \
+         Delete them in the History screen."
+    );
 }

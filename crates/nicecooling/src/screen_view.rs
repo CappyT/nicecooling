@@ -71,6 +71,8 @@ pub enum InputKey {
     ResponseDelay(String),
     /// An input of the Leakshield page. The first part of the key names the control.
     Ls(String),
+    /// The search of the dialog "Recorded sensors".
+    RecordedSearch,
     /// An input of the group "Network" of the Settings screen.
     Network(crate::screens::settings::NetworkField),
     /// An input of the Graph editor. The first part of the key names the control.
