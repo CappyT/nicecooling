@@ -384,7 +384,8 @@ async fn a_stop_waits_for_the_save_settings_command() {
     write_field(&daemon).await;
     assert!(!saved());
     let before = daemon.runner.context().now;
-    daemon.finish_writes().await;
+    // `main` calls `serve` with the signals as the stop.
+    assert_eq!(daemon.serve(async {}).await, RunEnd::Stopped);
     assert!(saved());
     assert!(daemon.runner.context().now - before >= Duration::from_secs(3));
 }
@@ -399,6 +400,34 @@ async fn a_stop_does_not_wait_for_a_leakshield_without_end() {
     let started = tokio::time::Instant::now();
     daemon.finish_writes().await;
     assert_eq!(started.elapsed().as_secs(), 8);
+}
+
+/// logind stops the daemon for the poweroff that an Alarm called. A leak must not wait for the
+/// save-settings command.
+#[tokio::test(start_paused = true)]
+async fn a_stop_does_not_delay_a_poweroff_that_an_alarm_called() {
+    const EVENT: &str = "leakshield.fill-level-low-warning";
+    // The countdown ends before the stop, then during it.
+    for (delay_s, waits) in [(1, 0), (4, 2)] {
+        let mut late = Late::new(&format!("stop-poweroff-{delay_s}"));
+        let sim = with_leakshield(&mut late);
+        late.options.save_settings_delay = Duration::from_secs(6);
+        sim.edit_report1(|r| r.alarm_bits = 1);
+        let mut daemon = late.start().await;
+        daemon
+            .hub
+            .set_alarm_response(EVENT, "", "poweroff", delay_s)
+            .unwrap();
+        daemon.run(Some(40)).await;
+        write_field(&daemon).await;
+        let started = tokio::time::Instant::now();
+        daemon.finish_writes().await;
+        assert_eq!(
+            started.elapsed().as_secs(),
+            waits,
+            "a countdown of {delay_s} s"
+        );
+    }
 }
 
 #[tokio::test]

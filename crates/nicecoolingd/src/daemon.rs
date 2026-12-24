@@ -125,6 +125,8 @@ const FINISH_WRITES_LIMIT: Duration = Duration::from_secs(8);
 pub enum RunEnd {
     /// The limit of ticks.
     Limit,
+    /// The stop that `serve` got.
+    Stopped,
     /// A Channel appeared after the start. A new start takes it into the BIOS snapshot.
     LateChannels,
 }
@@ -437,6 +439,21 @@ pub async fn start<N: Notifier + 'static>(
 }
 
 impl Daemon {
+    /// Runs until `stop` ends or a late Channel needs a new start, then saves the state.
+    pub async fn serve(&mut self, stop: impl Future<Output = ()>) -> RunEnd {
+        let end = tokio::select! {
+            end = self.run(None) => end,
+            () = stop => RunEnd::Stopped,
+        };
+        // A restart for a late Channel has no write to wait for. More ticks could start a
+        // countdown that the restart then drops.
+        if end != RunEnd::LateChannels {
+            self.finish_writes().await;
+        }
+        self.hub.flush_now();
+        end
+    }
+
     /// The decision on a restart runs between two ticks, so no Alarm rises after it.
     pub async fn run(&mut self, limit: Option<u64>) -> RunEnd {
         let mut ticks = std::pin::pin!(self.runner.run(limit));
@@ -456,14 +473,16 @@ impl Daemon {
     }
 
     /// Runs the control until no Leakshield write and no save-settings command waits, at most
-    /// for `FINISH_WRITES_LIMIT`. The device gets the command 4 s after the last write.
+    /// for `FINISH_WRITES_LIMIT`. The device gets the command 4 s after the last write. A poweroff
+    /// that an Alarm called does not wait.
     pub async fn finish_writes(&mut self) {
-        if !self.fleet.writes_pending() {
+        let (fleet, hub) = (self.fleet.clone(), self.hub.clone());
+        let waits = move || fleet.writes_pending() && !hub.poweroff_called();
+        if !waits() {
             return;
         }
-        let fleet = self.fleet.clone();
         let done = tokio::time::timeout(FINISH_WRITES_LIMIT, async move {
-            while fleet.writes_pending() {
+            while waits() {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
         });

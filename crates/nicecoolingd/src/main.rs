@@ -153,15 +153,14 @@ async fn serve(args: Args) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let late_channels = tokio::select! {
-        end = daemon.run(None) => end == RunEnd::LateChannels,
-        _ = term.recv() => false,
-        _ = tokio::signal::ctrl_c() => false,
+    let stop = async {
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
     };
-    daemon.finish_writes().await;
-    daemon.hub.flush_now();
     // `ExecStopPost` restores the BIOS snapshot.
-    if late_channels {
+    if daemon.serve(stop).await == RunEnd::LateChannels {
         eprintln!("nicecoolingd: a chip with Channels appeared after the start, restarting");
         ExitCode::from(daemon::EXIT_RESTART)
     } else {

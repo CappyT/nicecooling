@@ -1059,6 +1059,11 @@ impl Hub {
             .any(|row| row.severity == Severity::Alarm.as_str() || row.poweroff_at_us != 0)
     }
 
+    /// An Alarm called the poweroff of the PC.
+    pub fn poweroff_called(&self) -> bool {
+        lock(&self.alarms).poweroff_called()
+    }
+
     pub fn poweroff_result(&self, instance: &str, result: std::result::Result<(), String>) {
         let effects = lock(&self.alarms).poweroff_result(instance, result);
         self.run_alarm_effects(effects, wall_us());

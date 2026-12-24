@@ -241,6 +241,13 @@ impl AlarmManager {
         Ok(Effect::PoweroffCancelled(instance.to_owned()))
     }
 
+    /// The call to logind for an Alarm is under way, or logind accepted it.
+    pub fn poweroff_called(&self) -> bool {
+        self.instances
+            .iter()
+            .any(|i| matches!(i.countdown, Countdown::Calling | Countdown::Done))
+    }
+
     pub fn rows(&self) -> Vec<Row> {
         self.instances.iter().map(|i| i.row.clone()).collect()
     }
