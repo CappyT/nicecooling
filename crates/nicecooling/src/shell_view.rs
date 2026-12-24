@@ -868,6 +868,7 @@ impl Render for ShellView {
             .text_size(px(14.))
             .line_height(px(20.))
             .font_features(crate::tokens::font_features())
+            .child(crate::screens::ui::shell_probe())
             .child(self.render_sidebar(&shell, &page, &p, cx))
             .child(
                 v_flex()

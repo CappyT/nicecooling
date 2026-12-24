@@ -39,8 +39,6 @@ use crate::widgets::ring_gauge::ring_gauge;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// The sidebar of the shell.
-const SIDEBAR: f32 = 220.;
 /// The padding of the grid at both sides.
 const GRID_PADDING: f32 = 48.;
 const TILE_PADDING_X: f32 = 12.;
@@ -50,15 +48,6 @@ const UNIT_GAP: f32 = 4.;
 const CHART_HEADER: f32 = 22.;
 /// What a button of the tab strip has around its label: its padding, its icon and its gaps.
 const STRIP_BUTTON: f32 = 58.;
-
-fn content_width(window: &Window) -> f32 {
-    f32::from(window.viewport_size().width) - SIDEBAR
-}
-
-/// The width of the grid in this window.
-pub(crate) fn grid_width(window: &Window) -> f32 {
-    content_width(window) - GRID_PADDING
-}
 
 fn color(token: TileColor, p: &Palette) -> Hsla {
     match token {
@@ -128,6 +117,11 @@ impl ScreenView {
         let result = self.model.update(cx, |app, _| f(ui, &mut app.dashboards));
         cx.notify();
         result
+    }
+
+    /// The width of the grid.
+    fn grid_width(&self) -> f32 {
+        f32::from(self.size.width) - GRID_PADDING
     }
 
     /// The Tiles of the shown Dashboard.
@@ -654,7 +648,7 @@ impl ScreenView {
             more: locale.tr("dashboards.more"),
             more_open: self.dashboards.menu == Some(Menu::More),
             end,
-            free_width: content_width(window) - 36. - end_width,
+            free_width: f32::from(self.size.width) - 36. - end_width,
         };
         let (pick, toggle) = (cx.entity(), cx.entity());
         tab_strip(
@@ -821,7 +815,7 @@ impl ScreenView {
     }
 
     /// The keys of the grid (`docs/ui/screens/dashboards.md`, "Interactions").
-    fn grid_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn grid_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         // A drag holds the index of its Tile, so no key changes the list. Escape goes to the
         // shell and puts the Tile back.
         if self.drags_tile() {
@@ -899,13 +893,13 @@ impl ScreenView {
                 _ => return,
             }
         }
-        self.show_selected(grid_width(window), cx);
+        self.show_selected(cx);
         cx.stop_propagation();
         cx.notify();
     }
 
     /// Scroll the grid so that the selected Tile shows.
-    fn show_selected(&mut self, grid_width: f32, cx: &App) {
+    fn show_selected(&mut self, cx: &App) {
         let tiles = self.stored_tiles(cx);
         let Some(tile) = self.dashboards.selected.and_then(|index| tiles.get(index)) else {
             return;
@@ -914,7 +908,7 @@ impl ScreenView {
             (tile.col, tile.row),
             tile.col_span,
             tile.row_span,
-            grid_width,
+            self.grid_width(),
         );
         let (view, offset) = (
             self.dashboards_scroll.bounds(),
@@ -962,7 +956,7 @@ impl ScreenView {
                 )
                 .into_any_element();
         }
-        let width = grid_width(window);
+        let width = self.grid_width();
         let stored = self.stored_tiles(cx);
         let rows = if edit {
             edit_rows(&stored)
@@ -1475,7 +1469,7 @@ impl ScreenView {
             .on_click(act(&view, |this, window, cx| {
                 this.with_dashboards(cx, DashboardsUi::save_settings);
                 this.focus_grid(window, cx);
-                this.show_selected(grid_width(window), cx);
+                this.show_selected(cx);
             }));
         let remove = draft.index.is_some().then(|| {
             Self::button("tile-remove", label("remove"))

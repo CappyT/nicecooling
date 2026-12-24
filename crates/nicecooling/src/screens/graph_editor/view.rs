@@ -33,7 +33,7 @@ use crate::icons::{NcIcon, icon, small_icon};
 use crate::screen_view::{InputKey, ScreenView, with_screen_input};
 use crate::screens::controls::act;
 use crate::screens::ui::Tip as _;
-use crate::screens::ui::{caption, heading, label, modal, popover, with_popover};
+use crate::screens::ui::{caption, heading, label, modal, popover, window_width, with_popover};
 use crate::tokens::Palette;
 
 /// The widths of the two side columns of the editor.
@@ -585,7 +585,7 @@ impl ScreenView {
         self.sync_graph_editor(shown, p, window, cx);
         self.check_graph_program(cx);
         let app = self.model.clone();
-        let width = f32::from(window.viewport_size().width);
+        let width = window_width(window, cx);
         let Some(host) = self.graph_editor.as_mut() else {
             return div().into_any_element();
         };
@@ -700,6 +700,7 @@ impl ScreenView {
             v_flex()
                 .w(px(LIST_WIDTH))
                 .flex_none()
+                .debug_selector(|| "graph-node-column".to_owned())
                 .border_r_1()
                 .border_color(p.border)
                 .bg(p.headerbar)

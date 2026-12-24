@@ -2,7 +2,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyWindowHandle, Bounds, Entity, Pixels, TestAppContext, VisualTestContext, point, px, size,
+    AnyWindowHandle, Bounds, Context, Edges, Entity, Pixels, TestAppContext, VisualTestContext,
+    Window, div, point, px, size,
 };
 use nicecooling::app::{self, AppModel, Backend, StartMode};
 use nicecooling::command::Command;
@@ -63,7 +64,55 @@ pub fn values(places: &[(usize, usize)]) -> Vec<Tile> {
         .collect()
 }
 
+/// The frame around the app: the shadow of a window with client-side decorations, as
+/// `window_border` of gpui-component draws it. The test platform has no such decorations.
+pub struct Frame {
+    /// The shadow of each side. A tiled side has none.
+    pub shadow: Edges<f32>,
+    shell: Entity<ShellView>,
+}
+
+impl Render for Frame {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let Edges {
+            top,
+            right,
+            bottom,
+            left,
+        } = self.shadow;
+        // A side with a shadow has a border of 1 px too.
+        let border = |shadow: f32| px(if shadow > 0. { 1. } else { 0. });
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_hidden()
+            .pt(px(top))
+            .pr(px(right))
+            .pb(px(bottom))
+            .pl(px(left))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .border_t(border(top))
+                    .border_r(border(right))
+                    .border_b(border(bottom))
+                    .border_l(border(left))
+                    .child(
+                        div()
+                            .size_full()
+                            .debug_selector(|| "window-frame".to_owned())
+                            .child(self.shell.clone()),
+                    ),
+            )
+    }
+}
+
 pub struct Desk {
+    pub frame: Entity<Frame>,
     pub model: Entity<AppModel>,
     pub visual: VisualTestContext,
     pub screens: Entity<ScreenView>,
@@ -85,16 +134,24 @@ fn new_window(
     cx: &mut TestAppContext,
     model: &Entity<AppModel>,
     commands: &mpsc::UnboundedSender<Command>,
-) -> (AnyWindowHandle, Entity<ScreenView>) {
+) -> (AnyWindowHandle, Entity<ScreenView>, Entity<Frame>) {
     let (model, commands) = (model.clone(), commands.clone());
     cx.update(|cx| {
         let window = cx
             .open_window(gpui::WindowOptions::default(), |window, cx| {
-                cx.new(|cx| ShellView::new(model, commands, window, cx))
+                let shell = cx.new(|cx| ShellView::new(model, commands, window, cx));
+                cx.new(|_| Frame {
+                    shadow: Edges::default(),
+                    shell,
+                })
             })
             .expect("a window");
-        let screens = window.read(cx).expect("the shell").screens();
-        (window.into(), screens)
+        let screens = window.read(cx).expect("the frame").shell.read(cx).screens();
+        (
+            window.into(),
+            screens,
+            window.entity(cx).expect("the frame"),
+        )
     })
 }
 
@@ -130,10 +187,11 @@ pub fn open_store(
             cx.notify();
         });
     });
-    let (window, screens) = new_window(cx, &model, &commands);
+    let (window, screens, frame) = new_window(cx, &model, &commands);
     let mut desk = Desk {
         model,
         visual: VisualTestContext::from_window(window, cx),
+        frame,
         screens,
         commands,
         sent,
@@ -157,6 +215,19 @@ impl Desk {
     pub fn resize(&mut self, width: f32, height: f32) {
         self.visual.simulate_resize(size(px(width), px(height)));
         self.draw();
+    }
+
+    /// Give the window a size and a shadow, and draw one frame.
+    pub fn reframe(&mut self, width: f32, height: f32, shadow: Edges<f32>) {
+        self.visual.simulate_resize(size(px(width), px(height)));
+        let frame = self.frame.clone();
+        self.visual.update(|window, cx| {
+            frame.update(cx, |frame, cx| {
+                frame.shadow = shadow;
+                cx.notify();
+            });
+            window.draw(cx).clear(cx);
+        });
     }
 
     /// The bounds of an element, by its debug selector.
@@ -261,8 +332,9 @@ impl Desk {
     pub fn reopen(&mut self, cx: &mut TestAppContext) {
         self.visual.update(|window, _| window.remove_window());
         cx.run_until_parked();
-        let (window, screens) = new_window(cx, &self.model, &self.commands);
+        let (window, screens, frame) = new_window(cx, &self.model, &self.commands);
         self.screens = screens;
+        self.frame = frame;
         self.visual = VisualTestContext::from_window(window, cx);
         self.resize(1100., 700.);
     }

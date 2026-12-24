@@ -7,8 +7,8 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Div, ElementId, FocusHandle, FontWeight, Global, Hsla,
-    KeyDownEvent, MouseDownEvent, Pixels, SharedString, Stateful, Window, WindowId, deferred, div,
-    point, px, relative, rgba,
+    KeyDownEvent, MouseDownEvent, Pixels, Point, SharedString, Stateful, Window, WindowId, canvas,
+    deferred, div, point, px, relative, rgba,
 };
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{Icon, Sizable as _, h_flex, v_flex};
@@ -631,6 +631,44 @@ pub fn pop_shadow(p: &Palette) -> Vec<BoxShadow> {
     }
 }
 
+/// The bounds of the shell in its window, by window. With client-side decorations the viewport
+/// of the window is larger: it holds the shadow and the border.
+#[derive(Default)]
+struct ShellBounds(HashMap<WindowId, Bounds<Pixels>>);
+
+impl Global for ShellBounds {}
+
+/// The shell has this as its first child. What draws after the layout of the shell, such as a
+/// screen and its dialogs, then reads the bounds of the same frame.
+pub fn shell_probe() -> impl IntoElement {
+    canvas(
+        |bounds, window, cx| {
+            let id = window.window_handle().window_id();
+            cx.default_global::<ShellBounds>().0.insert(id, bounds);
+        },
+        |_, (), _, _| (),
+    )
+    .absolute()
+    .size_full()
+}
+
+/// The part of the window that the app fills. In a window without the shell it is the viewport.
+fn shell_bounds(window: &Window, cx: &App) -> Bounds<Pixels> {
+    let id = window.window_handle().window_id();
+    cx.try_global::<ShellBounds>()
+        .and_then(|shells| shells.0.get(&id).copied())
+        .unwrap_or_else(|| Bounds::new(Point::default(), window.viewport_size()))
+}
+
+/// The width of the window as the user sees it: without the shadow, with the border.
+pub fn window_width(window: &Window, cx: &App) -> f32 {
+    let (shell, viewport) = (shell_bounds(window, cx), window.viewport_size());
+    // A side with a shadow has a border of 1 px too.
+    let borders = [shell.left() > px(0.), shell.right() < viewport.width];
+    let borders = borders.into_iter().filter(|has| *has).count();
+    f32::from(shell.size.width) + borders as f32
+}
+
 /// The color of the scrim under a dialog.
 pub fn scrim(p: &Palette) -> Hsla {
     rgba(if p.dark { 0x0000_0099 } else { 0x0000_0680 }).into()
@@ -919,18 +957,14 @@ pub fn modal(
 
 /// A dialog over the scrim of `modal`. The focus stays in the dialog while it is open.
 pub(crate) fn over_scrim(dialog: Div, p: &Palette) -> Div {
-    // The page clips its content, so the scrim draws after the window, at the window origin.
-    div().absolute().child(deferred(
-        gpui::anchored()
-            .position(point(px(0.), px(0.)))
-            .child(Scrim {
-                color: scrim(p),
-                dialog: dialog.into_any_element(),
-            }),
-    ))
+    // The page clips its content, so the scrim draws after the window.
+    div().absolute().child(deferred(Scrim {
+        color: scrim(p),
+        dialog: dialog.into_any_element(),
+    }))
 }
 
-/// The scrim of `modal`: the size of the window, with the dialog in it.
+/// The scrim of `modal`: it covers the shell, with the dialog in it.
 #[derive(IntoElement)]
 struct Scrim {
     color: Hsla,
@@ -1061,7 +1095,7 @@ pub fn tab_in(
 
 impl RenderOnce for Scrim {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let size = window.viewport_size();
+        let shell = shell_bounds(window, cx);
         // The focus moves into the dialog when it opens.
         let id = window.window_handle().window_id();
         let focused = window.focused(cx);
@@ -1086,7 +1120,7 @@ impl RenderOnce for Scrim {
                 scope
             }
         };
-        div()
+        let scrim = div()
             .track_focus(&scope)
             // Tab stays in the dialog. A key that is not text stops here: the screen under
             // the scrim does not get it. Escape goes on: it closes a list in the dialog.
@@ -1103,8 +1137,8 @@ impl RenderOnce for Scrim {
                     cx.stop_propagation();
                 }
             })
-            .w(size.width)
-            .h(size.height)
+            .w(shell.size.width)
+            .h(shell.size.height)
             .flex()
             .justify_center()
             // The dialog keeps the height of its content.
@@ -1114,7 +1148,8 @@ impl RenderOnce for Scrim {
             // The scrim takes the presses: a control under a dialog does not get them.
             .occlude()
             .debug_selector(|| "modal-scrim".to_owned())
-            .child(self.dialog)
+            .child(self.dialog);
+        gpui::anchored().position(shell.origin).child(scrim)
     }
 }
 

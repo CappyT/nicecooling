@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, Focusable as _, KeyDownEvent, Pixels, Render,
-    SharedString, Window, div, px,
+    SharedString, Size, Window, container_query, div, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::slider::{SliderEvent, SliderState};
@@ -124,6 +124,8 @@ pub struct ScreenView {
     pub(crate) dashboards_focus: Option<gpui::FocusHandle>,
     /// The scroll position of the Dashboards screen.
     pub(crate) dashboards_scroll: gpui::ScrollHandle,
+    /// The size of the screen: the content area of the shell, as this frame laid it out.
+    pub(crate) size: Size<Pixels>,
     /// The bounds of the grid, as the last frame painted it.
     pub(crate) grid_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// The dim text that the title input of the Tile settings shows now.
@@ -235,6 +237,7 @@ impl ScreenView {
             chart_reads: 0,
             dashboards_focus: None,
             dashboards_scroll: gpui::ScrollHandle::new(),
+            size: Size::default(),
             grid_bounds: Rc::default(),
             tile_hint: None,
             channels: ChannelsUi::default(),
@@ -591,7 +594,22 @@ impl ScreenView {
 }
 
 impl Render for ScreenView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The screens draw after the layout of the shell, with the size that they have in this
+    /// frame. The size of the window does not tell it: with client-side decorations the
+    /// viewport holds the shadow too.
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        container_query(move |size, window, cx| {
+            view.update(cx, |this, cx| {
+                this.size = size;
+                this.render_page(window, cx).into_any_element()
+            })
+        })
+    }
+}
+
+impl ScreenView {
+    fn render_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.model.read(cx).page.clone();
         let p = Self::palette(cx);
         crate::screens::ui::dialog_frame(window, cx);
