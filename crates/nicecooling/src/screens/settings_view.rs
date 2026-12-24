@@ -508,7 +508,9 @@ impl ScreenView {
         };
         match self.settings_ui.pick_period(change, &history) {
             PeriodStep::Nothing => {}
-            PeriodStep::Sent(answer) => self.await_history(answer, cx),
+            PeriodStep::Sent(answer) => self
+                .model
+                .update(cx, |app, cx| app.await_history(answer, cx)),
             PeriodStep::Count(change) => {
                 let Some(before) = self.settings_ui.confirm.as_ref().map(|c| c.before) else {
                     return;
@@ -520,7 +522,8 @@ impl ScreenView {
                     let rows = count.await;
                     let _ = this.update(cx, |this, cx| {
                         if let Some(answer) = this.settings_ui.counted(change, rows, &history) {
-                            this.await_history(answer, cx);
+                            this.model
+                                .update(cx, |app, cx| app.await_history(answer, cx));
                         }
                         cx.notify();
                     });
@@ -556,7 +559,8 @@ impl ScreenView {
             return;
         };
         if let Some(answer) = self.settings_ui.confirm_delete(&history) {
-            self.await_history(answer, cx);
+            self.model
+                .update(cx, |app, cx| app.await_history(answer, cx));
         }
         cx.notify();
     }
@@ -567,7 +571,8 @@ impl ScreenView {
             return;
         };
         if let Some(answer) = self.settings_ui.confirm_period(&history) {
-            self.await_history(answer, cx);
+            self.model
+                .update(cx, |app, cx| app.await_history(answer, cx));
         }
         cx.notify();
     }

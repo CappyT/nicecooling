@@ -4,8 +4,6 @@
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
-use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
@@ -23,7 +21,6 @@ use crate::command::Command;
 use crate::dashboards::chart::{ChartEntry, ChartKey};
 use crate::history::notes::{all_notes, notes_between};
 use crate::history::query::{load_series, window_kind};
-use crate::history::request::{HistoryReply, NOT_RUNNING};
 use crate::history::views::ViewStore;
 use crate::history::{HistoryDb, OpenError};
 use crate::model::AppState;
@@ -33,7 +30,7 @@ use crate::screens::dashboards::DashboardsUi;
 use crate::screens::first_run::FirstRunUi;
 use crate::screens::graphs::GraphsUi;
 use crate::screens::history::{ChartData, HistoryUi};
-use crate::screens::history_tools::{Limit, ToolsUi, reply_notice};
+use crate::screens::history_tools::{Limit, ToolsUi};
 use crate::screens::leakshield::LeakshieldUi;
 use crate::screens::loops::LoopsUi;
 use crate::screens::profiles::ProfilesUi;
@@ -91,9 +88,6 @@ pub enum InputKey {
 }
 
 use crate::screens::history::{PROGRESS_DELAY, progress_due};
-
-/// The time between two looks for the reply of the history service thread.
-const REPLY_POLL: Duration = Duration::from_millis(100);
 
 type HistoryKey = (Vec<String>, crate::screens::history::Range, i64, i64);
 
@@ -183,8 +177,8 @@ pub struct ScreenView {
     store_reads: u64,
     /// The page of the last frame.
     last_page: Option<Page>,
-    /// The messages that the next frame shows over the window.
-    pub(crate) notices: Vec<Notice>,
+    /// The `history_changes` of the app model that this view knows.
+    history_changes: u64,
     /// The dim text that each password input of the group "Network" shows now.
     pub(crate) password_hints: HashMap<crate::screens::settings::NetworkField, String>,
     /// The focus of the Fields table of the Leakshield page: Up and Down move the selection.
@@ -302,7 +296,7 @@ impl ScreenView {
             settings_ui: SettingsUi::default(),
             store_reads: 0,
             last_page: None,
-            notices: Vec::new(),
+            history_changes: 0,
             password_hints: HashMap::new(),
             ls_focus: Some(cx.focus_handle()),
             groups_focus: Some(cx.focus_handle()),
@@ -394,8 +388,8 @@ impl ScreenView {
     }
 
     /// The messages that wait for the next frame.
-    pub fn notices(&self) -> &[Notice] {
-        &self.notices
+    pub fn notices(&self, cx: &App) -> Vec<Notice> {
+        self.model.read(cx).notices.clone()
     }
 
     /// Write the hidden sensors to the settings file.
@@ -685,41 +679,22 @@ impl ScreenView {
         .detach();
     }
 
-    /// Wait for the reply of the history service thread, then show the state after it.
-    pub(crate) fn await_history(&mut self, answer: Receiver<HistoryReply>, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let reply = loop {
-                match answer.try_recv() {
-                    Ok(reply) => break reply,
-                    Err(TryRecvError::Disconnected) => break Err(NOT_RUNNING.to_owned()),
-                    Err(TryRecvError::Empty) => {
-                        cx.background_executor().timer(REPLY_POLL).await;
-                    }
-                }
-            };
-            let _ = this.update(cx, |this, cx| {
-                let locale = this.model.read(cx).locale;
-                this.notices.extend(reply_notice(locale, &reply));
-                this.history_changed(cx);
-            });
-        })
-        .detach();
-    }
-
     /// A history operation ended: read the store again.
-    pub(crate) fn history_changed(&mut self, cx: &mut Context<Self>) {
+    fn history_changed(&mut self, cx: &mut Context<Self>) {
         if let Some(cache) = &mut self.history_cache {
             cache.stale = true;
         }
         // A read that started before the change can still hold the deleted rows.
         self.history_pending = None;
         self.read_history_store(cx);
-        cx.notify();
     }
 
     /// Show the messages that wait for a frame.
     fn show_notices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for notice in std::mem::take(&mut self.notices) {
+        let notices = self
+            .model
+            .update(cx, |app, _| std::mem::take(&mut app.notices));
+        for notice in notices {
             let kind = if notice.failure {
                 NotificationType::Error
             } else {
@@ -789,8 +764,12 @@ impl ScreenView {
             }
             self.last_page = Some(page.clone());
         }
+        let changes = self.model.read(cx).history_changes;
+        if std::mem::replace(&mut self.history_changes, changes) != changes {
+            self.history_changed(cx);
+        }
         // The messages draw in the layer of the root view. The window of a test can have none.
-        if !self.notices.is_empty() && window.root::<Root>().flatten().is_some() {
+        if !self.model.read(cx).notices.is_empty() && window.root::<Root>().flatten().is_some() {
             cx.defer_in(window, Self::show_notices);
         }
         crate::screens::ui::dialog_frame(window, cx);

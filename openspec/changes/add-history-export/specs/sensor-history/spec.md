@@ -517,6 +517,17 @@ While an export, a delete, a prune after a change of a period or a compaction ru
 - **WHEN** a range delete runs and the user makes a secondary click in the chart
 - **THEN** "Add note here" is off with the text "A history operation is running."
 
+### Requirement: History operation while the window is closed
+A history operation SHALL go on while the window is closed and the app is in the tray. The next window SHALL show the progress and "Cancel" of an export that runs. It SHALL show each message that came while no window was open.
+
+#### Scenario: Window closed during an export
+- **WHEN** an export runs, and the user closes the window and opens it again
+- **THEN** the History screen shows the progress of this export with "Cancel"
+
+#### Scenario: Failure while the window is closed
+- **WHEN** an export fails while the window is closed
+- **THEN** the next window shows "The file cannot be written" with the path and the error text
+
 ### Requirement: Schema version of the database
 The service thread, which records the Samples, SHALL bring a database of schema version 1 to version 2 when it opens the file, and SHALL keep every row. A read of a version 1 database SHALL NOT change the file. The app SHALL NOT write a database with a schema version above 2. It SHALL then record nothing and draw no chart from that file. The History screen SHALL then show the database error state with the text "The history database is from a newer version of nicecooling." and the path.
 

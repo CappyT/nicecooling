@@ -333,11 +333,21 @@ impl Desk {
     pub fn reopen(&mut self, cx: &mut TestAppContext) {
         self.visual.update(|window, _| window.remove_window());
         cx.run_until_parked();
+        self.open_again(cx);
+    }
+
+    /// Open a new window after the old one closed, and draw it.
+    pub fn open_again(&mut self, cx: &mut TestAppContext) {
+        self.window_again(cx);
+        self.resize(1100., 700.);
+    }
+
+    /// Open a new window and run no task.
+    pub fn window_again(&mut self, cx: &mut TestAppContext) {
         let (window, screens, frame) = new_window(cx, &self.model, &self.commands);
         self.screens = screens;
         self.frame = frame;
         self.visual = VisualTestContext::from_window(window, cx);
-        self.resize(1100., 700.);
     }
 
     /// Run `f` on the view of the screens.

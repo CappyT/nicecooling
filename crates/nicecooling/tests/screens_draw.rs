@@ -964,11 +964,12 @@ fn the_history_card_and_dialogs_draw_in_both_themes(cx: &mut TestAppContext) {
             .unwrap();
         draw(cx);
         open(cx, Page::History);
+        let running = Some(ExportRunning::default());
+        cx.update(|cx| model.update(cx, |app, _| app.history_export = running));
         window
             .update(cx, |view, _, cx| {
                 view.history_ui().selected = vec!["nct6798_temp1".into(), "nct6798_pwm6".into()];
                 view.tools_ui().menu_open = true;
-                view.tools_ui().running = Some(ExportRunning::default());
                 cx.notify();
             })
             .unwrap();
@@ -976,7 +977,6 @@ fn the_history_card_and_dialogs_draw_in_both_themes(cx: &mut TestAppContext) {
         window
             .update(cx, |view, _, cx| {
                 view.tools_ui().menu_open = false;
-                view.tools_ui().running = None;
                 view.open_export(cx);
             })
             .unwrap();

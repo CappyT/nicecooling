@@ -41,7 +41,6 @@ pub struct ToolsUi {
     pub menu_open: bool,
     pub export: Option<ExportUi>,
     pub delete: Option<DeleteUi>,
-    pub running: Option<ExportRunning>,
 }
 
 /// The open dialog of the View menu. The name is the text of its input.

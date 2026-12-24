@@ -1,10 +1,7 @@
 //! The window of the menu "Chart" and its dialogs.
 
-use std::fs::File;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::Duration;
+use std::path::Path;
+use std::sync::atomic::Ordering;
 
 use gpui::prelude::*;
 use gpui::{
@@ -17,10 +14,8 @@ use gpui_component::switch::Switch;
 use gpui_component::{Disableable as _, h_flex, v_flex};
 
 use crate::app::now_us;
-use crate::history::HistoryDb;
-use crate::history::csv::system_offset;
 use crate::history::delete::count_range;
-use crate::history::export::{Export, ExportError, holds_samples, proposed_name};
+use crate::history::export::holds_samples;
 use crate::history::request::{HistoryHandle, HistoryRequest};
 use crate::history::views::{SaveError, ViewStore, views_path};
 use crate::icons::{NcIcon, icon};
@@ -30,11 +25,11 @@ use crate::screens::controls::act;
 use crate::screens::history::{HistoryModel, HistoryState, SeriesModel, series_color};
 use crate::screens::history_image::{self, PLOT_WIDTH};
 use crate::screens::history_tools::{
-    AxesDialog, AxesUi, ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning,
-    ExportUi, Limit, NoteDialog, NoteUi, NotesDialog, StylePopover, StyleUi, ViewCommand,
-    ViewDialog, ViewDialogModel, ViewMenu, add_note_entry, axes_dialog, chart_menu,
-    confirm_view_dialog, delete_data_dialog, export_dialog, export_notice, export_row,
-    image_notice, note_dialog, notes_dialog, save_view, shown_columns, style_popover, view_dialog,
+    AxesDialog, AxesUi, ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportUi, Limit,
+    NoteDialog, NoteUi, NotesDialog, StylePopover, StyleUi, ViewCommand, ViewDialog,
+    ViewDialogModel, ViewMenu, add_note_entry, axes_dialog, chart_menu, confirm_view_dialog,
+    delete_data_dialog, export_dialog, export_row, note_dialog, notes_dialog, save_view,
+    shown_columns, style_popover, view_dialog,
 };
 use crate::screens::settings::StoreState;
 use crate::screens::settings_view::{delete_dialog, read_count};
@@ -43,9 +38,6 @@ use crate::screens::ui::{
     with_popover, with_popover_in_window,
 };
 use crate::tokens::Palette;
-
-/// The time between two looks at the progress of an export.
-const PROGRESS_POLL: Duration = Duration::from_millis(100);
 
 /// A command of a menu. A command that is off shows its reason under its name.
 pub(crate) fn menu_item(
@@ -222,15 +214,17 @@ impl ScreenView {
     }
 
     /// The write of the Views file failed. The menu and the dialog show every other reason.
-    fn show_save_error(&mut self, result: Result<(), SaveError>, cx: &App) {
+    fn show_save_error(&mut self, result: Result<(), SaveError>, cx: &mut Context<Self>) {
         if let Err(SaveError::Io(error)) = result {
             let path = self.view_store(cx).path().unwrap_or(Path::new(""));
             let text = format!("{}: {error}", path.display());
-            self.notices.push(Notice {
-                title: self.model.read(cx).locale.tr("history.file_error"),
+            let title = self.model.read(cx).locale.tr("history.file_error");
+            let notice = Notice {
+                title,
                 text,
                 failure: true,
-            });
+            };
+            self.model.update(cx, |app, cx| app.notice(notice, cx));
         }
     }
 
@@ -348,12 +342,12 @@ impl ScreenView {
         match self.add_note_entry(cx).1 {
             None => self.open_note(NoteUi::new(t), cx),
             Some(reason) => {
-                self.notices.push(Notice {
+                let notice = Notice {
                     title: reason,
                     text: String::new(),
                     failure: false,
-                });
-                cx.notify();
+                };
+                self.model.update(cx, |app, cx| app.notice(notice, cx));
             }
         }
     }
@@ -388,7 +382,8 @@ impl ScreenView {
             return false;
         }
         let answer = history.send(request, None);
-        self.await_history(answer, cx);
+        self.model
+            .update(cx, |app, cx| app.await_history(answer, cx));
         cx.notify();
         true
     }
@@ -1001,41 +996,41 @@ impl ScreenView {
         .into_any_element()
     }
 
+    /// "Export": ask for the file, then write it in the background.
+    pub fn start_export(&mut self, cx: &mut Context<Self>) {
+        let Some((export, plan)) = self
+            .tools
+            .export
+            .as_ref()
+            .and_then(|export| Some((export.clone(), export.plan()?)))
+        else {
+            return;
+        };
+        let history = self.model.read(cx).history.as_ref();
+        let Some(guard) = history.and_then(HistoryHandle::begin) else {
+            return;
+        };
+        self.tools.export = None;
+        self.model.update(cx, |app, cx| {
+            app.export_history(export, plan, guard, cx);
+        });
+        cx.notify();
+    }
+
     /// "Save as image": ask for the file, then draw the chart in the background.
     pub fn save_image(&mut self, cx: &mut Context<Self>) {
         let data = self.history_data(cx);
-        let model = self.with_input(cx, |input| {
+        let chart = self.with_input(cx, |input| {
             HistoryModel::build(input, &self.history, &data, now_s(), PLOT_WIDTH)
         });
-        if model.state != HistoryState::Ready {
+        if chart.state != HistoryState::Ready {
             return;
         }
-        let locale = self.model.read(cx).locale;
-        let title = history_image::title(locale, &self.history);
+        let title = history_image::title(self.model.read(cx).locale, &self.history);
         let palette = Self::palette(cx);
-        let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let name = history_image::image_name(model.window);
-        let file = cx.prompt_for_new_path(&home, Some(&name));
-        cx.spawn(async move |this, cx| {
-            let (path, result) = match file.await {
-                Ok(Ok(Some(path))) => {
-                    let target = path.clone();
-                    let write = cx.background_executor().spawn(async move {
-                        let svg = history_image::svg(&model, &title, locale, &palette);
-                        history_image::write(&target, &history_image::png(&svg)?)
-                    });
-                    (path, write.await)
-                }
-                Ok(Err(error)) => (home, Err(std::io::Error::other(error))),
-                // The user closed the file dialog.
-                _ => return,
-            };
-            let _ = this.update(cx, |this, cx| {
-                this.notices.push(image_notice(locale, &path, &result));
-                cx.notify();
-            });
-        })
-        .detach();
+        self.model.update(cx, |app, cx| {
+            app.save_history_image(chart, title, palette, cx);
+        });
     }
 
     /// "Delete data": open the dialog for the shown range and count its rows.
@@ -1094,14 +1089,18 @@ impl ScreenView {
             return;
         };
         if let Some(answer) = self.tools.confirm_delete(&history) {
-            self.await_history(answer, cx);
+            self.model
+                .update(cx, |app, cx| app.await_history(answer, cx));
         }
         cx.notify();
     }
 
     /// The row under the toolbar while an export runs.
     pub(crate) fn export_progress(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
-        let row = export_row(self.model.read(cx).locale, self.tools.running.as_ref()?);
+        let row = {
+            let app = self.model.read(cx);
+            export_row(app.locale, app.history_export.as_ref()?)
+        };
         let view = cx.entity();
         Some(
             h_flex()
@@ -1126,8 +1125,8 @@ impl ScreenView {
                 .child(
                     Self::small_button("history-export-stop", row.cancel, None).on_click(act(
                         &view,
-                        |this, _, _| {
-                            if let Some(running) = &this.tools.running {
+                        |this, _, cx| {
+                            if let Some(running) = &this.model.read(cx).history_export {
                                 running.cancel.store(true, Ordering::Relaxed);
                             }
                         },
@@ -1164,102 +1163,6 @@ impl ScreenView {
                     open.holds_samples = Some(holds);
                     cx.notify();
                 }
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// "Export": ask for the file, then write it in the background.
-    pub fn start_export(&mut self, cx: &mut Context<Self>) {
-        let app = self.model.read(cx);
-        let locale = app.locale;
-        let (Some(history), Some(database)) = (app.history.clone(), app.history_path.clone())
-        else {
-            return;
-        };
-        let Some((export, plan)) = self
-            .tools
-            .export
-            .as_ref()
-            .and_then(|export| Some((export.clone(), export.plan()?)))
-        else {
-            return;
-        };
-        let Some(guard) = history.begin() else {
-            return;
-        };
-        self.tools.export = None;
-        let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let name = proposed_name(plan.range, &system_offset, "csv");
-        let file = cx.prompt_for_new_path(&home, Some(&name));
-        cx.spawn(async move |this, cx| {
-            let path = match file.await {
-                Ok(Ok(Some(path))) => path,
-                Ok(Err(error)) => {
-                    drop(guard);
-                    let _ = this.update(cx, |this, cx| {
-                        let failed = Err(ExportError::File(std::io::Error::other(error)));
-                        this.notices.extend(export_notice(locale, &home, &failed));
-                        cx.notify();
-                    });
-                    return;
-                }
-                // The user closed the file dialog.
-                _ => {
-                    drop(guard);
-                    let _ = this.update(cx, |_, cx| cx.notify());
-                    return;
-                }
-            };
-            let running = ExportRunning::default();
-            let percent = Arc::new(AtomicU8::new(0));
-            let _ = this.update(cx, |this, cx| {
-                this.tools.running = Some(running.clone());
-                cx.notify();
-            });
-            let mut write = cx.background_executor().spawn({
-                let (percent, path) = (percent.clone(), path.clone());
-                async move {
-                    let db = HistoryDb::open_reader(&database)
-                        .map_err(|error| ExportError::File(std::io::Error::other(error)))?;
-                    let Some(db) = db else {
-                        return Err(ExportError::Store(rusqlite::Error::QueryReturnedNoRows));
-                    };
-                    Export {
-                        db: &db,
-                        columns: &export.columns,
-                        plan: &plan,
-                        offset: &system_offset,
-                        guard,
-                    }
-                    .run(
-                        &path,
-                        |part| File::create(part),
-                        &mut |value| percent.store(value, Ordering::Relaxed),
-                        &running.cancel,
-                    )
-                }
-            });
-            let result = loop {
-                let tick = cx.background_executor().timer(PROGRESS_POLL);
-                match futures_util::future::select(&mut write, tick).await {
-                    futures_util::future::Either::Left((result, _)) => break result,
-                    futures_util::future::Either::Right(_) => {
-                        let _ = this.update(cx, |this, cx| {
-                            if let Some(running) = &mut this.tools.running {
-                                running.percent = percent.load(Ordering::Relaxed);
-                                cx.notify();
-                            }
-                        });
-                    }
-                }
-            };
-            let _ = this.update(cx, |this, cx| {
-                this.tools.running = None;
-                this.notices.extend(export_notice(locale, &path, &result));
-                this.read_history_store(cx);
-                cx.notify();
             });
         })
         .detach();

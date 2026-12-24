@@ -26,7 +26,7 @@ const SENSORS: [&str; 2] = ["nct6798_temp1", "nct6798_pwm6"];
 
 struct Rig {
     desk: Desk,
-    _dir: Dir,
+    dir: Dir,
     _requests: HistoryRequests,
 }
 
@@ -69,7 +69,7 @@ impl Rig {
         desk.draw();
         Self {
             desk,
-            _dir: dir,
+            dir,
             _requests: requests,
         }
     }
@@ -193,8 +193,7 @@ fn history_controls_fit_in_each_language_at_1100_px(cx: &mut TestAppContext) {
     for language in LANGUAGES {
         let mut rig = Rig::open(cx, "fit-history", language);
         let desk = &mut rig.desk;
-        desk.view(|view, _| view.tools_ui().running = Some(ExportRunning::default()));
-        desk.draw();
+        desk.app(|app| app.history_export = Some(ExportRunning::default()));
         fits(desk, "screen-scroll", &TOOLBAR, language);
         fits(desk, "screen-scroll", &["history-export-stop"], language);
         let narrow = widths(desk, &TOOLBAR);
@@ -293,4 +292,83 @@ fn popovers_of_the_chart_stay_in_the_window(cx: &mut TestAppContext) {
     inside(desk, "history-add-note");
     desk.click("history-add-note");
     assert!(desk.find("modal-dialog").is_some());
+}
+
+/// The number of the messages over the window.
+fn messages(desk: &mut Desk) -> usize {
+    use gpui_component::WindowExt as _;
+    desk.visual
+        .update(|window, cx| window.notifications(cx).len())
+}
+
+#[gpui::test]
+fn export_goes_on_while_the_window_is_closed(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "export-window", Language::English);
+    let file = rig.dir.path().join("out.csv");
+    let start = |rig: &mut Rig, cx: &mut TestAppContext, file: PathBuf| {
+        rig.desk.view(|view, cx| view.open_export(cx));
+        rig.desk.draw();
+        rig.desk.view(|view, cx| view.start_export(cx));
+        cx.simulate_new_path_selection(move |_| Some(file));
+    };
+
+    // The export of a closed window ends, and the next window shows its message.
+    start(&mut rig, cx, file.clone());
+    rig.desk.visual.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(file.exists());
+    assert_eq!(rig.desk.model.read_with(cx, |app, _| app.notices.len()), 1);
+    rig.desk.open_again(cx);
+    assert_eq!(messages(&mut rig.desk), 1);
+    assert_eq!(rig.desk.model.read_with(cx, |app, _| app.notices.len()), 0);
+
+    // So does the message of a failure.
+    let bad = rig.dir.path().join("none/out.csv");
+    start(&mut rig, cx, bad);
+    rig.desk.visual.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    let notice = rig
+        .desk
+        .model
+        .read_with(cx, |app, _| app.notices[0].clone());
+    assert_eq!(notice.title, "The file cannot be written");
+    assert!(notice.failure);
+    rig.desk.open_again(cx);
+    assert_eq!(messages(&mut rig.desk), 1);
+}
+
+#[gpui::test]
+fn new_window_shows_the_export_and_cancels_it(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "export-cancel", Language::English);
+    let file = rig.dir.path().join("out.csv");
+    let picked = file.clone();
+    rig.desk.view(|view, cx| view.open_export(cx));
+    rig.desk.draw();
+    rig.desk.view(|view, cx| view.start_export(cx));
+    cx.simulate_new_path_selection(move |_| Some(picked));
+    let model = rig.desk.model.clone();
+    // Stop at the point where the export runs and its file is not written yet.
+    while model.read_with(cx, |app, _| app.history_export.is_none()) {
+        assert!(cx.executor().tick(), "the export starts");
+    }
+    let running = model.read_with(cx, |app, _| app.history_export.clone());
+    let cancel = running.unwrap().cancel;
+    rig.desk.visual.update(|window, _| window.remove_window());
+    rig.desk.window_again(cx);
+    rig.desk
+        .visual
+        .update(|window, cx| window.draw(cx).clear(cx));
+    let button = rig.desk.at("history-export-stop").center();
+    rig.desk
+        .visual
+        .simulate_click(button, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(!file.exists());
+    let left = model.read_with(cx, |app, _| {
+        (app.history_export.is_some(), app.notices.len())
+    });
+    assert_eq!(left, (false, 0), "a cancel shows no message");
+    let busy = model.read_with(cx, |app, _| app.history.as_ref().unwrap().busy());
+    assert!(!busy);
 }

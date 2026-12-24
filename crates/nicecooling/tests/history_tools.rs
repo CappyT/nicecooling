@@ -587,7 +587,7 @@ fn export_writes_the_file_that_the_user_picks(cx: &mut gpui::TestAppContext) {
     assert_eq!(text.lines().count(), 601);
     assert!(text.starts_with("time,a (°C),b (°C)\n"), "{}", &text[..40]);
     assert!(!screen.handle.busy());
-    let notices = screen.update(cx, |view, _| view.notices().to_vec());
+    let notices = screen.update(cx, |view, cx| view.notices(cx));
     assert_eq!(notices[0].title, "Exported 600 rows");
     cx.update(|cx| cx.quit());
 }
@@ -1283,7 +1283,7 @@ fn save_as_image_writes_the_file_that_the_user_picks(cx: &mut gpui::TestAppConte
     cx.simulate_new_path_selection(move |_| Some(picked));
     screen.draw(cx);
     assert!(std::fs::read(&file).unwrap().starts_with(b"\x89PNG"));
-    let notices = screen.update(cx, |view, _| view.notices().to_vec());
+    let notices = screen.update(cx, |view, cx| view.notices(cx));
     assert_eq!(notices[0].title, "Image saved");
     cx.update(|cx| cx.quit());
 }

@@ -9,6 +9,7 @@ pub mod daemon_client;
 pub mod dashboards;
 pub mod graphs;
 pub mod history;
+pub mod history_tasks;
 pub mod i18n;
 pub mod icons;
 pub mod instance;

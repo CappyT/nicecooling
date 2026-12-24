@@ -18,7 +18,8 @@ use crate::i18n::{Language, Locale};
 use crate::model::{AppState, DaemonEvent, Link, Severity};
 use crate::mqtt::client::{MqttHandle, MqttStatus};
 use crate::screens::graph_editor::EditorUi;
-use crate::screens::{Feedback, WriteOutcome};
+use crate::screens::history_tools::ExportRunning;
+use crate::screens::{Feedback, Notice, WriteOutcome};
 use crate::shell::{Page, ShellModel};
 use crate::shell_view::ShellView;
 
@@ -76,6 +77,12 @@ pub struct AppModel {
     pub history_path: Option<std::path::PathBuf>,
     /// The requests to the history service thread, the only writer of that database.
     pub history: Option<HistoryHandle>,
+    /// The export that runs. It goes on while the window is closed.
+    pub history_export: Option<ExportRunning>,
+    /// It goes up when a history operation ends: the screens then read the store again.
+    pub history_changes: u64,
+    /// The messages that no window has shown yet.
+    pub notices: Vec<Notice>,
     pub settings: SettingsStore,
     pub dashboards: DashboardStore,
     /// What the Graph service shows. `None` in a test that runs without the service.
@@ -117,6 +124,9 @@ impl AppModel {
             down_since_us: None,
             history_path: Some(crate::services::history_path()),
             history: None,
+            history_export: None,
+            history_changes: 0,
+            notices: Vec::new(),
             settings: SettingsStore::default(),
             dashboards: DashboardStore::default(),
             graph_view: None,
