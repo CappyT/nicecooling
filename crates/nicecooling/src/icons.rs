@@ -19,7 +19,7 @@ macro_rules! icons {
             pub const ALL: &[NcIcon] = &[$(NcIcon::$name,)*];
 
             /// The asset path and the SVG.
-            fn file(self) -> (&'static str, &'static [u8]) {
+            pub(crate) fn file(self) -> (&'static str, &'static [u8]) {
                 match self {
                     $(Self::$name => (
                         concat!("nc/", $file, ".svg"),

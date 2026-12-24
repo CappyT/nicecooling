@@ -1,0 +1,281 @@
+//! The image of the History chart.
+
+mod support;
+
+use nicecooling::history::notes::Note;
+use nicecooling::history::query::{ChartPoint, Resolution, SeriesData};
+use nicecooling::history::views::SeriesColor;
+use nicecooling::i18n::EN;
+use nicecooling::model::{AlarmRecord, AppState, Outcome, Response, Severity};
+use nicecooling::screens::history::{ChartData, HistoryModel, HistoryUi, Range};
+use nicecooling::screens::history_image::{svg, title};
+use nicecooling::screens::{Feedback, ScreenInput};
+use nicecooling::tokens::Palette;
+use support::fixtures::full;
+
+const T0: i64 = 1_800_000_000;
+const HOUR: i64 = 3600;
+
+/// The model of the hour that ends at `T0`. Each selected sensor has the values 30 and 31, with a
+/// gap in the middle of the hour.
+fn model_of(ui: &HistoryUi, state: &AppState, resolution: Resolution) -> HistoryModel {
+    let point = |t: i64, mean: f64| ChartPoint {
+        t: T0 - HOUR + t,
+        mean,
+        min: mean - 0.5,
+        max: mean + 0.5,
+    };
+    let data = ui.selected.iter().map(|id| SeriesData {
+        sensor: id.clone(),
+        unit: "degC".into(),
+        resolution,
+        segments: vec![
+            vec![point(0, 30.0), point(1000, 31.0)],
+            vec![point(2000, 31.0), point(HOUR, 30.0)],
+        ],
+    });
+    let feedback = Feedback::default();
+    let input = ScreenInput {
+        state,
+        now_us: T0 as u64 * 1_000_000,
+        locale: EN,
+        down_since_us: None,
+        feedback: &feedback,
+    };
+    HistoryModel::build(&input, ui, &ChartData::Loaded(data.collect()), T0, 1680)
+}
+
+fn selecting(sensors: &[&str]) -> HistoryUi {
+    let mut ui = HistoryUi {
+        range: Range::Hour,
+        ..HistoryUi::default()
+    };
+    for sensor in sensors {
+        ui.toggle_sensor(sensor);
+    }
+    ui
+}
+
+const FOUR: [&str; 4] = ["nct6798_temp1", "k10temp_tctl", "nct6798_pwm6", "s1"];
+
+fn light() -> Palette {
+    Palette::new(false)
+}
+
+fn document(ui: &HistoryUi) -> String {
+    let model = model_of(ui, &full(), Resolution::Samples);
+    svg(&model, &title(EN, ui), EN, &light())
+}
+
+/// The number of elements of a class.
+fn count(svg: &str, class: &str) -> usize {
+    svg.matches(&format!("class=\"{class}\"")).count()
+}
+
+/// The lines of the document that hold `part`.
+fn lines<'a>(svg: &'a str, part: &str) -> Vec<&'a str> {
+    svg.lines().filter(|line| line.contains(part)).collect()
+}
+
+#[test]
+fn svg_is_1920_by_1080() {
+    let svg = document(&selecting(&FOUR));
+    assert!(
+        svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1920\" height=\"1080\"")
+    );
+    // One chart is 868 px high: its plot is 820 px, from 48 + 64 + 24 px on.
+    let two = selecting(&FOUR[..1]);
+    let svg = document(&two);
+    assert!(svg.contains("class=\"chart\" transform=\"translate(120 136)\""));
+    assert!(svg.contains("0.00,820.00 1680.00,820.00"));
+}
+
+#[test]
+fn svg_title_is_the_view_name() {
+    let mut ui = selecting(&FOUR);
+    ui.view = Some(ui.as_view("Loop temperatures", &full()));
+    let svg = document(&ui);
+    let title = lines(&svg, "class=\"title\"");
+    assert!(title[0].contains(">Loop temperatures<"), "{title:?}");
+    assert_eq!(lines(&svg, " to 20").len(), 1, "the range");
+}
+
+#[test]
+fn svg_title_is_history_without_a_view() {
+    assert!(document(&selecting(&FOUR)).contains(">History</text>"));
+}
+
+#[test]
+fn svg_has_one_line_and_one_legend_row_for_each_shown_series() {
+    let svg = document(&selecting(&FOUR));
+    // Each Series has a line on both sides of its gap.
+    assert_eq!(count(&svg, "series"), 4 * 2);
+    assert_eq!(count(&svg, "legend"), 4);
+    assert!(svg.contains(">Water temperature (°C), min 29.5, max 31.5</text>"));
+}
+
+#[test]
+fn hidden_series_is_not_in_the_svg() {
+    let mut ui = selecting(&FOUR);
+    ui.toggle_series("nct6798_temp1");
+    let svg = document(&ui);
+    assert_eq!(count(&svg, "series"), 3 * 2);
+    assert_eq!(count(&svg, "legend"), 3);
+    assert!(!svg.contains("Water temperature"));
+}
+
+fn note(t: i64, text: &str) -> Note {
+    Note {
+        id: t,
+        t,
+        text: text.into(),
+    }
+}
+
+#[test]
+fn svg_has_fill_band_gap_marker_and_note() {
+    let mut ui = selecting(&FOUR[..1]);
+    ui.setup_mut(FOUR[0]).fill = true;
+    ui.notes = vec![note(T0 - 60, "Fan curve changed")];
+    let mut state = full();
+    state.snapshot.alarm_history = vec![AlarmRecord {
+        instance: "a1".into(),
+        event: "leakshield.leak-alarm".into(),
+        severity: Severity::Alarm,
+        source: "s".into(),
+        response: Response::Notify,
+        raised_us: (T0 - 600) as u64 * 1_000_000,
+        cleared_us: None,
+        outcome: Outcome::None,
+        closed_by_restart: false,
+        details: Default::default(),
+    }];
+    let model = model_of(&ui, &state, Resolution::Minutes);
+    let svg = svg(&model, "History", EN, &light());
+    let areas = lines(&svg, "class=\"area\"");
+    let with = |opacity: &str| areas.iter().filter(|area| area.contains(opacity)).count();
+    assert_eq!((with("\"0.100\""), with("\"0.200\"")), (2, 2));
+    assert_eq!(count(&svg, "gap"), 1);
+    assert!(svg.contains(">No data: the app did not run</text>"));
+    assert_eq!(count(&svg, "marker"), 1);
+    assert_eq!(count(&svg, "note"), 1);
+    // The Note is near the right edge: its text is at the left of its line.
+    let text = lines(&svg, ">Fan curve changed<");
+    assert!(text[0].contains("text-anchor=\"end\""), "{text:?}");
+}
+
+#[test]
+fn note_text_is_cut_at_40_characters() {
+    let mut ui = selecting(&FOUR[..1]);
+    ui.notes = vec![
+        note(T0 - 3000, &"x".repeat(60)),
+        note(T0 - 2000, &"y".repeat(40)),
+    ];
+    let svg = document(&ui);
+    assert!(svg.contains(&format!(">{}...</text>", "x".repeat(40))));
+    assert!(svg.contains(&format!(">{}</text>", "y".repeat(40))));
+}
+
+/// The fill of the ground: the first rectangle.
+fn ground(svg: &str) -> &str {
+    let rect = lines(svg, "<rect width=\"1920\"")[0];
+    &rect[rect.find('#').unwrap()..][..7]
+}
+
+#[test]
+fn dark_palette_gives_the_dark_background() {
+    let model = model_of(&selecting(&FOUR), &full(), Resolution::Samples);
+    let of = |p: &Palette| svg(&model, "History", EN, p);
+    let (light, dark) = (of(&Palette::new(false)), of(&Palette::new(true)));
+    assert_eq!(ground(&light), "#ffffff");
+    let dark = u8::from_str_radix(&ground(&dark)[1..3], 16).unwrap();
+    assert!(dark < 0x60, "{dark:x}");
+}
+
+#[test]
+fn svg_custom_color_is_the_same_in_both_palettes() {
+    let mut ui = selecting(&FOUR);
+    ui.setup_mut(FOUR[1]).color = Some(SeriesColor::Custom(0x3A_944A));
+    let model = model_of(&ui, &full(), Resolution::Samples);
+    for dark in [false, true] {
+        let svg = svg(&model, "History", EN, &Palette::new(dark));
+        // Two lines and the color mark.
+        assert_eq!(svg.matches("stroke=\"#3a944a\"").count(), 3);
+    }
+}
+
+#[test]
+fn svg_text_is_escaped() {
+    let mut state = full();
+    let sensor = state.snapshot.sensors.get_mut(FOUR[0]).unwrap();
+    sensor.name = "<b>\"A\" & B\u{1}".into();
+    let model = model_of(&selecting(&FOUR[..1]), &state, Resolution::Samples);
+    let svg = svg(&model, "a < b", EN, &light());
+    assert!(svg.contains(">a &lt; b</text>"));
+    assert!(svg.contains("&lt;b&gt;&quot;A&quot; &amp; B  (°C)"));
+    assert!(!svg.contains('\u{1}'));
+}
+
+#[test]
+fn svg_has_no_cursor_line() {
+    let mut ui = selecting(&FOUR);
+    let without = document(&ui);
+    ui.cursor = Some(T0 - 60);
+    assert_eq!(document(&ui), without);
+}
+
+#[test]
+fn svg_asks_for_the_font_list() {
+    assert!(
+        document(&selecting(&FOUR)).contains("font-family=\"Adwaita Sans, Inter, sans-serif\"")
+    );
+}
+
+#[test]
+fn svg_legend_has_4_columns_at_most() {
+    let sensors: Vec<String> = (0..9).map(|i| format!("s{i}")).collect();
+    let sensors: Vec<&str> = sensors.iter().map(String::as_str).collect();
+    let svg = document(&selecting(&sensors));
+    let places: Vec<(String, String)> = lines(&svg, "class=\"legend\"")
+        .iter()
+        .map(|line| {
+            let of = |name: &str| {
+                let start = line.find(name).unwrap() + name.len();
+                line[start..].split('"').next().unwrap().to_owned()
+            };
+            (of(" x=\""), of(" y=\""))
+        })
+        .collect();
+    assert_eq!(places.len(), 9);
+    let mut columns: Vec<&String> = places.iter().map(|place| &place.0).collect();
+    columns.sort();
+    columns.dedup();
+    assert_eq!(columns.len(), 4);
+    // The rows fill the first line from the left, then the next line.
+    assert_eq!(places[3].1, places[0].1);
+    assert_ne!(places[4].1, places[0].1);
+    assert_eq!(places[4].0, places[0].0);
+    // A long name truncates and the numbers stay.
+    let mut state = full();
+    let sensor = state.snapshot.sensors.get_mut(FOUR[0]).unwrap();
+    sensor.name = "A very long name of a sensor on the radiator".into();
+    let model = model_of(&selecting(&FOUR[..1]), &state, Resolution::Samples);
+    let svg = plain_svg(&model);
+    assert!(svg.contains("... (°C), min 29.5, max 31.5</text>"));
+}
+
+fn plain_svg(model: &HistoryModel) -> String {
+    svg(model, "History", EN, &light())
+}
+
+#[test]
+fn fixed_limits_cut_the_line_in_the_svg() {
+    let mut ui = selecting(&FOUR[..1]);
+    ui.limits.insert("degC".into(), (20.0, 30.5));
+    let svg = document(&ui);
+    let series = lines(&svg, "class=\"series\"");
+    // From 30 up to 30.5, which is the upper edge in the middle of the first run.
+    let x = 500.0 / 3600.0 * 1680.0;
+    assert!(series[0].contains(&format!(" {x:.2},0.00\"")), "{series:?}");
+    assert!(!series.iter().any(|line| line.contains(",-")));
+}

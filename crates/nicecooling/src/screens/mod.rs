@@ -17,6 +17,7 @@ pub mod graphs;
 pub mod graphs_view;
 mod handlers;
 pub mod history;
+pub mod history_image;
 pub mod history_layout;
 pub mod history_tools;
 mod history_tools_view;
