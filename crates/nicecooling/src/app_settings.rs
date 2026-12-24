@@ -5,6 +5,7 @@ use std::io::Write as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -135,11 +136,13 @@ impl AppSettings {
 /// and is created with `O_EXCL`: two writers never share it, a file `<name>.tmp` of the user
 /// stays, and `mode` (before the umask) holds at no moment wider. A settings file passes 0o666 and
 /// a file with a secret passes 0o600. A path that is a symbolic link writes to the target of the
-/// link, and the link stays a link.
+/// link, and the link stays a link. A write removes the temporary files that killed writers of the
+/// same file left.
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
     let path = link_target(path);
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(dir)?;
+    remove_leftovers(dir, &path);
     let (file, temporary) = create_temporary(&path, mode)?;
     if let Err(error) = fill_and_rename(file, &temporary, &path, bytes) {
         let _ = std::fs::remove_file(&temporary);
@@ -174,6 +177,36 @@ fn link_target(path: &Path) -> PathBuf {
         };
     }
     path
+}
+
+/// A temporary file lives for one write. After this time its writer is gone.
+const LEFTOVER_AGE: Duration = Duration::from_secs(60 * 60);
+
+/// Removes the files `.<name>.<pid>.<n>.tmp` of `path` that are older than `LEFTOVER_AGE`. An
+/// error does not stop the write.
+fn remove_leftovers(dir: &Path, path: &Path) {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return;
+    };
+    let is_temporary = |file: &str| {
+        file.strip_prefix('.')
+            .and_then(|rest| rest.strip_prefix(name))
+            .and_then(|rest| rest.strip_prefix('.'))
+            .and_then(|rest| rest.strip_suffix(".tmp"))
+            .and_then(|rest| rest.split_once('.'))
+            .is_some_and(|(pid, n)| pid.parse::<u32>().is_ok() && n.parse::<u32>().is_ok())
+    };
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = || {
+            entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .is_ok_and(|time| time.elapsed().is_ok_and(|age| age > LEFTOVER_AGE))
+        };
+        if entry.file_name().to_str().is_some_and(is_temporary) && old() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// A new file next to `path`, with a name that no other writer has.

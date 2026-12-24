@@ -97,3 +97,33 @@ fn a_relative_link_and_a_chain_of_links_reach_the_target() {
     assert!(config.join("second").is_symlink() && config.join("first").is_symlink());
     assert_eq!(names(&dotfiles), ["graphs.json"]);
 }
+
+/// A killed app leaves its temporary file. The next write of the same file removes it, and keeps
+/// a new one (another writer is at work) and every file with another name.
+#[test]
+fn a_write_removes_the_old_temporary_files_of_its_file() {
+    let dir = Dir::new("wa-leftover");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 60 * 60);
+    let add = |name: &str, time: Option<std::time::SystemTime>| {
+        let file = std::fs::File::create(dir.path().join(name)).unwrap();
+        if let Some(time) = time {
+            file.set_modified(time).unwrap();
+        }
+    };
+    add(".state.json.4294967295.0.tmp", Some(old));
+    add(".state.json.12.7.tmp", None);
+    add(".other.json.12.0.tmp", Some(old));
+    add(".state.json.notes.tmp", Some(old));
+    add("state.json.tmp", Some(old));
+    write_atomic(&dir.path().join("state.json"), b"{}", 0o666).unwrap();
+    assert_eq!(
+        names(dir.path()),
+        [
+            ".other.json.12.0.tmp",
+            ".state.json.12.7.tmp",
+            ".state.json.notes.tmp",
+            "state.json",
+            "state.json.tmp"
+        ]
+    );
+}
