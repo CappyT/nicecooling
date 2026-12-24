@@ -139,7 +139,7 @@ A Tile with a sensor SHALL show a title: its own title of 1 to 40 characters, or
 - **THEN** the Tile shows the title "Radiator out"
 
 ### Requirement: Value format
-A Tile SHALL show its value with 0 to 3 decimals, as the Tile sets them, and with the unit text of its sensor. The number SHALL follow the number format of the app: a space groups the thousands, and Italian, German and French use a decimal comma. The default decimals of a new Tile SHALL be 1 for the units `degC`, `V`, `A`, `W` and `mbar/min`, and 0 for every other unit.
+A Tile SHALL show its value with 0 to 3 decimals, as the Tile sets them, and with the unit text of its sensor. The requirement "Number that is too wide" gives the one exception. The number SHALL follow the number format of the app: a space groups the thousands, and Italian, German and French use a decimal comma. The default decimals of a new Tile SHALL be 1 for the units `degC`, `V`, `A`, `W` and `mbar/min`, and 0 for every other unit.
 
 #### Scenario: One decimal
 - **WHEN** a Tile with 1 decimal shows a sensor in `degC` with the value 31.4
@@ -156,6 +156,47 @@ A Tile SHALL show its value with 0 to 3 decimals, as the Tile sets them, and wit
 #### Scenario: Italian
 - **WHEN** the language is Italian and a Tile with 1 decimal shows 31.4 in `degC`
 - **THEN** the Tile shows "31,4 °C"
+
+### Requirement: Number that is too wide
+When the number of a Tile does not fit with the decimals that the Tile sets, the Tile SHALL show it rounded to the highest count of decimals that fits. It fits in the inside width for a value and a bar, in the header line for a chart, and in the ring for a gauge. A value Tile with 2 rows or more SHALL put the unit under the number before it drops a decimal. The stored decimals SHALL NOT change.
+
+#### Scenario: Speed with 3 decimals
+- **WHEN** the window is 1100 px wide, the font is Adwaita Sans, and a value Tile of 2x1 with 3 decimals shows 2840 rpm
+- **THEN** the Tile shows "2 840.00 rpm" and its tooltip holds "2 840.000 rpm"
+
+#### Scenario: Pressure change with 3 decimals
+- **WHEN** a value Tile of the same size with 3 decimals shows -12.345 mbar/min
+- **THEN** the Tile shows "-12.3 mbar/min" and its tooltip holds "-12.345 mbar/min"
+
+#### Scenario: Wider window
+- **WHEN** the window of these two Tiles becomes 1920 px wide
+- **THEN** they show "2 840.000 rpm" and "-12.345 mbar/min"
+
+#### Scenario: Unit under the number
+- **WHEN** the window is 1100 px wide and a value Tile of 2x2 with 0 decimals shows 2840 rpm
+- **THEN** the Tile shows "2 840" in the numeral text style, with "rpm" under it
+
+### Requirement: Full value of a rounded number
+The tooltip and the accessible text SHALL show the number with all the decimals that the Tile sets, also when the Tile dropped decimals. The filled part of a ring or a bar and the limit state SHALL come from the value of the sensor, not from the rounded number.
+
+#### Scenario: Tooltip and accessible text
+- **WHEN** a value Tile "Pressure change" with 3 decimals has room for "-12.3 mbar/min" only, and the value is -12.345 mbar/min
+- **THEN** its tooltip and its accessible text hold "-12.345 mbar/min"
+
+#### Scenario: Limit state of a rounded number
+- **WHEN** the window is 1100 px wide and a value Tile of 2x1 with 3 decimals and the warning limit below -12.3 shows -12.345 mbar/min
+- **THEN** the Tile shows "-12.3 mbar/min" and is in the warning state
+
+### Requirement: Number that does not fit with 0 decimals
+When a number does not fit with 0 decimals, the Tile SHALL show it with 0 decimals in a smaller text size: the largest size at which it fits. A unit on the same line SHALL get smaller by the same factor. The Tile SHALL NOT cut the number, SHALL NOT end it with an ellipsis and SHALL NOT hide a digit before the decimal point. This is the one case in which a number does not have the size of its text style.
+
+#### Scenario: Eight digits
+- **WHEN** the window is 1100 px wide and a value Tile of 2x1 with 3 decimals shows 12345678 rpm
+- **THEN** the Tile shows "12 345 678 rpm" on one line in a smaller text size, inside the Tile, and its tooltip holds "12 345 678.000 rpm"
+
+#### Scenario: Number in a ring
+- **WHEN** the window is 1100 px wide and a gauge Tile of 2x2 shows 12345678 rpm
+- **THEN** "12 345 678" shows inside the ring in a smaller text size, and "rpm" keeps its size under it
 
 ### Requirement: Value Tile
 A value Tile SHALL show its title, the value of its sensor and the unit. The value and the unit SHALL be separate text runs. A value Tile with 2 rows or more SHALL show the number in the numeral text style. A value Tile with 1 row SHALL show it in the value text style.
@@ -809,6 +850,21 @@ Outside Edit mode, a click on a Tile with a sensor SHALL open History with that 
 #### Scenario: Tooltip
 - **WHEN** the pointer is over a Tile on "Water temperature" with the value 31.4 °C that arrived 1 s ago and the warning limit above 35
 - **THEN** the tooltip holds "Water temperature", "31.4 °C", "Warning limit: above 35.0 °C" and "1 s ago"
+
+### Requirement: Range and time span in the tooltip
+The tooltip of a gauge Tile and of a bar Tile SHALL also show the range, with the decimals of the Tile and the unit. The tooltip of a chart Tile SHALL also show the time span: with the text of the select "Time span" for the five choices, and in minutes for every other number.
+
+#### Scenario: Range in the tooltip
+- **WHEN** the pointer is over a gauge Tile or a bar Tile with 0 decimals and the range 0 to 450 on a sensor in `mbar`
+- **THEN** the tooltip holds "Range: 0 to 450 mbar"
+
+#### Scenario: Time span in the tooltip
+- **WHEN** the pointer is over a chart Tile of 60 minutes, and then over a chart Tile of 1440 minutes
+- **THEN** the first tooltip holds "Time span: 1 h" and the second one holds "Time span: 24 h"
+
+#### Scenario: Time span that is not a choice
+- **WHEN** the file gives a chart Tile a time span of 90 minutes and the pointer is over it
+- **THEN** the tooltip holds "Time span: 90 min"
 
 ### Requirement: Generator from a Loop
 The command "Create a Dashboard from this Loop" SHALL add one Dashboard for one Loop and select it. It SHALL be in the Loops screen for the selected Loop, and in the menu of "New Dashboard" as "From Loop '<name>'". The Dashboard SHALL have the name of the Loop. When a Dashboard has that name, the new name SHALL be the Loop name, a space and the lowest number from 2 up that makes it free. The Loop name SHALL be cut so that the whole name has 40 characters at most.

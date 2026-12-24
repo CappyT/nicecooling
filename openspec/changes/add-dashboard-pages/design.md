@@ -17,7 +17,7 @@ The app has these parts that this change builds on:
 
 The color and text style names of this document (`card`, `s1`, `fg`, `fg-dim`, `warning`, `warning-bg`, `warning-tint`, `alarm`, `alarm-bg`, `alarm-tint`, `track`, `border-strong`, `accent`, `caption`, `value`, `numeral`) are the tokens of `docs/ui/DESIGN.md`. A comp is an HTML mockup of a screen in `docs/ui/comps/`. The reference desktop is the machine of the owner with the reference Board and the Leakshield. "The vendor program" is aquasuite X.96: `proposal.md` names the feature study.
 
-The owner gave these decisions. Their record is [issue #89](https://github.com/CappyT/nicecooling/issues/89) of the repository `CappyT/nicecooling`, in its comments of 2026-11-25. This document cites them by number:
+The owner gave these decisions. Their record is [issue #89](https://github.com/CappyT/nicecooling/issues/89) of the repository `CappyT/nicecooling`, in its comments of 2026-11-25. The owner gave decisions 15 and 16 on 2026-12-24, with the approval of the screen files. This document cites them by number:
 
 1. Tiles on a cell grid of 12 columns. A Tile has a column span and a row span. Tiles do not overlap. No layers, no free pixel canvas.
 2. The fixed Overview stays as it is, and it stays the screen that opens on an Alarm. A page that the user builds has a name and an ordered list of Tiles.
@@ -33,6 +33,8 @@ The owner gave these decisions. Their record is [issue #89](https://github.com/C
 12. While the app connects at its start, the shell shows its text in place of the Dashboards screen, as on every screen (P10).
 13. The tooltip of a Tile shows on a hover only (P11).
 14. This change and `add-history-export` have no fixed order. The change that lands second adapts ("Order with the other changes").
+15. A Tile drops the decimals that do not fit, and its tooltip shows the full number (P7).
+16. The tooltip shows the range of a gauge and a bar and the time span of a chart (P7).
 
 The standing owner rules also hold. No command asks for a password. The app warns and never refuses a valid choice of the user. The app has no defense against another local user. Nothing new runs in the root daemon. A Tile limit is not an Alarm and runs no alarm response.
 
@@ -208,6 +210,36 @@ Rejected: a second source kind for the Duty of a Channel. It needs a second pick
 - Range of a gauge and a bar: a minimum and a maximum that the user sets, with the maximum above the minimum. A new Tile takes a range from the unit: 0 to 3000 for `rpm`, 0 to 300 for `l/h`, 0 to 450 for `mbar` (`GAUGE_MAX`, the scale of the pressure gauge of the app), else 0 to 100.
 - In the Tile settings of a new Tile, each pick of a sensor sets the decimals and the range from the unit, until the user edits that field. In the Tile settings of a stored Tile, a pick of a sensor changes neither.
 - A value outside the range fills the ring or the bar fully or not at all. The number is always the real value.
+- The tooltip of a gauge and a bar shows the range, and the tooltip of a chart shows the time span (decision 16). The Tile itself shows neither.
+
+A number that is too wide (decision 15):
+
+1. The Tile tries the decimals that it sets, then one decimal less, down to 0. It shows the first text that fits.
+2. When the text with 0 decimals does not fit, the Tile shows that text in a smaller size. The factor is the free width divided by the width of the text.
+
+The free width, and the text that must fit in it:
+
+| Tile | Free width | Text that must fit |
+|---|---|---|
+| value of 1 row, bar | The inside width | Number, gap of 4 px, unit |
+| value of 2 rows or more | The inside width | Number. The unit goes under it when it has no room after it |
+| chart | The inside width less 25 px for the state icon and the gaps. The title truncates first | Number, gap of 4 px, unit |
+| gauge | The inner diameter of the ring less 8 px: 72 px at 2x2, 136 px at 3x3 | Number. The unit is under it |
+
+Widths in Adwaita Sans, for a value Tile of 2x1 at the minimum window. Its inside width is 104.7 px.
+
+| Decimals | 2840 rpm | -12.345 mbar/min | 12345678 rpm |
+|---|---|---|---|
+| 3 | 107.6 px | 124.0 px | 153.2 px |
+| 2 | 97.2 px, fits | 113.7 px | 142.9 px |
+| 1 | 86.9 px | 103.3 px, fits | 132.5 px |
+| 0 | 72.3 px | 88.7 px | 117.9 px, factor 0.89 |
+
+The digits have one width (tabular figures), so the count of decimals changes only when the value gets or loses a digit or a sign.
+
+Reason for the smaller size in step 2: it ends for every number, and it hides no digit. A number without its first or last digits is a wrong value.
+
+Rejected for step 2: the Tile hides the unit. A long number can still be too wide, so it needs a second rule. Rejected: an ellipsis, for the reason above.
 
 The Tile settings refuse a maximum that is not above the minimum, because such a range has no scale. The owner rule "the app warns and never refuses" covers valid choices only.
 
@@ -590,7 +622,7 @@ This change converts no stored data.
 
 ## Product choices that the owner can change
 
-Decisions 1 to 14 do not fix these choices. The owner accepts every row. The spec has the option of each row. Each row names the other option.
+Decisions 1 to 16 do not fix these choices. The owner accepts every row. The spec has the option of each row. Each row names the other option.
 
 | Choice | In the spec | Alternative |
 |---|---|---|
@@ -617,4 +649,4 @@ Decisions 1 to 14 do not fix these choices. The owner accepts every row. The spe
 
 ## Open Questions
 
-None. Issue #89 holds the owner answers to the six questions of the review: decisions 10 to 14 and the place of the record.
+None. Issue #89 holds the owner answers to the six questions of the review: decisions 10 to 14 and the place of the record. Decisions 15 and 16 answer the two questions of the screen files.
