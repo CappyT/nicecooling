@@ -264,6 +264,8 @@ Rejected: the suffix `.tmp` and the atomic write function of the app settings. T
 
 ### H8. A range delete removes Samples and the Minute rows that overlap (sensor-history)
 
+The dialogs "Delete data" and "Delete the whole history" say "about" before the numbers. Reason: the app records while the user reads the dialog, and the Samples of the last 10 s are not in the store when the app counts. The dialog of a period names the exact number: its rows are a day old or more (H3).
+
 The range is the shown range. The scope is "Shown series" or "All series". The delete removes the Samples with a time in the range and each Minute row whose minute overlaps the range. The Minute row of a minute that is only partly in the range is deleted too. Its mean, minimum and maximum hold the Samples that the user deletes. The dialog says so.
 
 The service thread runs the delete (H5). It first drops, from its memory, the Samples of the range that are not yet in the store and the minute sums that overlap the range.

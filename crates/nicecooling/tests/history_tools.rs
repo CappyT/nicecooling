@@ -268,7 +268,7 @@ fn delete_dialog_names_1_800_samples_30_minute_rows_3_series() {
     let dialog = delete_dialog(&ui).dialog;
     assert_eq!(
         plain(&dialog.text),
-        "Delete 1 800 samples and 30 minute rows of 3 series from 14:00:00 to 14:09:59? \
+        "Delete about 1 800 samples and 30 minute rows of 3 series from 14:00:00 to 14:09:59? \
          You cannot undo this."
     );
     assert_eq!(dialog.confirm, "Delete");
@@ -304,7 +304,7 @@ fn scope_change_counts_again() {
         }),
     );
     let dialog = delete_dialog(&ui).dialog;
-    assert!(plain(&dialog.text).starts_with("Delete 37 200 samples and 620 minute rows of 62"));
+    assert!(plain(&dialog.text).starts_with("Delete about 37 200 samples and 620 minute rows of 62"));
     assert!(dialog.enabled);
 }
 

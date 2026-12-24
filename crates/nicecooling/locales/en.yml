@@ -645,7 +645,7 @@ history:
     shown: Shown series
     all: All series
     no_series: No series is shown.
-    question: "Delete %{samples} and %{minutes} of %{series} from %{from} to %{to}? You cannot undo this."
+    question: "Delete about %{samples} and %{minutes} of %{series} from %{from} to %{to}? You cannot undo this."
     none: No rows in this range.
     note: A minute row that is partly in the range is deleted too.
     delete: Delete
@@ -1515,7 +1515,7 @@ settings:
     delete_all: Delete the whole history
     delete_all_text: It deletes every sample and every minute row. The Views stay.
     delete: Delete
-    delete_question: "Delete %{samples} and %{minutes} of %{series}? You cannot undo this."
+    delete_question: "Delete about %{samples} and %{minutes} of %{series}? You cannot undo this."
     delete_notes:
       one: "Also delete the %{count} Note"
       other: "Also delete the %{count} Notes"

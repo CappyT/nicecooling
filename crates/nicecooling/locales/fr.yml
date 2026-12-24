@@ -645,7 +645,7 @@ history:
     shown: Séries affichées
     all: Toutes les séries
     no_series: Aucune série n'est affichée.
-    question: "Supprimer %{samples} et %{minutes} de %{series} de %{from} à %{to} ? Vous ne pouvez pas annuler cette action."
+    question: "Supprimer environ %{samples} et %{minutes} de %{series} de %{from} à %{to} ? Vous ne pouvez pas annuler cette action."
     none: Aucune ligne dans cette plage.
     note: Une ligne par minute qui est en partie dans la plage est aussi supprimée.
     delete: Supprimer
@@ -1515,7 +1515,7 @@ settings:
     delete_all: Supprimer tout l'historique
     delete_all_text: Cela supprime chaque échantillon et chaque ligne par minute. Les Vues restent.
     delete: Supprimer
-    delete_question: "Supprimer %{samples} et %{minutes} de %{series} ? Vous ne pouvez pas annuler cette action."
+    delete_question: "Supprimer environ %{samples} et %{minutes} de %{series} ? Vous ne pouvez pas annuler cette action."
     delete_notes:
       one: "Supprimer aussi %{count} Note"
       other: "Supprimer aussi les %{count} Notes"

@@ -409,7 +409,7 @@ Before a range delete, the app SHALL show a confirmation that names the exact nu
 
 #### Scenario: Count
 - **WHEN** the range is 14:00:00 to 14:09:59 and the scope holds 1 800 Samples and 30 Minute rows of 3 Series in it
-- **THEN** the dialog reads "Delete 1 800 samples and 30 minute rows of 3 series from 14:00:00 to 14:09:59? You cannot undo this."
+- **THEN** the dialog reads "Delete about 1 800 samples and 30 minute rows of 3 series from 14:00:00 to 14:09:59? You cannot undo this."
 
 #### Scenario: Scope change
 - **WHEN** the user changes the scope from "Shown series" to "All series"
@@ -428,7 +428,7 @@ The Settings screen SHALL delete every Sample and every Minute row of the store.
 
 #### Scenario: Confirmation text
 - **WHEN** the store holds 10 368 000 Samples and 525 600 Minute rows of 62 Series, and 12 Notes
-- **THEN** the dialog reads "Delete 10 368 000 samples and 525 600 minute rows of 62 series? You cannot undo this." and the switch reads "Also delete the 12 Notes"
+- **THEN** the dialog reads "Delete about 10 368 000 samples and 525 600 minute rows of 62 series? You cannot undo this." and the switch reads "Also delete the 12 Notes"
 
 #### Scenario: Confirmed with the switch off
 - **WHEN** the user presses "Delete history"

@@ -162,7 +162,7 @@ The height of a chart follows from these numbers:
 | Export running and result | "Exporting to CSV", "Cancel", "Exported 86 400 rows" |
 | Image result | "Image saved" |
 | Failure | "The file cannot be written" |
-| Delete data | "Scope", "Shown series", "All series", "No series is shown.", "Counting the rows.", "Delete 1 800 samples and 30 minute rows of 3 series from 14:00:00 to 14:09:59? You cannot undo this.", "No rows in this range.", "A minute row that is partly in the range is deleted too.", "Delete" |
+| Delete data | "Scope", "Shown series", "All series", "No series is shown.", "Counting the rows.", "Delete about 1 800 samples and 30 minute rows of 3 series from 14:00:00 to 14:09:59? You cannot undo this.", "No rows in this range.", "A minute row that is partly in the range is deleted too.", "Delete" |
 | Compaction | "The file was not compacted" |
 | Database error | "The history database cannot be read.", "The history database is from a newer version of nicecooling.", "Try again" |
 | Image | "History" as the title without a View |

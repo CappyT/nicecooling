@@ -645,7 +645,7 @@ history:
     shown: Gezeigte Datenreihen
     all: Alle Datenreihen
     no_series: Es wird keine Datenreihe gezeigt.
-    question: "%{samples} und %{minutes} von %{series} von %{from} bis %{to} löschen? Das lässt sich nicht rückgängig machen."
+    question: "Etwa %{samples} und %{minutes} von %{series} von %{from} bis %{to} löschen? Das lässt sich nicht rückgängig machen."
     none: Keine Zeilen in diesem Bereich.
     note: Auch eine Minutenzeile, die nur teilweise im Bereich liegt, wird gelöscht.
     delete: Löschen
@@ -1515,7 +1515,7 @@ settings:
     delete_all: Gesamten Verlauf löschen
     delete_all_text: Das löscht jeden Messwert und jede Minutenzeile. Die Ansichten bleiben.
     delete: Löschen
-    delete_question: "%{samples} und %{minutes} von %{series} löschen? Das lässt sich nicht rückgängig machen."
+    delete_question: "Etwa %{samples} und %{minutes} von %{series} löschen? Das lässt sich nicht rückgängig machen."
     delete_notes:
       one: "Auch die %{count} Notiz löschen"
       other: "Auch die %{count} Notizen löschen"

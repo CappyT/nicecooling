@@ -80,7 +80,7 @@ One card with one row per setting. The app holds these settings: the daemon has 
 |---|---|---|
 | Shorter Sample period | "This deletes 5 184 000 samples older than 24 hours." | "Cancel", "Delete samples" (destructive) |
 | Shorter Minute period | "This deletes 1 576 800 minute rows older than 90 days." | "Cancel", "Delete minute rows" (destructive) |
-| Whole history | "Delete 10 368 000 samples and 525 600 minute rows of 62 series? You cannot undo this." and the switch "Also delete the 12 Notes", off by default | "Cancel", "Delete history" (destructive) |
+| Whole history | "Delete about 10 368 000 samples and 525 600 minute rows of 62 series? You cannot undo this." and the switch "Also delete the 12 Notes", off by default | "Cancel", "Delete history" (destructive) |
 
 ## States
 
@@ -125,5 +125,5 @@ One card with one row per setting. The app holds these settings: the daemon has 
 | History | "History", "Sample period", "Minute period", "24 hours", "48 hours", "7 days", "30 days", "90 days", "1 year", "2 years", "5 years", "about 238 MB", "The 1 s samples stay for this time.", "The 1 minute rows stay for this time.", "Recorded sensors", "61 of 62 recorded", "1 not recorded", "Choose", "Size on disk", "Delete the whole history", "It deletes every sample and every minute row. The Views stay.", "Delete" |
 | Recorded sensors | "Search sensors", "The daemon is offline. The other sensors show when it connects.", "The stored rows of a sensor stay when its switch goes off. Delete them in the History screen.", "Close" |
 | History, reasons | "The stored period is not valid. Choose a period.", "The history database is not open.", "A history operation is running." |
-| History, dialogs | "This deletes 5 184 000 samples older than 24 hours.", "Delete samples", "This deletes 1 576 800 minute rows older than 90 days.", "Delete minute rows", "Counting the rows.", "Delete 10 368 000 samples and 525 600 minute rows of 62 series? You cannot undo this.", "Also delete the 12 Notes", "Delete history", "Cancel" |
+| History, dialogs | "This deletes 5 184 000 samples older than 24 hours.", "Delete samples", "This deletes 1 576 800 minute rows older than 90 days.", "Delete minute rows", "Counting the rows.", "Delete about 10 368 000 samples and 525 600 minute rows of 62 series? You cannot undo this.", "Also delete the 12 Notes", "Delete history", "Cancel" |
 | History, compaction | "The file was not compacted" |

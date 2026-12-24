@@ -1799,7 +1799,7 @@ fn delete_history_dialog_names_the_three_counts() {
     let dialog = delete_dialog_of(&ui).dialog;
     assert_eq!(
         plain(&dialog.text),
-        "Delete 10 368 000 samples and 525 600 minute rows of 62 series? You cannot undo this."
+        "Delete about 10 368 000 samples and 525 600 minute rows of 62 series? You cannot undo this."
     );
     assert_eq!(dialog.confirm, "Delete history");
     assert_eq!(dialog.cancel, "Cancel");

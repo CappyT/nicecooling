@@ -645,7 +645,7 @@ history:
     shown: Serie mostrate
     all: Tutte le serie
     no_series: Nessuna serie è mostrata.
-    question: "Eliminare %{samples} e %{minutes} di %{series} da %{from} a %{to}? Non puoi annullare questa operazione."
+    question: "Eliminare circa %{samples} e %{minutes} di %{series} da %{from} a %{to}? Non puoi annullare questa operazione."
     none: Nessuna riga in questo intervallo.
     note: Anche una riga al minuto che è solo in parte nell'intervallo viene eliminata.
     delete: Elimina
@@ -1515,7 +1515,7 @@ settings:
     delete_all: Elimina tutta la cronologia
     delete_all_text: Elimina ogni campione e ogni riga al minuto. Le Viste restano.
     delete: Elimina
-    delete_question: "Eliminare %{samples} e %{minutes} di %{series}? Non puoi annullare questa operazione."
+    delete_question: "Eliminare circa %{samples} e %{minutes} di %{series}? Non puoi annullare questa operazione."
     delete_notes:
       one: "Elimina anche %{count} Nota"
       other: "Elimina anche le %{count} Note"
