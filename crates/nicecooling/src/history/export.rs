@@ -247,7 +247,7 @@ impl Export<'_> {
 }
 
 /// `<name>.part` in the directory of the file.
-fn part_path(path: &Path) -> PathBuf {
+pub(crate) fn part_path(path: &Path) -> PathBuf {
     let mut part = path.as_os_str().to_owned();
     part.push(".part");
     part.into()

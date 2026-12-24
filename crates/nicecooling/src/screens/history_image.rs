@@ -2,9 +2,15 @@
 //! 1920 x 1080 px (`docs/ui/screens/history.md`, "Image").
 
 use std::fmt::Write as _;
+use std::io::{self, Write as _};
+use std::path::Path;
 
 use gpui::{Hsla, Rgba};
+use resvg::usvg::fontdb::{Database, Family, Query};
+use resvg::{tiny_skia, usvg};
 
+use crate::history::csv::system_offset;
+use crate::history::export::{part_path, proposed_name};
 use crate::history::views::SeriesColor;
 use crate::i18n::Locale;
 use crate::icons::NcIcon;
@@ -361,4 +367,53 @@ pub fn svg(model: &HistoryModel, title: &str, locale: Locale, p: &Palette) -> St
     }
     svg.line(format_args!("</svg>"));
     svg.text
+}
+
+/// "nicecooling-history-20261124T171305-20261125T171305.png".
+pub fn image_name(window: (i64, i64)) -> String {
+    proposed_name(window, &system_offset, "png")
+}
+
+/// Draw the document with the fonts of the system.
+pub fn png(svg: &str) -> io::Result<Vec<u8>> {
+    let mut options = usvg::Options::default();
+    let fonts = options.fontdb_mut();
+    fonts.load_system_fonts();
+    give_a_default_font(fonts);
+    let tree = usvg::Tree::from_str(svg, &options).map_err(io::Error::other)?;
+    let mut image = tiny_skia::Pixmap::new(WIDTH, HEIGHT)
+        .ok_or_else(|| io::Error::other("no memory for the image"))?;
+    resvg::render(&tree, tiny_skia::Transform::identity(), &mut image.as_mut());
+    image.encode_png().map_err(io::Error::other)
+}
+
+/// The font configuration can name a sans-serif font that the system does not have.
+fn give_a_default_font(fonts: &mut Database) {
+    let sans = Query {
+        families: &[Family::SansSerif],
+        ..Query::default()
+    };
+    if fonts.query(&sans).is_none() {
+        let first = fonts
+            .faces()
+            .find_map(|face| Some(face.families.first()?.0.clone()));
+        if let Some(name) = first {
+            fonts.set_sans_serif_family(name);
+        }
+    }
+}
+
+/// Write the image to a temporary file next to `path`, then give it that name. An error removes
+/// the temporary file.
+pub fn write(path: &Path, png: &[u8]) -> io::Result<()> {
+    let part = part_path(path);
+    let written = std::fs::File::create(&part).and_then(|mut file| {
+        file.write_all(png)?;
+        file.sync_all()?;
+        std::fs::rename(&part, path)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
 }

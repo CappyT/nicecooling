@@ -8,7 +8,7 @@ use nicecooling::history::views::SeriesColor;
 use nicecooling::i18n::EN;
 use nicecooling::model::{AlarmRecord, AppState, Outcome, Response, Severity};
 use nicecooling::screens::history::{ChartData, HistoryModel, HistoryUi, Range};
-use nicecooling::screens::history_image::{svg, title};
+use nicecooling::screens::history_image::{image_name, png, svg, title, write};
 use nicecooling::screens::{Feedback, ScreenInput};
 use nicecooling::tokens::Palette;
 use support::fixtures::full;
@@ -278,4 +278,112 @@ fn fixed_limits_cut_the_line_in_the_svg() {
     let x = 500.0 / 3600.0 * 1680.0;
     assert!(series[0].contains(&format!(" {x:.2},0.00\"")), "{series:?}");
     assert!(!series.iter().any(|line| line.contains(",-")));
+}
+
+/// The pixels of the image: `image` reads the PNG again.
+fn pixels(svg: &str) -> image::RgbaImage {
+    let png = png(svg).expect("a PNG");
+    image::load_from_memory(&png).expect("the PNG").to_rgba8()
+}
+
+#[test]
+fn png_is_1920_by_1080() {
+    let image = pixels(&document(&selecting(&FOUR)));
+    assert_eq!(image.dimensions(), (1920, 1080));
+    // The text draws: the title has dark pixels on the light ground.
+    let title = image::imageops::crop_imm(&image, 48, 48, 200, 48).to_image();
+    assert!(title.pixels().any(|pixel| pixel.0[0] < 0x80));
+    // `NICECOOLING_IMAGE_DIR` keeps the images of both themes for a look at them.
+    if let Some(dir) = std::env::var_os("NICECOOLING_IMAGE_DIR") {
+        let mut ui = selecting(&[
+            "nct6798_temp1",
+            "k10temp_tctl",
+            "nct6798_pwm6",
+            "loop_1_flow",
+        ]);
+        ui.setup_mut("nct6798_temp1").fill = true;
+        ui.setup_mut("nct6798_temp1").width = 4;
+        ui.notes = vec![note(
+            T0 - 3300,
+            "Fan curve changed, 40% floor and a longer text",
+        )];
+        let model = model_of(&ui, &full(), Resolution::Minutes);
+        for (name, dark) in [("light", false), ("dark", true)] {
+            let svg = svg(&model, "Loop temperatures", EN, &Palette::new(dark));
+            let path = std::path::Path::new(&dir).join(format!("history-image-{name}.png"));
+            std::fs::write(path, png(&svg).unwrap()).unwrap();
+        }
+    }
+}
+
+#[test]
+fn png_corner_pixel_has_the_background_color_of_the_theme() {
+    let model = model_of(&selecting(&FOUR), &full(), Resolution::Samples);
+    for dark in [false, true] {
+        let svg = svg(&model, "History", EN, &Palette::new(dark));
+        let ground = u32::from_str_radix(&ground(&svg)[1..], 16).unwrap();
+        let [_, r, g, b] = ground.to_be_bytes();
+        assert_eq!(pixels(&svg).get_pixel(0, 0).0, [r, g, b, 255]);
+    }
+}
+
+#[test]
+fn png_has_pixels_in_the_color_of_the_series() {
+    let mut ui = selecting(&FOUR);
+    let setup = ui.setup_mut(FOUR[0]);
+    setup.color = Some(SeriesColor::Custom(0x3A_944A));
+    setup.width = 4;
+    let image = pixels(&document(&ui));
+    let green = [0x3A, 0x94, 0x4A, 255];
+    let count = image.pixels().filter(|pixel| pixel.0 == green).count();
+    assert!(count > 100, "{count} pixels");
+}
+
+#[test]
+fn unknown_font_family_still_gives_a_png() {
+    let svg = document(&selecting(&FOUR));
+    let svg = svg.replace(
+        "Adwaita Sans, Inter, sans-serif",
+        "No Such Font, sans-serif",
+    );
+    let image = pixels(&svg);
+    let title = image::imageops::crop_imm(&image, 48, 48, 200, 48).to_image();
+    assert!(
+        title.pixels().any(|pixel| pixel.0[0] < 0x80),
+        "the text draws"
+    );
+}
+
+#[test]
+fn proposed_png_name_has_both_times() {
+    use chrono::{Local, TimeZone as _};
+    let at = |day: u32| {
+        let time = Local.with_ymd_and_hms(2026, 11, day, 17, 13, 5);
+        time.unwrap().timestamp()
+    };
+    assert_eq!(
+        image_name((at(24), at(25))),
+        "nicecooling-history-20261124T171305-20261125T171305.png"
+    );
+}
+
+#[test]
+fn image_write_error_removes_the_part_file() {
+    let dir = std::env::temp_dir().join(format!("nicecooling-image-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // The chosen name is a directory with a file: the rename fails.
+    let path = dir.join("out.png");
+    std::fs::create_dir_all(path.join("sub")).unwrap();
+    assert!(write(&path, b"png").is_err());
+    let names = || -> Vec<_> {
+        let files = std::fs::read_dir(&dir).unwrap();
+        files.map(|file| file.unwrap().file_name()).collect()
+    };
+    assert_eq!(names(), ["out.png"]);
+    std::fs::remove_dir_all(&path).unwrap();
+    write(&path, b"png").unwrap();
+    assert_eq!(names(), ["out.png"]);
+    assert_eq!(std::fs::read(&path).unwrap(), b"png");
+    assert!(write(&dir.join("none/out.png"), b"png").is_err());
+    std::fs::remove_dir_all(dir).unwrap();
 }
