@@ -22,7 +22,13 @@ use crate::tokens::{Palette, font_features};
 /// A tooltip with the tabular figures of the shell. A tooltip draws outside the shell root,
 /// so it does not inherit them.
 pub fn tooltip(text: impl Into<SharedString>) -> Tooltip {
-    Tooltip::new(text.into()).font_features(font_features())
+    let text: SharedString = text.into();
+    // The selector holds the text, so a test can read what a hover shows.
+    Tooltip::element(move |_, _| {
+        let name = format!("tip:{text}");
+        div().debug_selector(move || name).child(text.clone())
+    })
+    .font_features(font_features())
 }
 
 /// Every tooltip of the app goes through `tip`.

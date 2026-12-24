@@ -821,28 +821,34 @@ fn other_screens_keep_their_scroll_position(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn tooltip_has_the_name_the_value_the_limit_and_the_age(cx: &mut TestAppContext) {
-    let mut state = live();
-    state.sensors.as_mut().expect("values").time_us = now_us() - 1_400_000;
     let mut water = tile(Kind::Value, WATER, (0, 0), (3, 1));
     (water.decimals, water.warning) = (1, over(35.));
-    let mut desk = open(cx, &state, one(vec![water]));
-    let lines = desk.tiles()[0].tooltip.clone();
-    for line in [
-        "Water temperature",
-        "31.4 °C",
-        "Warning limit: above 35.0 °C",
-    ] {
-        assert!(lines.iter().any(|l| l == line), "{line} not in {lines:?}");
-    }
-    assert!(lines.iter().any(|line| line.ends_with(" s ago")));
-    // A hover shows it, with no change of the screen.
+    let mut desk = open(cx, &live(), one(vec![water]));
     let center = desk.at("tile-0-0").center();
+    // The test uses the real clock: the age can pass a second between two steps.
+    let texts: Vec<String> = (1..=3)
+        .map(|seconds| {
+            format!("tip:Water temperature\n31.4 °C\nWarning limit: above 35.0 °C\n{seconds} s ago")
+        })
+        .collect();
+    desk.app(|app| {
+        app.state.sensors.as_mut().expect("values").time_us = now_us() - 1_100_000;
+    });
+    assert!(
+        texts.iter().all(|text| desk.find(text).is_none()),
+        "no hover"
+    );
     desk.visual
         .simulate_mouse_move(center, None, gpui::Modifiers::none());
     desk.visual
         .executor()
         .advance_clock(Duration::from_millis(800));
     desk.draw();
+    assert!(
+        texts.iter().any(|text| desk.find(text).is_some()),
+        "the tooltip has another text than {:?}",
+        desk.tiles()[0].tooltip
+    );
     assert_eq!(desk.page(), Page::Dashboards);
 }
 
