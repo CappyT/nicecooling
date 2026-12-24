@@ -329,6 +329,24 @@ pub fn used_rows(tiles: &[Tile]) -> usize {
         .unwrap_or(0)
 }
 
+/// The cells of the first `rows` rows that no Tile covers.
+pub fn free_cells(tiles: &[Tile], rows: usize) -> Vec<Place> {
+    let mut covered = vec![false; rows * COLUMNS];
+    for tile in tiles {
+        for row in tile.row..tile.row + tile.row_span {
+            for col in tile.col..tile.col + tile.col_span {
+                if let Some(cell) = covered.get_mut(row * COLUMNS + col) {
+                    *cell = true;
+                }
+            }
+        }
+    }
+    (0..rows * COLUMNS)
+        .filter(|cell| !covered[*cell])
+        .map(|cell| (cell % COLUMNS, cell / COLUMNS))
+        .collect()
+}
+
 /// The rows that Edit mode shows.
 pub fn edit_rows(tiles: &[Tile]) -> usize {
     (used_rows(tiles) + EDIT_ROWS).min(ROWS)

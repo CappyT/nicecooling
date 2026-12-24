@@ -6,7 +6,7 @@ use nicecooling::dashboards::grid::FaultKind::{
 };
 use nicecooling::dashboards::grid::{
     Arrow, Fault, FaultKind, can_place, change_kind, check, drag_cells, edit_rows, first_free,
-    key_move, neighbor, resize, scroll_offset, sort_reading_order, tile_bounds,
+    free_cells, key_move, neighbor, resize, scroll_offset, sort_reading_order, tile_bounds,
 };
 use nicecooling::dashboards::{
     COLUMNS, Dashboard, Direction, Kind, MAX_CHART_TILES, MAX_DASHBOARDS, MAX_NAME_CHARS,
@@ -684,6 +684,19 @@ fn offset_stays_for_a_tile_in_the_view() {
 fn edit_mode_shows_8_rows_below_the_last_tile() {
     assert_eq!(edit_rows(&[tile(Kind::Gauge, 0, 0), value(3, 0)]), 11);
     assert_eq!(edit_rows(&[]), 8);
+}
+
+#[test]
+fn free_cells_are_the_cells_that_no_tile_covers() {
+    let tiles = [tile(Kind::Gauge, 0, 0), value(11 - 2, 1), value(0, 60)];
+    let cells = free_cells(&tiles, 11);
+    let expected: Vec<_> = (0..11)
+        .flat_map(|row| (0..12).map(move |col| (col, row)))
+        .filter(|place| can_place(&tiles, None, *place, 1, 1))
+        .collect();
+    assert_eq!(cells, expected);
+    assert_eq!(cells.len(), 11 * 12 - 9 - 3);
+    assert_eq!(free_cells(&[], 8).len(), 96);
 }
 
 #[test]

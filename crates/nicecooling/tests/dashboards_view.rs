@@ -939,12 +939,11 @@ fn seven_rows_show_in_edit_mode_at_1100x700(cx: &mut TestAppContext) {
 #[gpui::test]
 fn cells_show_8_rows_below_the_last_tile(cx: &mut TestAppContext) {
     let mut desk = edit(cx, vec![tile(Kind::Gauge, WATER, (0, 0), (3, 3))]);
-    assert!(desk.find("cell-0-10").is_some());
-    assert_eq!(desk.find("cell-0-11"), None);
-    assert_eq!(desk.find("cell-0-0"), None, "a Tile covers it");
+    // 11 rows of 60 px and their gaps: the rows 0 to 10.
+    let height = |desk: &mut Desk| f32::from(desk.at("dashboard-grid").size.height);
+    assert_eq!(height(&mut desk), 11. * 72. - 12.);
     let mut desk = edit(cx, vec![]);
-    assert!(desk.find("cell-11-7").is_some());
-    assert_eq!(desk.find("cell-0-8"), None);
+    assert_eq!(height(&mut desk), 8. * 72. - 12.);
 }
 
 #[gpui::test]

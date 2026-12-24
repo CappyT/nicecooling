@@ -2,9 +2,9 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, CursorStyle, Div, Entity, FocusHandle, FontWeight, Hsla,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    SharedString, Stateful, Window, canvas, div, point, px,
+    AnyElement, App, BorderStyle, Bounds, Context, CursorStyle, Div, Entity, FocusHandle,
+    FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, SharedString, Stateful, Window, canvas, div, point, px, quad, size,
 };
 use gpui_component::button::ButtonVariants as _;
 use gpui_component::switch::Switch;
@@ -13,11 +13,11 @@ use gpui_component::{Disableable as _, h_flex, v_flex};
 use crate::app::now_us;
 use crate::dashboards::chart::{ChartEntry, ChartKey, domain, is_due, read};
 use crate::dashboards::grid::{
-    Arrow, Place, can_place, cell_bounds, drag_cells, edit_rows, key_move, neighbor, resize,
-    rows_height, scroll_offset, used_rows,
+    Arrow, Place, can_place, cell_bounds, drag_cells, edit_rows, free_cells, key_move, neighbor,
+    resize, rows_height, scroll_offset, used_rows,
 };
 use crate::dashboards::store::{DashboardStore, FileFault, FileState};
-use crate::dashboards::{COLUMNS, Direction, Kind, MAX_DECIMALS, TextKind, Tile};
+use crate::dashboards::{Direction, Kind, MAX_DECIMALS, TextKind, Tile};
 use crate::i18n::Locale;
 use crate::icons::{NcIcon, icon, small_icon};
 use crate::screen_view::{Drag, InputKey, ScreenView};
@@ -1006,7 +1006,7 @@ impl ScreenView {
                 .size_full(),
             );
         if edit {
-            grid = grid.children(free_cells(&stored, rows, width, p));
+            grid = grid.child(cell_outlines(free_cells(&stored, rows), width, p));
         }
         // With no selected Tile the ring shows that the grid has the focus.
         if self.dashboards.selected.is_none() && focus.is_focused(window) {
@@ -1705,25 +1705,34 @@ fn field_row(name: &'static str, label: String, control: AnyElement) -> Div {
         .child(div().flex_1().min_w_0().child(control))
 }
 
-/// The outlines of the cells that no Tile covers.
-fn free_cells(tiles: &[Tile], rows: usize, grid_width: f32, p: &Palette) -> Vec<Div> {
-    (0..rows)
-        .flat_map(|row| (0..COLUMNS).map(move |col| (col, row)))
-        .filter(|cell| can_place(tiles, None, *cell, 1, 1))
-        .map(|(col, row)| {
-            let (left, top, width, height) = cell_bounds((col, row), 1, 1, grid_width);
-            div()
-                .debug_selector(move || format!("cell-{col}-{row}"))
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(width))
-                .h(px(height))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(p.border)
-        })
-        .collect()
+/// The outlines of the free cells, as one element. It paints only the cells in the view.
+fn cell_outlines(cells: Vec<Place>, grid_width: f32, p: &Palette) -> impl IntoElement {
+    let border = p.border;
+    canvas(
+        |_, _, _| (),
+        move |area, _, window, _| {
+            let view = window.content_mask().bounds;
+            for cell in cells {
+                let (left, top, width, height) = cell_bounds(cell, 1, 1, grid_width);
+                let bounds = Bounds::new(
+                    area.origin + point(px(left), px(top)),
+                    size(px(width), px(height)),
+                );
+                if view.intersects(&bounds) {
+                    window.paint_quad(quad(
+                        bounds,
+                        px(6.),
+                        gpui::transparent_black(),
+                        px(1.),
+                        border,
+                        BorderStyle::Solid,
+                    ));
+                }
+            }
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 /// The outline of the cells where a drag puts the Tile: solid in the accent color, or dashed
