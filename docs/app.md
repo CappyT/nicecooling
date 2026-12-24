@@ -178,14 +178,15 @@ Three poweroff or reboot runs in a row start the Response pause. The pause prote
 
 | File | Content |
 |---|---|
-| `~/.config/nicecooling/settings.toml` | The app settings: language, tray, notification choices, closed hints, hidden sensors, and the tables `[mqtt]` and `[smtp]`. The app is the only writer. A missing file gives the defaults. |
+| `~/.config/nicecooling/settings.toml` | The app settings: language, tray, notification choices, closed hints, hidden sensors, the sensors that the app does not record, and the tables `[mqtt]` and `[smtp]`. The app is the only writer. A missing file gives the defaults. |
 | `~/.config/nicecooling/dashboards.toml` | The Dashboards. The app is the only writer. A missing file means no Dashboard. |
 | `~/.config/nicecooling/graphs.json` | All Graphs. |
 | `~/.config/nicecooling/secrets.toml` | The MQTT and SMTP passwords, mode 0600. |
 | `~/.local/share/nicecooling/graph-state.json` | The stored values, the run state of the response end nodes and the Response pause. |
 | `~/.local/share/nicecooling/response-log.json` | The newest 500 response runs. |
 | `~/.config/autostart/io.github.cappyt.NiceCooling.desktop` | The "Start at login" override. It exists only when the setting is off. |
-| `~/.local/share/nicecooling/history.db` | The history store. |
+| `~/.local/share/nicecooling/history.db` | The history store, with the Sample period, the Minute period and the Notes. |
+| `~/.config/nicecooling/history-views.toml` | The Views of the History screen. It appears at the first saved View. |
 
 `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME` replace `~/.config` and `~/.local/share` when set. `docs/storage.md` defines the formats.
 
@@ -248,8 +249,60 @@ Outside Edit mode the arrows select a Tile, and Enter opens History with its sen
 The app writes the history of the sensors while it runs, also with `--background`. It opens no history file when it does not run, so the history has a gap for that time.
 
 - One transaction every 10 s writes the new `samples` rows and the `minutes` row of each complete minute.
-- The hourly prune deletes `samples` older than 48 hours and `minutes` older than 365 days.
+- One thread of the app writes the file. Every other part of the app opens it read-only.
 - The Overview and the History screen read the file.
+
+### Periods and recorded sensors
+
+The card "History" of the Settings screen has two periods. The Sample period is 24 hours, 48 hours, 7 days or 30 days, and the default is 48 hours. The Minute period is 30 days, 90 days, 1 year, 2 years or 5 years, and the default is 1 year.
+
+- The two periods are in `history.db`, with the data that they keep. `settings.toml` holds no period, so a lost or damaged settings file deletes no row.
+- The prune at the start and then once per hour deletes the rows older than their period.
+- A shorter period that deletes rows asks for a confirmation, which names the number of rows.
+- "Recorded sensors" has a switch for each sensor and each Channel. With the switch off, the app records no new row of that sensor. The stored rows stay.
+- The app records a new sensor from its first value on.
+
+### Chart, Views and Notes
+
+- A window of 48 hours or less draws the 1 s samples when the store holds them for every Series of the chart. Every other window draws the 1 minute rows.
+- A View is a saved chart setup: the Series, their styles, the axis limits and the range length. It holds no data and no time.
+- A Note is a text at a time. Every chart of the History screen that shows this time draws it. The app holds 500 Notes at most.
+- "Save as image" writes a PNG of 1920 x 1080 px in the colors of the theme that the app shows.
+- A sensor that changes its unit keeps one Series with the unit of its first sample. The rows before the change then have the wrong unit. Delete them with "Delete data" on the History screen.
+
+### Export
+
+"Export to CSV" in the menu "Chart" writes the shown range of the shown Series to one file:
+
+- UTF-8 text with no byte order mark, a comma as the separator and a point in the numbers, in every language.
+- One header row, then one row for each time with a value. The first column is the local time with its UTC offset, for example `2026-11-25T17:13:05+01:00`. Each Series has one column.
+- The 1 s samples when the store holds them for the range, else the 1 minute rows. The time of a minute row is the start of its minute. The switch "Minimum and maximum" adds two columns per Series to the minute rows.
+- The app writes `<name>.part` and gives it the chosen name at the end. A file with the chosen name is always complete.
+
+### Delete and compaction
+
+- "Delete data" on the History screen deletes the samples of the shown range, for the shown Series or for all. It also deletes each minute row that is partly in the range. The Notes stay.
+- "Delete the whole history" in Settings deletes every sample and every minute row. The Notes stay unless the switch in the dialog is on. The Views stay.
+- After a delete that the user confirmed, the app compacts the file when its free pages are 25% of the file or more and 64 MB or more. The hourly prune never compacts.
+- A compaction needs free disk space of twice the size of the rows that stay. With less space the app does not compact and shows the reason. The rows stay deleted.
+- The app runs one export, delete or compaction at a time. It keeps recording.
+
+A second app process of the same user writes the same file. It does not see a delete of the first process: it can write back the samples of its last 10 s and its minute in progress. It sees a new period at its next prune, and a change of the recorded sensors at its next start.
+
+### Downgrade
+
+An older version of the app opens the file and records as before, with these limits:
+
+- Its prune at the start deletes the samples older than 48 hours and the minute rows older than 365 days, with every period.
+- It does not show the Notes and the Views. They stay in their files.
+- It removes the list of not recorded sensors at its next save of the settings.
+
+Before a downgrade:
+
+1. Export the data that must stay, or quit the app and copy `history.db`.
+2. Install the older version.
+
+After a second upgrade, the periods, the Notes and the Views are there again. The app records every sensor again when the older version saved the settings.
 
 ### Measured size
 
@@ -270,6 +323,10 @@ The test `compaction_time_after_48h_to_24h_60_sensors` builds the database of 48
 `cargo test --release -p nicecooling --test history compaction_time_after_48h_to_24h_60_sensors -- --ignored --nocapture`
 
 ## Downgrade
+
+### History
+
+An older version deletes history rows at its start. Read the steps in "Downgrade" of the section "History" before you install it.
 
 ### Dashboards
 
