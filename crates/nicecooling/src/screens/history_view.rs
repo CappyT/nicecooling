@@ -31,7 +31,8 @@ use crate::widgets::paint::{at, hatch, polygon, polyline, rect, trace};
 const CHART_HEIGHT: f32 = 340.0;
 const LEFT: f32 = 44.0;
 const RIGHT: f32 = 44.0;
-const TOP: f32 = 12.0;
+/// The row over the plot: the units and the icons of the markers.
+const TOP: f32 = 22.0;
 const BOTTOM: f32 = 26.0;
 
 type Pick = Rc<dyn Fn(&mut ScreenView, String, &mut Window, &mut Context<ScreenView>)>;
@@ -430,7 +431,12 @@ impl ScreenView {
                     Side::Right => label.right(px(0.)),
                 });
             }
-            let title = div().absolute().top(px(0.)).child(axis.unit.clone());
+            let selector = format!("history-unit-{index}-{:?}", axis.side);
+            let title = div()
+                .absolute()
+                .top(px(0.))
+                .debug_selector(move || selector)
+                .child(axis.unit.clone());
             frame = frame.child(match axis.side {
                 Side::Left => title.left(px(LEFT + 6.0)),
                 Side::Right => title.right(px(RIGHT + 6.0)),

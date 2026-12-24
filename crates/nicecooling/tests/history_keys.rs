@@ -497,3 +497,13 @@ fn chart_takes_no_focus_from_an_input(cx: &mut TestAppContext) {
     assert_eq!(dialog, Some(typed));
     assert!(rig.desk.view(|view, _| view.tools_ui().note.is_none()));
 }
+
+#[gpui::test]
+fn unit_labels_are_over_the_plot(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "unit-place", Language::English);
+    let plot = rig.desk.at("history-plot-0");
+    for unit in ["history-unit-0-Left", "history-unit-0-Right"] {
+        let place = rig.desk.at(unit);
+        assert!(place.bottom() <= plot.top(), "{unit}: {place:?}, {plot:?}");
+    }
+}
