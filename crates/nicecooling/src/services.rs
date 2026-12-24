@@ -39,19 +39,31 @@ use crate::notify::{Notifier, NotifyPrefs, Plan, plan};
 use crate::smtp::send::SmtpAccount;
 use crate::tray::{Tray, TrayView};
 
-/// Wait for the next event. `None` after one second without an event. The thread then
-/// does its timed work: the countdown of the tray and the flush of the history.
-fn next_event(
+/// What `next_event` gives. The thread does its timed work after `Event`, `Wait` and `Lost`: the
+/// countdown of the tray and the flush of the history.
+#[derive(Clone, Debug)]
+pub enum NextEvent {
+    Event(DaemonEvent),
+    /// One second passed without an event.
+    Wait,
+    /// The channel dropped its oldest events. Newer ones still wait behind this result.
+    Lost,
+    Closed,
+}
+
+/// Wait for the next event, one second at most.
+pub fn next_event(
     runtime: &tokio::runtime::Runtime,
     events: &mut broadcast::Receiver<DaemonEvent>,
-) -> Result<Option<DaemonEvent>, ()> {
+) -> NextEvent {
     // The timer is made inside the runtime: it needs the time driver.
     let wait = runtime
         .block_on(async { tokio::time::timeout(Duration::from_secs(1), events.recv()).await });
     match wait {
-        Err(_) | Ok(Err(RecvError::Lagged(_))) => Ok(None),
-        Ok(Ok(event)) => Ok(Some(event)),
-        Ok(Err(RecvError::Closed)) => Err(()),
+        Err(_) => NextEvent::Wait,
+        Ok(Ok(event)) => NextEvent::Event(event),
+        Ok(Err(RecvError::Lagged(_))) => NextEvent::Lost,
+        Ok(Err(RecvError::Closed)) => NextEvent::Closed,
     }
 }
 
@@ -101,9 +113,11 @@ pub fn spawn_tray(
         let mut shown = view;
         let started = Instant::now();
         let mut opened = false;
-        while let Ok(event) = next_event(&runtime, &mut events) {
-            if let Some(event) = event {
-                state.apply(&event);
+        loop {
+            match next_event(&runtime, &mut events) {
+                NextEvent::Event(event) => state.apply(&event),
+                NextEvent::Wait | NextEvent::Lost => {}
+                NextEvent::Closed => break,
             }
             let host_online = tray.host_online();
             visible.store(host_online, Ordering::Relaxed);
@@ -191,10 +205,13 @@ pub fn spawn_history(
         }
         let runtime = small_runtime();
         let mut service = HistoryService::new(open, prefs, requests);
-        while let Ok(event) = next_event(&runtime, &mut events) {
-            let input = match &event {
-                Some(event) => StepInput::Event(event),
-                None => StepInput::NoEvent,
+        loop {
+            let next = next_event(&runtime, &mut events);
+            let input = match &next {
+                NextEvent::Event(event) => StepInput::Event(event),
+                NextEvent::Wait => StepInput::NoEvent,
+                NextEvent::Lost => StepInput::Lost,
+                NextEvent::Closed => break,
             };
             service.step(input, unix_s());
         }

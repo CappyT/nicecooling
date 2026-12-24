@@ -12,6 +12,8 @@ pub enum StepInput<'a> {
     Event(&'a DaemonEvent),
     /// A wait of 1 s ended with no event.
     NoEvent,
+    /// The event channel dropped its oldest events. Newer ones still wait.
+    Lost,
 }
 
 pub struct HistoryService {
@@ -20,6 +22,8 @@ pub struct HistoryService {
     prefs: Arc<Mutex<HistoryPrefs>>,
     requests: HistoryRequests,
     state: AppState,
+    /// The time of the newest Sample, in Unix seconds.
+    newest: Option<i64>,
 }
 
 impl HistoryService {
@@ -35,6 +39,7 @@ impl HistoryService {
             prefs,
             requests,
             state: AppState::default(),
+            newest: None,
         }
     }
 
@@ -49,14 +54,20 @@ impl HistoryService {
             self.state.apply(event);
             self.record(event);
         }
+        // Events can wait for minutes behind a delete. Their own times decide when a minute is
+        // complete: with the clock, the minute would close before its Samples arrive.
+        let now = match input {
+            StepInput::NoEvent => clock_s,
+            StepInput::Event(_) | StepInput::Lost => self.newest.unwrap_or(clock_s),
+        };
         while let Some(message) = self.requests.next() {
-            let reply = self.answer(message.request, clock_s);
+            let reply = self.answer(message.request, now);
             // The guard goes first: the window reads the state of the operation at the reply.
             drop(message.guard);
             let _ = message.reply.send(reply);
         }
         if let Ok(writer) = &mut self.writer
-            && let Err(error) = writer.tick(clock_s)
+            && let Err(error) = writer.tick(now)
         {
             eprintln!("nicecooling: history write: {error}");
         }
@@ -67,6 +78,7 @@ impl HistoryService {
             return;
         };
         let t = (sample.time_us / 1_000_000) as i64;
+        self.newest = Some(t);
         for (id, value, flags) in &sample.sensors {
             let unit = self
                 .state

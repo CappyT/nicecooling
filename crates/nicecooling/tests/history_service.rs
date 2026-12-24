@@ -10,6 +10,8 @@ use nicecooling::history::request::{Done, HistoryHandle, HistoryReply, HistoryRe
 use nicecooling::history::service::{HistoryService, StepInput};
 use nicecooling::history::{HistoryDb, HistoryWriter, SampleRow};
 use nicecooling::model::{DaemonEvent, FLAG_NO_VALUE, SensorSample};
+use nicecooling::services::{NextEvent, next_event};
+use tokio::sync::broadcast;
 
 /// A Unix time on a minute boundary.
 const T0: i64 = 1_800_000_000;
@@ -251,4 +253,135 @@ fn newer_database_records_nothing_and_answers_with_the_error() {
     assert!(text.contains("version 3"), "{text}");
     assert!(!rig.handle.busy());
     assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap()
+}
+
+/// The start and the number of Samples of each Minute row of the temperature.
+fn minutes(path: &Path) -> Vec<(i64, i64)> {
+    reader(path)
+        .minutes("temp", 0, i64::MAX)
+        .unwrap()
+        .iter()
+        .map(|row| (row.t - T0, row.n))
+        .collect()
+}
+
+#[test]
+fn lagged_receiver_gives_lost() {
+    let runtime = runtime();
+    let (sender, mut events) = broadcast::channel(2);
+    for t in 0..3 {
+        sender.send(event(T0 + t)).unwrap();
+    }
+    assert!(matches!(next_event(&runtime, &mut events), NextEvent::Lost));
+    for t in 1..3 {
+        let NextEvent::Event(DaemonEvent::Sensors(sample)) = next_event(&runtime, &mut events)
+        else {
+            panic!("the event of second {t}");
+        };
+        assert_eq!(sample.time_us, (T0 + t) as u64 * 1_000_000);
+    }
+    assert!(matches!(next_event(&runtime, &mut events), NextEvent::Wait));
+    drop(sender);
+    assert!(matches!(
+        next_event(&runtime, &mut events),
+        NextEvent::Closed
+    ));
+}
+
+#[test]
+fn events_of_120_s_that_waited_get_complete_minute_rows() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = rig(&path);
+    // The clock is at the end of the wait for all of them.
+    for t in T0..T0 + 121 {
+        rig.service.step(StepInput::Event(&event(t)), T0 + 125);
+    }
+    assert_eq!(minutes(&path), [(0, 60), (60, 60)]);
+}
+
+#[test]
+fn samples_that_waited_keep_their_own_times() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = rig(&path);
+    for t in T0..T0 + 31 {
+        rig.service.step(StepInput::Event(&event(t)), T0 + 500);
+    }
+    let times: Vec<i64> = reader(&path)
+        .samples("temp", 0, i64::MAX)
+        .unwrap()
+        .iter()
+        .map(|row| row.0 - T0)
+        .collect();
+    assert_eq!(times, (0..31).collect::<Vec<_>>());
+}
+
+#[test]
+fn minute_is_complete_by_the_clock_after_a_wait_with_no_event() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = rig(&path);
+    for t in T0..T0 + 60 {
+        rig.service.step(StepInput::Event(&event(t)), t);
+    }
+    assert_eq!(minutes(&path), []);
+    rig.service.step(StepInput::NoEvent, T0 + 61);
+    assert_eq!(minutes(&path), [(0, 60)]);
+}
+
+#[test]
+fn lost_events_result_keeps_the_sample_time() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = rig(&path);
+    for t in T0..T0 + 30 {
+        rig.service.step(StepInput::Event(&event(t)), t);
+    }
+    rig.service.step(StepInput::Lost, T0 + 5000);
+    assert_eq!(minutes(&path), [], "the minute is still open");
+    for t in T0 + 30..T0 + 61 {
+        rig.service.step(StepInput::Event(&event(t)), T0 + 5000);
+    }
+    assert_eq!(minutes(&path), [(0, 60)]);
+}
+
+#[test]
+fn after_lost_events_the_next_1024_events_get_their_minute_rows() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = rig(&path);
+    let runtime = runtime();
+    let (sender, mut events) = broadcast::channel(1024);
+    // 3 000 events arrive while the thread works. The last 1 024 are there after it.
+    for t in 0..3000 {
+        sender.send(event(T0 + t)).unwrap();
+    }
+    let clock = T0 + 3000;
+    let mut lost = 0;
+    loop {
+        let next = next_event(&runtime, &mut events);
+        let input = match &next {
+            NextEvent::Event(event) => StepInput::Event(event),
+            NextEvent::Lost => {
+                lost += 1;
+                StepInput::Lost
+            }
+            NextEvent::Wait | NextEvent::Closed => break,
+        };
+        rig.service.step(input, clock);
+    }
+    assert_eq!(lost, 1);
+    rig.service.step(StepInput::NoEvent, clock + 10);
+    // The first of them is the second 1976: 4 Samples of the minute 1920, then 17 full minutes.
+    let mut expected = vec![(1920, 4)];
+    expected.extend((0..17).map(|i| (1980 + i * 60, 60)));
+    assert_eq!(minutes(&path), expected);
 }
