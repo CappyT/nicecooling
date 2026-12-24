@@ -191,8 +191,8 @@ pub fn spawn_notifications(
     });
 }
 
-/// The history store. A database that does not open records nothing, and the thread answers each
-/// request with the error.
+/// The history store. While the database does not open, the thread records nothing, answers each
+/// request with the error and tries again once per minute.
 pub fn spawn_history(
     mut events: broadcast::Receiver<DaemonEvent>,
     path: PathBuf,
@@ -200,12 +200,8 @@ pub fn spawn_history(
     requests: HistoryRequests,
 ) {
     thread::spawn(move || {
-        let open = HistoryDb::open(&path);
-        if let Err(error) = &open {
-            eprintln!("nicecooling: history database {}: {error}", path.display());
-        }
         let runtime = small_runtime();
-        let mut service = HistoryService::new(open, prefs, requests);
+        let mut service = HistoryService::new(move || HistoryDb::open(&path), prefs, requests);
         let started = Instant::now();
         loop {
             let next = next_event(&runtime, &mut events);

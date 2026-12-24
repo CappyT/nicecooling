@@ -38,7 +38,8 @@ impl Rig {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("test directory");
         let (handle, requests) = HistoryHandle::channel();
-        let open = HistoryDb::open(&dir.join("history.db"));
+        let path = dir.join("history.db");
+        let open = move || HistoryDb::open(&path);
         Self {
             dir,
             handle,

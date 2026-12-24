@@ -290,6 +290,7 @@ impl ScreenView {
     pub fn settings_model(&mut self, cx: &App) -> SettingsModel {
         self.settings_ui.busy = self.history_busy(cx);
         let app = self.model.read(cx);
+        self.settings_ui.store_error.clone_from(&app.history_error);
         let status = app.mqtt_status();
         self.with_input(cx, |input| {
             SettingsModel::build_with(
@@ -312,6 +313,16 @@ impl ScreenView {
         let view = cx.entity();
         card(p)
             .child(card_header(model.title.clone(), p))
+            .children(model.not_recording.clone().map(|(text, reason)| {
+                notice_row("", true, p).child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .debug_selector(|| "settings-not-recording".to_owned())
+                        .child(text)
+                        .child(caption(reason, p)),
+                )
+            }))
             .child(self.period_row("settings-sample-period", &model.sample, p, cx))
             .child(self.period_row("settings-minute-period", &model.minute, p, cx))
             .child(

@@ -759,6 +759,8 @@ pub struct SettingsUi {
     pub store: Option<StoreState>,
     /// A history operation runs.
     pub busy: bool,
+    /// Why the app records nothing.
+    pub store_error: Option<String>,
     pub confirm: Option<PeriodConfirm>,
     /// The dialog "Recorded sensors" is open, with this text in its search.
     pub recorded: Option<String>,
@@ -902,6 +904,8 @@ pub struct DeleteDialog {
 #[derive(Clone, Debug, PartialEq)]
 pub struct HistoryCard {
     pub title: String,
+    /// "The app does not record the history.", and the reason.
+    pub not_recording: Option<(String, String)>,
     pub sample: PeriodRow,
     pub minute: PeriodRow,
     pub recorded_label: String,
@@ -1152,6 +1156,10 @@ fn history_card(input: &ScreenInput<'_>, store: &SettingsStore, ui: &SettingsUi)
     };
     HistoryCard {
         title: locale.tr("settings.history.title"),
+        not_recording: ui
+            .store_error
+            .clone()
+            .map(|reason| (locale.tr("settings.history.not_recording"), reason)),
         sample: period_row(
             locale,
             "sample",

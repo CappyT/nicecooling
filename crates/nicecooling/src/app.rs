@@ -79,6 +79,8 @@ pub struct AppModel {
     pub history: Option<HistoryHandle>,
     /// The export that runs. It goes on while the window is closed.
     pub history_export: Option<ExportRunning>,
+    /// Why the app records no history: the database does not open.
+    pub history_error: Option<String>,
     /// It goes up when a history operation ends: the screens then read the store again.
     pub history_changes: u64,
     /// The messages that no window has shown yet.
@@ -125,6 +127,7 @@ impl AppModel {
             history_path: Some(crate::services::history_path()),
             history: None,
             history_export: None,
+            history_error: None,
             history_changes: 0,
             notices: Vec::new(),
             settings: SettingsStore::default(),
@@ -489,6 +492,12 @@ pub fn init(cx: &mut App, mode: StartMode, backend: Backend) -> Entity<AppModel>
                 cx.update(|cx| {
                     model.update(cx, |app, cx| {
                         let page_changed = clock.tick(app);
+                        let error = app.history.as_ref().and_then(HistoryHandle::store_error);
+                        if error != app.history_error {
+                            app.history_error = error;
+                            app.history_changes += 1;
+                            cx.notify();
+                        }
                         if app.dashboards.write_if_marked() {
                             cx.notify();
                         }

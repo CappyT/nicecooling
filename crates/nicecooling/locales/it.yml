@@ -1521,6 +1521,7 @@ settings:
       one: "Elimina anche %{count} Nota"
       other: "Elimina anche le %{count} Note"
     delete_history: Elimina la cronologia
+    not_recording: L'app non registra la cronologia. Riprova una volta al minuto.
 first_run:
   title: Configura nicecooling
   loop_name: Loop principale

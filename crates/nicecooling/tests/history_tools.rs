@@ -411,7 +411,10 @@ impl Screen {
             .collect();
         db.write_batch(&rows, &[]).unwrap();
         let (handle, requests): (HistoryHandle, HistoryRequests) = HistoryHandle::channel();
-        let service = HistoryService::new(Ok(db), Default::default(), requests);
+        drop(db);
+        let store = path.clone();
+        let open = move || HistoryDb::open(&store);
+        let service = HistoryService::new(open, Default::default(), requests);
 
         let runtime = tokio::runtime::Runtime::new().expect("runtime");
         let (_events, events_rx) = broadcast::channel(64);

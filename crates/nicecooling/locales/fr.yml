@@ -1521,6 +1521,7 @@ settings:
       one: "Supprimer aussi %{count} Note"
       other: "Supprimer aussi les %{count} Notes"
     delete_history: Supprimer l'historique
+    not_recording: L'application n'enregistre pas l'historique. Elle réessaie une fois par minute.
 first_run:
   title: Configurer nicecooling
   loop_name: Loop principal

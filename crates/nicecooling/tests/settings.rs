@@ -1267,7 +1267,8 @@ impl History {
     fn new() -> Self {
         let dir = Dir::new("history");
         let (handle, requests) = HistoryHandle::channel();
-        let open = HistoryDb::open(&dir.0.join("history.db"));
+        let path = dir.0.join("history.db");
+        let open = move || HistoryDb::open(&path);
         Self {
             dir,
             handle,
@@ -1939,4 +1940,48 @@ fn confirm_sends_the_time_that_was_counted() {
     let answer = ui.confirm_period(&history.handle).unwrap();
     history.step();
     assert_eq!(answer.try_recv().unwrap().unwrap().samples, 1);
+}
+
+#[gpui::test]
+fn card_says_that_the_app_does_not_record(cx: &mut gpui::TestAppContext) {
+    // A directory has the name of the database: the open fails.
+    let dir = Dir::new("no-record");
+    let path = dir.0.join("history.db");
+    std::fs::create_dir(&path).unwrap();
+    let (handle, requests) = HistoryHandle::channel();
+    let store = path.clone();
+    let open = move || HistoryDb::open(&store);
+    let service = HistoryService::new(open, Default::default(), requests);
+    let mut screen = Screen::open(
+        cx,
+        History {
+            dir,
+            handle,
+            service,
+        },
+    );
+    let tick = |screen: &mut Screen, cx: &mut gpui::TestAppContext| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        screen.draw(cx);
+    };
+    tick(&mut screen, cx);
+    let (text, reason) = screen.card(cx).not_recording.expect("the text");
+    assert_eq!(
+        text,
+        "The app does not record the history. It tries again once per minute."
+    );
+    assert!(!reason.is_empty());
+    assert!(!screen.card(cx).sample.enabled);
+    // The open works at the next try: the text goes, and the card reads the store again.
+    std::fs::remove_dir(&path).unwrap();
+    screen.history.service.step(StepInput::NoEvent, now_s());
+    screen
+        .history
+        .service
+        .step(StepInput::NoEvent, now_s() + 60);
+    tick(&mut screen, cx);
+    let card = screen.card(cx);
+    assert_eq!(card.not_recording, None);
+    assert!(card.sample.enabled);
+    cx.update(|cx| cx.quit());
 }

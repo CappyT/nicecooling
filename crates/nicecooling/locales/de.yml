@@ -1521,6 +1521,7 @@ settings:
       one: "Auch die %{count} Notiz löschen"
       other: "Auch die %{count} Notizen löschen"
     delete_history: Verlauf löschen
+    not_recording: Die App zeichnet den Verlauf nicht auf. Sie versucht es einmal pro Minute erneut.
 first_run:
   title: nicecooling einrichten
   loop_name: Haupt-Loop

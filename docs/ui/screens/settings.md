@@ -102,6 +102,7 @@ One card with one row per setting. The app holds these settings: the daemon has 
 | History: operation running | An export, a delete, a prune after a change of a period or a compaction runs. The two period rows and "Delete the whole history" are off: "A history operation is running." The switches of "Recorded sensors" work |
 | History: stored period not valid | The row shows the default of the period with the Warning icon and the text "The stored period is not valid. Choose a period." The app deletes no row of that period until the user picks a choice. A pick of the default counts as a change |
 | History: store not open | The database is from a newer version, or the app cannot open it. The two period rows and "Delete the whole history" are off: "The history database is not open." Both estimates show "--" |
+| History: the app does not record | The service thread cannot open the database. A Warning row is at the top of the card: "The app does not record the history. It tries again once per minute." Caption: the reason |
 | History: compaction did not run | A `notification` that stays until the user closes it: "The file was not compacted", with the reason. The rows stay deleted |
 | Response pause | Banner 3 of the shell, as on every screen |
 | Alarm | Not used |
@@ -124,6 +125,6 @@ One card with one row per setting. The app holds these settings: the daemon has 
 | Network | "MQTT broker", "SMTP account", "Connection", "Host", "Port", "TLS", "CA file", "Choose", "None", "User name", "Password", "Client id", "Base topic", "Value interval", "Security", "Sender" |
 | History | "History", "Sample period", "Minute period", "24 hours", "48 hours", "7 days", "30 days", "90 days", "1 year", "2 years", "5 years", "about 238 MB", "The 1 s samples stay for this time.", "The 1 minute rows stay for this time.", "Recorded sensors", "61 of 62 recorded", "1 not recorded", "Choose", "Size on disk", "Delete the whole history", "It deletes every sample and every minute row. The Views stay.", "Delete" |
 | Recorded sensors | "Search sensors", "The daemon is offline. The other sensors show when it connects.", "The stored rows of a sensor stay when its switch goes off. Delete them in the History screen.", "Close" |
-| History, reasons | "The stored period is not valid. Choose a period.", "The history database is not open.", "A history operation is running." |
+| History, reasons | "The stored period is not valid. Choose a period.", "The history database is not open.", "A history operation is running.", "The app does not record the history. It tries again once per minute." |
 | History, dialogs | "This deletes 5 184 000 samples older than 24 hours.", "Delete samples", "This deletes 1 576 800 minute rows older than 90 days.", "Delete minute rows", "Counting the rows.", "Delete about 10 368 000 samples and 525 600 minute rows of 62 series? You cannot undo this.", "Also delete the 12 Notes", "Delete history", "Cancel" |
 | History, compaction | "The file was not compacted" |

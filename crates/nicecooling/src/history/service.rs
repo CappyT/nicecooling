@@ -20,6 +20,10 @@ pub enum StepInput<'a> {
     Lost,
 }
 
+/// Seconds between two tries to open a database that did not open.
+const OPEN_RETRY_S: i64 = 60;
+
+type Open = Box<dyn FnMut() -> Result<HistoryDb, OpenError> + Send>;
 type FreeSpace = Box<dyn Fn(&Path) -> std::io::Result<u64> + Send>;
 type Compact = Box<dyn Fn(&HistoryDb) -> rusqlite::Result<()> + Send>;
 
@@ -66,6 +70,9 @@ fn free_space(path: &Path) -> std::io::Result<u64> {
 pub struct HistoryService {
     /// The text of the error when the database did not open.
     writer: Result<HistoryWriter, String>,
+    open: Open,
+    /// The monotonic time of the last try to open the database.
+    last_open: Option<i64>,
     prefs: Arc<Mutex<HistoryPrefs>>,
     requests: HistoryRequests,
     state: AppState,
@@ -77,14 +84,14 @@ pub struct HistoryService {
 
 impl HistoryService {
     pub fn new(
-        open: Result<HistoryDb, OpenError>,
+        open: impl FnMut() -> Result<HistoryDb, OpenError> + Send + 'static,
         prefs: Arc<Mutex<HistoryPrefs>>,
         requests: HistoryRequests,
     ) -> Self {
-        Self {
-            writer: open
-                .map(HistoryWriter::new)
-                .map_err(|error| error.to_string()),
+        let mut service = Self {
+            writer: Err(String::new()),
+            open: Box::new(open),
+            last_open: None,
             prefs,
             requests,
             state: AppState::default(),
@@ -95,7 +102,24 @@ impl HistoryService {
                 free_space: Box::new(free_space),
                 compact: Box::new(HistoryDb::compact),
             },
+        };
+        service.open_store();
+        service
+    }
+
+    /// The migration runs here, so the caller can be blocked for some seconds.
+    fn open_store(&mut self) {
+        let opened = (self.open)()
+            .map(HistoryWriter::new)
+            .map_err(|error| error.to_string());
+        if let Err(error) = &opened
+            && self.writer.as_ref().err() != Some(error)
+        {
+            eprintln!("nicecooling: history database: {error}");
         }
+        self.requests
+            .set_store_error(opened.as_ref().err().cloned());
+        self.writer = opened;
     }
 
     /// Replace the least size of the free pages, the free space of the disk and the compaction,
@@ -118,6 +142,11 @@ impl HistoryService {
     pub fn step(&mut self, input: StepInput<'_>, clock: impl Into<Clock>) {
         let clock = clock.into();
         let clock_s = clock.unix_s;
+        let last_open = *self.last_open.get_or_insert(clock.monotonic_s);
+        if self.writer.is_err() && clock.monotonic_s - last_open >= OPEN_RETRY_S {
+            self.last_open = Some(clock.monotonic_s);
+            self.open_store();
+        }
         if let Ok(writer) = &mut self.writer {
             let prefs = self.prefs.lock().unwrap_or_else(|e| e.into_inner());
             writer.set_prefs(&prefs);

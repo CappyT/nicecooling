@@ -1521,6 +1521,7 @@ settings:
       one: "Also delete the %{count} Note"
       other: "Also delete the %{count} Notes"
     delete_history: Delete history
+    not_recording: The app does not record the history. It tries again once per minute.
 first_run:
   title: Set up nicecooling
   loop_name: Main loop

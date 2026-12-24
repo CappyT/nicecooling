@@ -1,9 +1,9 @@
 //! The requests of the app window to the history service thread, the only writer of `history.db`.
 //! One request gets one reply.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 
 use super::delete::HistoryRange;
 use super::prefs::{MinutePeriod, SamplePeriod};
@@ -77,11 +77,19 @@ pub(super) struct Message {
 }
 
 /// The receiving end, for the service thread.
-pub struct HistoryRequests(Receiver<Message>);
+pub struct HistoryRequests {
+    inbox: Receiver<Message>,
+    store_error: Arc<Mutex<Option<String>>>,
+}
 
 impl HistoryRequests {
     pub(super) fn next(&self) -> Option<Message> {
-        self.0.try_recv().ok()
+        self.inbox.try_recv().ok()
+    }
+
+    /// Why the database does not open. `None`: it is open.
+    pub(super) fn set_store_error(&self, error: Option<String>) {
+        *self.store_error.lock().unwrap_or_else(|e| e.into_inner()) = error;
     }
 }
 
@@ -90,6 +98,7 @@ impl HistoryRequests {
 pub struct HistoryHandle {
     requests: Sender<Message>,
     busy: Arc<AtomicBool>,
+    store_error: Arc<Mutex<Option<String>>>,
 }
 
 impl HistoryHandle {
@@ -98,8 +107,18 @@ impl HistoryHandle {
         let handle = Self {
             requests,
             busy: Arc::new(AtomicBool::new(false)),
+            store_error: Arc::default(),
         };
-        (handle, HistoryRequests(inbox))
+        let store_error = handle.store_error.clone();
+        (handle, HistoryRequests { inbox, store_error })
+    }
+
+    /// Why the service thread records nothing: the database does not open.
+    pub fn store_error(&self) -> Option<String> {
+        self.store_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Start a history operation. `None` while another one runs.

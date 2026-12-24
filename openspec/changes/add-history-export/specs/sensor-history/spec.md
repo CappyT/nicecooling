@@ -126,6 +126,13 @@ When the app cannot open the history database, the two period rows of the Settin
 - **WHEN** the app has no read access to `history.db`
 - **THEN** both period rows are off with the text, and both estimates read `--`
 
+### Requirement: Database that does not open
+When the app cannot open the history database for its writes, it SHALL try again once per minute. While it is not open, the card "History" of the Settings screen SHALL show "The app does not record the history. It tries again once per minute." with the reason.
+
+#### Scenario: Directory that is not there yet
+- **WHEN** the directory of the database cannot be written at the start of the app, and it can be written 5 minutes later
+- **THEN** the app records from that time on with 1 minute of delay at most, and the text goes away
+
 ### Requirement: Prune
 Ten minutes after its start and then once per hour, the app SHALL delete each Sample that is older than the Sample period. It SHALL also delete each Minute row that is older than the Minute period. When the wall clock moves by more than 1 hour against the monotonic clock, the app SHALL wait 10 minutes from that time before the next such prune.
 

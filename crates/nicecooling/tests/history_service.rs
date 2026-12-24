@@ -11,6 +11,7 @@ use nicecooling::history::export::{self, Export, Outcome};
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
 use nicecooling::history::prune::Clock;
 use nicecooling::history::query::{Resolution, load_series, window_kind};
+use nicecooling::history::request;
 use nicecooling::history::request::{Done, HistoryHandle, HistoryReply, HistoryRequest};
 use nicecooling::history::service::{HistoryService, StepInput};
 use nicecooling::history::{HistoryDb, HistoryWriter, SampleRow};
@@ -58,8 +59,10 @@ struct Rig {
 fn rig(path: &Path) -> Rig {
     let (handle, requests) = HistoryHandle::channel();
     let prefs = Arc::new(Mutex::new(HistoryPrefs::default()));
+    let path = path.to_owned();
+    let open = move || HistoryDb::open(&path);
     Rig {
-        service: HistoryService::new(HistoryDb::open(path), prefs.clone(), requests),
+        service: HistoryService::new(open, prefs.clone(), requests),
         handle,
         prefs,
     }
@@ -552,4 +555,88 @@ fn wrong_clock_at_the_start_deletes_nothing() {
         rig.service.step(StepInput::NoEvent, clock(second, 0));
     }
     assert_eq!(reader(&path).count("samples").unwrap(), 1000);
+}
+
+/// Give a file these access bits.
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn store_without_access_opens_again_after_one_minute() {
+    let dir = Dir::new();
+    let path = dir.database();
+    filled(&path, 10);
+    set_mode(&path, 0o000);
+    if std::fs::File::open(&path).is_ok() {
+        // The user who runs the test reads every file.
+        return;
+    }
+    assert!(HistoryDb::open_reader(&path).is_err(), "not an empty store");
+    let mut rig = rig(&path);
+    assert!(rig.handle.store_error().is_some());
+    for t in T0..T0 + 30 {
+        rig.service.step(StepInput::Event(&event(t)), t);
+    }
+    let answer = rig.handle.send(keep_minutes(MinutePeriod::Month), None);
+    rig.service.step(StepInput::NoEvent, T0 + 30);
+    assert_eq!(reply(&answer).err(), rig.handle.store_error());
+
+    set_mode(&path, 0o600);
+    rig.service.step(StepInput::NoEvent, T0 + 59);
+    assert!(rig.handle.store_error().is_some(), "one try per minute");
+    rig.service.step(StepInput::NoEvent, T0 + 60);
+    assert_eq!(rig.handle.store_error(), None);
+    for t in T0 + 60..T0 + 71 {
+        rig.service.step(StepInput::Event(&event(t)), t);
+    }
+    let samples = reader(&path).samples("temp", 0, i64::MAX).unwrap();
+    assert_eq!(samples.len(), 10 + 11);
+}
+
+/// Wait for a state of the service thread. It works once per second.
+fn wait_for(what: &str, done: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if done() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("no {what} after 10 s");
+}
+
+#[test]
+fn service_thread_records_and_answers() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let (events, inbox) = broadcast::channel(64);
+    let (handle, requests) = HistoryHandle::channel();
+    let prefs = Arc::new(Mutex::new(HistoryPrefs::default()));
+    nicecooling::services::spawn_history(inbox, path.clone(), prefs, requests);
+    for t in T0..T0 + 25 {
+        events.send(event(t)).unwrap();
+    }
+    wait_for("batch", || {
+        HistoryDb::open_reader(&path)
+            .ok()
+            .flatten()
+            .is_some_and(|db| db.count("samples").unwrap_or(0) >= 21 * 3)
+    });
+    let answer = handle.send(keep_samples(SamplePeriod::Week, None), handle.begin());
+    let reply = answer
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("a reply");
+    assert_eq!(reply, Ok(Done::default()));
+    assert!(!handle.busy());
+    assert_eq!(
+        reader(&path).sample_period().unwrap(),
+        Some(SamplePeriod::Week)
+    );
+    // The end of the event channel ends the thread.
+    drop(events);
+    wait_for("end of the thread", || {
+        let answer = handle.send(keep_samples(SamplePeriod::Week, None), None);
+        answer.recv() == Ok(Err(request::NOT_RUNNING.to_owned()))
+    });
 }

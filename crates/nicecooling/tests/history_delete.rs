@@ -115,8 +115,10 @@ impl Rig {
     fn new(path: &Path) -> Self {
         let (handle, requests) = HistoryHandle::channel();
         let prefs = Arc::new(Mutex::new(HistoryPrefs::default()));
+        let path = path.to_owned();
+        let open = move || HistoryDb::open(&path);
         Self {
-            service: HistoryService::new(HistoryDb::open(path), prefs, requests),
+            service: HistoryService::new(open, prefs, requests),
             handle,
         }
     }
