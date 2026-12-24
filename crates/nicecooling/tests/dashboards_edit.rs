@@ -92,6 +92,8 @@ fn each_command_marks_the_store_and_the_tick_writes_it() {
     wrote(&mut store);
 }
 
+/// A list that the store refuses stops the test: the commands stop there in a debug build.
+#[cfg(debug_assertions)]
 #[test]
 fn every_command_keeps_the_file_valid() {
     let mut store = store(vec![board("Main loop", values(&[(0, 0), (3, 0), (0, 1)]))]);
@@ -140,6 +142,28 @@ fn every_command_keeps_the_file_valid() {
         ui.new_empty(&mut store);
     }
     assert_eq!(store.dashboards().len(), MAX_DASHBOARDS);
+}
+
+#[test]
+fn commands_stop_at_the_count_limits() {
+    let places: Vec<_> = (0..48).map(|n| (n % 4 * 3, n / 4)).collect();
+    for (tiles, kind) in [
+        (values(&places), Kind::Value),
+        (twelve_charts(), Kind::Chart),
+    ] {
+        let (mut ui, mut store) = edit(tiles.clone());
+        ui.open_new(kind);
+        let draft = ui.settings.as_mut().expect("draft");
+        draft.pick_sensor(WATER, "degC");
+        assert!(!ui.save_settings(&mut store), "{kind:?}");
+        assert!(ui.settings.is_some(), "the input stays");
+        assert_eq!(store.dashboards()[0].tiles, tiles);
+    }
+    // The value Tile next to 12 charts cannot become a chart.
+    let (mut ui, mut store) = edit(twelve_charts());
+    ui.open_settings(&store, 12);
+    ui.settings.as_mut().expect("draft").tile.kind = Kind::Chart;
+    assert!(!ui.save_settings(&mut store));
 }
 
 #[test]

@@ -68,7 +68,19 @@ impl Change {
     /// Give the store the other side of the change, and keep the side that it had.
     fn swap(&mut self, store: &mut DashboardStore) {
         let now = store.dashboards().to_vec();
-        store.set(std::mem::replace(&mut self.dashboards, now)).ok();
+        store_list(store, std::mem::replace(&mut self.dashboards, now));
+    }
+}
+
+/// Give the store a list of a command. The commands follow the rules of the store, so a
+/// refusal is a defect of a command: a debug build and the tests stop there.
+fn store_list(store: &mut DashboardStore, dashboards: Vec<Dashboard>) -> bool {
+    match store.set(dashboards) {
+        Ok(stored) => stored,
+        Err(fault) => {
+            debug_assert!(false, "a command broke a rule of the grid: {fault:?}");
+            false
+        }
     }
 }
 
@@ -138,7 +150,7 @@ impl DashboardsUi {
     ) -> bool {
         let (before, selected) = (store.dashboards().to_vec(), store.selected());
         let moves_tab = select.is_some_and(|index| index != selected);
-        if (before == dashboards && !moves_tab) || store.set(dashboards) != Ok(true) {
+        if (before == dashboards && !moves_tab) || !store_list(store, dashboards) {
             return false;
         }
         if let Some(index) = select {
@@ -320,6 +332,9 @@ impl DashboardsUi {
     /// Add a Dashboard after the last tab and show it. This clears the undo list.
     pub fn new_dashboard(&mut self, store: &mut DashboardStore, dashboard: Dashboard) -> bool {
         self.close_menus();
+        if store.can_add() != CanAdd::Yes {
+            return false;
+        }
         let mut dashboards = store.dashboards().to_vec();
         dashboards.push(dashboard);
         let index = dashboards.len() - 1;
@@ -380,6 +395,9 @@ impl DashboardsUi {
         let (index, Ok(tile)) = (draft.index, draft.result(tiles(store))) else {
             return false;
         };
+        if !has_room(tiles(store), draft.stored_kind, tile.kind) {
+            return false;
+        }
         self.settings = None;
         match index {
             Some(index) => self.set_tile(store, index, tile),
@@ -426,6 +444,14 @@ pub fn add_reason(can_add: CanAdd, locale: Locale) -> Option<String> {
         CanAdd::Newer => "dashboards.file.newer",
     };
     Some(locale.tr(key))
+}
+
+/// The count limits allow a Tile of this kind. `now` is the kind of the stored Tile, `None`
+/// for a new one.
+fn has_room(tiles: &[Tile], now: Option<Kind>, kind: Kind) -> bool {
+    let is_new_chart = kind == Kind::Chart && now != Some(Kind::Chart);
+    (now.is_some() || tiles.len() < MAX_TILES)
+        && (!is_new_chart || chart_count(tiles) < MAX_CHART_TILES)
 }
 
 /// The reason why "Add Tile" is off.
