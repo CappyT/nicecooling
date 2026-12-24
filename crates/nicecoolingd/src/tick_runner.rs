@@ -13,6 +13,7 @@ use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::lease::Lease;
 use crate::snapshot::{BiosSnapshot, restore_channel};
+use crate::sources::hwmon::ChipDirs;
 use crate::value_table::ValueTable;
 
 /// The time that the first tick after a pause gives the sources to read again.
@@ -94,6 +95,7 @@ impl SuspendedTime for SimSuspendedTime {
 /// Reads and writes the `pwmN` attributes of the Channels. A write takes the lease first.
 pub struct SysfsChannels {
     channels: BTreeMap<String, (PathBuf, u32)>,
+    dirs: ChipDirs,
     devices: BTreeMap<String, DeviceIdentity>,
     lease: Lease,
     boot_id: String,
@@ -111,6 +113,7 @@ impl SysfsChannels {
                 .iter()
                 .map(|c| (c.id.clone(), c.device.clone()))
                 .collect(),
+            dirs: ChipDirs::default(),
             lease,
             boot_id,
             snapshot: None,
@@ -123,9 +126,16 @@ impl SysfsChannels {
         self
     }
 
-    fn channel(&self, id: &str) -> io::Result<&(PathBuf, u32)> {
+    /// The chips that moved after the start.
+    pub fn with_dirs(mut self, dirs: ChipDirs) -> Self {
+        self.dirs = dirs;
+        self
+    }
+
+    fn channel(&self, id: &str) -> io::Result<(PathBuf, u32)> {
         self.channels
             .get(id)
+            .map(|(dir, number)| (self.dirs.current(dir), *number))
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown Channel"))
     }
 }
@@ -140,12 +150,11 @@ impl ChannelIo for SysfsChannels {
         self.channels.keys().cloned().collect()
     }
 
-    /// The directory of a Channel goes when its driver unloads, and comes back with it unless the
-    /// chip gets another hwmon index.
+    /// The directory of a Channel goes when its driver unloads. The rescan finds the new directory
+    /// when the chip comes back with another hwmon index.
     fn has_channel(&self, id: &str) -> bool {
-        self.channels
-            .get(id)
-            .is_some_and(|(dir, n)| dir.join(format!("pwm{n}")).exists())
+        self.channel(id)
+            .is_ok_and(|(dir, n)| dir.join(format!("pwm{n}")).exists())
     }
 
     /// Without a snapshot the Channels are not told apart: the `state-fallback` Warning covers it.
@@ -161,13 +170,13 @@ impl ChannelIo for SysfsChannels {
     fn read(&mut self, id: &str) -> io::Result<Readback> {
         let (dir, n) = self.channel(id)?;
         Ok(Readback {
-            raw: parse(read_attr(dir, &format!("pwm{n}"))?)?,
-            enable: parse(read_attr(dir, &format!("pwm{n}_enable"))?)?,
+            raw: parse(read_attr(&dir, &format!("pwm{n}"))?)?,
+            enable: parse(read_attr(&dir, &format!("pwm{n}_enable"))?)?,
         })
     }
 
     fn write(&mut self, id: &str, raw: u8, set_manual: bool) -> io::Result<()> {
-        let (dir, n) = self.channel(id)?.clone();
+        let (dir, n) = self.channel(id)?;
         let now_us = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_micros() as u64);
@@ -179,7 +188,7 @@ impl ChannelIo for SysfsChannels {
     }
 
     fn release(&mut self, id: &str) -> io::Result<()> {
-        let (dir, number) = self.channel(id)?.clone();
+        let (dir, number) = self.channel(id)?;
         let device = &self.devices[id];
         // A Channel that the snapshot does not hold has no BIOS state to go back to.
         let Some(channel) = self

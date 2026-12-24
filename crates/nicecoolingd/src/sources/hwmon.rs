@@ -1,16 +1,33 @@
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use nicecooling_core::clock::Clock;
 use nicecooling_hwmon::discovery::{Discovery, SensorKind};
-use nicecooling_hwmon::identity::DeviceIdentity;
+use nicecooling_hwmon::sysfs::read_attr;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use crate::value_table::ValueTable;
+
+/// The current hwmon directory of each chip that moved, by the directory where it was found first.
+/// A reload of a driver can give a chip another `hwmonN` index, and it is still the same chip.
+/// The sources, the reconcile stage and the API share it. The rescan fills it.
+#[derive(Clone, Debug, Default)]
+pub struct ChipDirs(Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>);
+
+impl ChipDirs {
+    pub fn current(&self, first: &Path) -> PathBuf {
+        let moved = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        moved.get(first).map_or(first, PathBuf::as_path).to_owned()
+    }
+
+    pub fn set(&self, first: &Path, current: &Path) {
+        let mut moved = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        moved.insert(first.to_owned(), current.to_owned());
+    }
+}
 
 /// Reads every sensor of one hwmon chip. `read` may block on the device.
 pub trait ChipReader: Send + 'static {
@@ -19,20 +36,23 @@ pub trait ChipReader: Send + 'static {
 
 /// The `*_input` files of one chip, in the units of `docs/api.md`.
 pub struct SysfsChip {
-    sensors: Vec<(String, PathBuf, SensorKind)>,
+    dirs: ChipDirs,
+    dir: PathBuf,
+    sensors: Vec<(String, String, SensorKind)>,
     /// The `pwmN` file of each Channel of the chip, under the Channel id. The alarm stage reads
     /// the raw value as the Duty of a Channel on its Hardware curve.
-    pwms: Vec<(String, PathBuf)>,
+    pwms: Vec<(String, String)>,
 }
 
 impl ChipReader for SysfsChip {
     fn read(&mut self) -> Vec<(String, f64)> {
-        let sensors = self.sensors.iter().filter_map(|(id, path, kind)| {
-            let raw: f64 = fs::read_to_string(path).ok()?.trim().parse().ok()?;
+        let dir = self.dirs.current(&self.dir);
+        let sensors = self.sensors.iter().filter_map(|(id, file, kind)| {
+            let raw: f64 = read_attr(&dir, file).ok()?.parse().ok()?;
             Some((id.clone(), raw * kind.scale()))
         });
-        let pwms = self.pwms.iter().filter_map(|(id, path)| {
-            let raw: f64 = fs::read_to_string(path).ok()?.trim().parse().ok()?;
+        let pwms = self.pwms.iter().filter_map(|(id, file)| {
+            let raw: f64 = read_attr(&dir, file).ok()?.parse().ok()?;
             Some((id.clone(), raw))
         });
         sensors.chain(pwms).collect()
@@ -40,24 +60,30 @@ impl ChipReader for SysfsChip {
 }
 
 /// One reader for each hwmon chip that has sensors.
-pub fn chip_readers(discovery: &Discovery) -> Vec<SysfsChip> {
-    let mut chips: BTreeMap<&DeviceIdentity, (Vec<_>, Vec<_>)> = BTreeMap::new();
+pub fn chip_readers(discovery: &Discovery, dirs: &ChipDirs) -> Vec<SysfsChip> {
+    let mut chips: BTreeMap<&Path, (Vec<_>, Vec<_>)> = BTreeMap::new();
     for sensor in &discovery.sensors {
-        chips.entry(&sensor.device).or_default().0.push((
+        chips.entry(&sensor.dir).or_default().0.push((
             sensor.id.clone(),
-            sensor.dir.join(format!("{}_input", sensor.attribute)),
+            format!("{}_input", sensor.attribute),
             sensor.kind,
         ));
     }
     for channel in &discovery.channels {
-        chips.entry(&channel.device).or_default().1.push((
-            channel.id.clone(),
-            channel.dir.join(format!("pwm{}", channel.number)),
-        ));
+        chips
+            .entry(&channel.dir)
+            .or_default()
+            .1
+            .push((channel.id.clone(), format!("pwm{}", channel.number)));
     }
     chips
-        .into_values()
-        .map(|(sensors, pwms)| SysfsChip { sensors, pwms })
+        .into_iter()
+        .map(|(dir, (sensors, pwms))| SysfsChip {
+            dirs: dirs.clone(),
+            dir: dir.to_owned(),
+            sensors,
+            pwms,
+        })
         .collect()
 }
 

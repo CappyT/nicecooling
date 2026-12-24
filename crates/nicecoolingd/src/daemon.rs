@@ -24,11 +24,11 @@ use crate::leakshield::feed::feed_channel_checked;
 use crate::leakshield::save_settings::SAVE_SETTINGS_DELAY;
 use crate::leakshield::{AttachParams, Attached, DeviceIo, external};
 use crate::lease::Lease;
-use crate::rescan::{self, LateChannel, LateChannels, Rescan};
+use crate::rescan::{self, LateChannel, LateChannels, Rescan, chips_of};
 use crate::rules::proc_scan::{self, ProcFs};
 use crate::snapshot::{self, SnapshotBoard};
 use crate::sources::hotplug::UsbPath;
-use crate::sources::hwmon::{Source, chip_readers, spawn_source};
+use crate::sources::hwmon::{ChipDirs, Source, chip_readers, spawn_source};
 use crate::sources::leakshield::{self as leakshield_source, sensor_metas};
 use crate::sources::usb::UsbBus;
 use crate::state::{self, StateStore};
@@ -273,7 +273,8 @@ pub async fn start<N: Notifier + 'static>(
             options.source_period,
         ));
     }
-    for reader in chip_readers(&discovery) {
+    let dirs = ChipDirs::default();
+    for reader in chip_readers(&discovery, &dirs) {
         sources.push(spawn_source(
             reader,
             values.clone(),
@@ -341,11 +342,9 @@ pub async fn start<N: Notifier + 'static>(
         names: rescan_names,
         identities: rescan_identities,
         sensors: discovery.sensors.iter().map(|s| s.id.clone()).collect(),
-        channels: discovery
-            .channels
-            .iter()
-            .map(|c| (c.id.clone(), c.dir.clone()))
-            .collect(),
+        channels: discovery.channels.iter().map(|c| c.id.clone()).collect(),
+        chips: chips_of(&discovery),
+        dirs: dirs.clone(),
         late: late_tx,
         hub: hub.clone(),
         values: values.clone(),
@@ -356,7 +355,8 @@ pub async fn start<N: Notifier + 'static>(
     .spawn();
 
     let io = SysfsChannels::new(&discovery.channels, lease, options.boot_id.clone())
-        .with_snapshot(snapshot::read_snapshot(&store));
+        .with_snapshot(snapshot::read_snapshot(&store))
+        .with_dirs(dirs.clone());
     let mut pipeline = Pipeline::standard_with_rules(
         Box::new(values.clone()),
         Box::new(io),
@@ -365,7 +365,7 @@ pub async fn start<N: Notifier + 'static>(
     let (feed_stage, feed_link) =
         feed_channel_checked(fleet.software_lookup(), fleet.covered_lookup());
     pipeline.push(Box::new(feed_stage.with_linked(fleet.linked_sink())));
-    pipeline.push(Box::new(ApiStage::new(hub.clone())));
+    pipeline.push(Box::new(ApiStage::new(hub.clone(), dirs)));
     pipeline.push(Box::new(WatchdogStage::new(notifier)));
     let mut runner = TickRunner::new(pipeline, config, clock.clone(), options.tick_period)
         .with_values(values.clone());

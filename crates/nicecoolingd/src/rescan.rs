@@ -1,7 +1,8 @@
 //! Rediscovery. A hwmon chip can appear after the daemon starts (`asus_ec_sensors` loads late).
 //! A new chip gets its source tasks and its sensors join the Inputs. A chip with Channels
 //! (`nct6775` can load late too) can make the daemon restart, because the BIOS snapshot and the
-//! takeover belong to the start. `LateChannels` holds the conditions.
+//! takeover belong to the start. `LateChannels` holds the conditions. A chip that comes back in
+//! another hwmon directory is no new chip: `ChipDirs` gets its new directory.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -13,6 +14,7 @@ use std::time::Duration;
 use nicecooling_core::clock::Clock;
 use nicecooling_hwmon::board::BoardFile;
 use nicecooling_hwmon::discovery::{Discovery, discover_with};
+use nicecooling_hwmon::identity::DeviceIdentity;
 use nicecooling_hwmon::sysfs::Sysfs;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -20,7 +22,7 @@ use tokio::task::JoinHandle;
 
 use crate::dbus::{Hub, sensor_meta};
 use crate::snapshot;
-use crate::sources::hwmon::{chip_readers, spawn_source};
+use crate::sources::hwmon::{ChipDirs, chip_readers, spawn_source};
 use crate::state::atomic::write_atomic;
 use crate::state::{Identity, identities_of, known_prefixes};
 use crate::value_table::ValueTable;
@@ -32,7 +34,7 @@ const RESTART_WINDOW: Duration = Duration::from_secs(120);
 /// Holds the id of the boot in which the daemon last restarted for a late Channel.
 const RESTART_FILE: &str = "late-restart.json";
 
-/// A Channel that appeared after the start, or that moved to another hwmon directory.
+/// A Channel that appeared after the start.
 pub struct LateChannel {
     pub id: String,
     /// Why the BIOS snapshot cannot hold it.
@@ -130,7 +132,7 @@ impl LateChannels {
     fn line(&mut self, id: &str, reason: &str) -> Option<String> {
         self.reported.insert(id.to_owned()).then(|| {
             format!(
-                "the Channel {id} appeared or moved after the start and is not under control, \
+                "the Channel {id} appeared after the start and is not under control, \
                  restart the daemon to control it: {reason}"
             )
         })
@@ -145,8 +147,11 @@ pub struct Rescan {
     pub identities: BTreeMap<String, Identity>,
     /// The sensor ids that have a source.
     pub sensors: BTreeSet<String>,
-    /// The Channels of the start and their hwmon directories.
-    pub channels: BTreeMap<String, PathBuf>,
+    /// The Channels of the start.
+    pub channels: BTreeSet<String>,
+    /// Each chip of a source or a Channel, by the directory where it was found first.
+    pub chips: BTreeMap<PathBuf, DeviceIdentity>,
+    pub dirs: ChipDirs,
     /// Gets the late Channels of each scan that finds some.
     pub late: mpsc::Sender<Vec<LateChannel>>,
     pub hub: Arc<Hub>,
@@ -168,52 +173,79 @@ impl Drop for Sources {
     }
 }
 
-/// The Channels of a scan that are not where the start found them.
-fn late_channels(found: &Discovery, start: &BTreeMap<String, PathBuf>) -> Vec<LateChannel> {
-    found
-        .channels
-        .iter()
-        .filter(|c| start.get(&c.id) != Some(&c.dir))
-        .map(|c| LateChannel {
-            id: c.id.clone(),
-            no_snapshot: snapshot::take(std::slice::from_ref(c), Default::default(), 0)
-                .err()
-                .map(|e| e.to_string()),
-        })
+/// The hwmon directories of a discovery and their chips.
+pub fn chips_of(found: &Discovery) -> BTreeMap<PathBuf, DeviceIdentity> {
+    let channels = found.channels.iter().map(|c| (&c.dir, &c.device));
+    let sensors = found.sensors.iter().map(|s| (&s.dir, &s.device));
+    channels
+        .chain(sensors)
+        .map(|(dir, device)| (dir.clone(), device.clone()))
         .collect()
 }
 
 impl Rescan {
-    pub fn spawn(mut self) -> JoinHandle<()> {
+    /// Gives each chip whose directory is gone the directory where the scan found it.
+    fn follow_chips(&self, found: &Discovery) {
+        let found = chips_of(found);
+        for (first, device) in &self.chips {
+            if !self.dirs.current(first).exists()
+                && let Some((dir, _)) = found.iter().find(|(_, d)| *d == device)
+            {
+                self.dirs.set(first, dir);
+            }
+        }
+    }
+
+    /// The Channels of a scan that the start did not find.
+    fn late_channels(&self, found: &Discovery) -> Vec<LateChannel> {
+        found
+            .channels
+            .iter()
+            .filter(|c| !self.channels.contains(&c.id))
+            .map(|c| LateChannel {
+                id: c.id.clone(),
+                no_snapshot: snapshot::take(std::slice::from_ref(c), Default::default(), 0)
+                    .err()
+                    .map(|e| e.to_string()),
+            })
+            .collect()
+    }
+
+    fn scan(&self) -> io::Result<(Discovery, Vec<LateChannel>)> {
+        let known = known_prefixes(&self.identities);
+        let found = discover_with(&self.sysfs, self.board.as_ref(), &self.names, &known)?;
+        self.follow_chips(&found);
+        let late = self.late_channels(&found);
+        Ok((found, late))
+    }
+
+    pub fn spawn(self) -> JoinHandle<()> {
         tokio::spawn(async move {
+            let mut rescan = self;
             let mut sources = Sources::default();
-            let mut interval =
-                tokio::time::interval_at(tokio::time::Instant::now() + self.period, self.period);
+            let mut interval = tokio::time::interval_at(
+                tokio::time::Instant::now() + rescan.period,
+                rescan.period,
+            );
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 interval.tick().await;
-                let (sysfs, board, names, known, channels) = (
-                    self.sysfs.clone(),
-                    self.board.clone(),
-                    self.names.clone(),
-                    known_prefixes(&self.identities),
-                    self.channels.clone(),
-                );
                 // Reading `class/hwmon` can block on a device, so it stays off the runtime.
-                let Ok(Ok((found, late))) = tokio::task::spawn_blocking(move || {
-                    let found = discover_with(&sysfs, board.as_ref(), &names, &known)?;
-                    let late = late_channels(&found, &channels);
-                    io::Result::Ok((found, late))
+                let Ok((back, result)) = tokio::task::spawn_blocking(move || {
+                    let result = rescan.scan();
+                    (rescan, result)
                 })
                 .await
                 else {
-                    continue;
+                    return;
                 };
+                rescan = back;
+                let Ok((found, late)) = result else { continue };
                 if !late.is_empty() {
                     // A full queue holds the Channels of the scan before.
-                    let _ = self.late.try_send(late);
+                    let _ = rescan.late.try_send(late);
                 }
-                sources.0.extend(self.add(found));
+                sources.0.extend(rescan.add(found));
             }
         })
     }
@@ -236,7 +268,8 @@ impl Rescan {
         if fresh.sensors.is_empty() && identities.is_empty() {
             return Vec::new();
         }
-        let tasks = chip_readers(&fresh)
+        self.chips.extend(chips_of(&fresh));
+        let tasks = chip_readers(&fresh, &self.dirs)
             .into_iter()
             .map(|reader| {
                 spawn_source(

@@ -11,6 +11,7 @@ use nicecooling_hwmon::sysfs::read_attr;
 
 use super::hub::{ChannelLive, Hub, Live, TickReport};
 use crate::alarms::poweroff::Event;
+use crate::sources::hwmon::ChipDirs;
 
 /// `SensorsUpdated` flags of a sensor.
 const NO_VALUE: u8 = 1;
@@ -22,11 +23,12 @@ const READOUT_VALID: u8 = 4;
 
 pub struct ApiStage {
     hub: Arc<Hub>,
+    dirs: ChipDirs,
 }
 
 impl ApiStage {
-    pub fn new(hub: Arc<Hub>) -> Self {
-        Self { hub }
+    pub fn new(hub: Arc<Hub>, dirs: ChipDirs) -> Self {
+        Self { hub, dirs }
     }
 }
 
@@ -77,7 +79,8 @@ impl Stage for ApiStage {
         let mut channels = Vec::new();
         for meta in self.hub.channel_metas() {
             let tick = ctx.channels.get(&meta.id);
-            let raw: Option<u8> = read_attr(&meta.dir, &format!("pwm{}", meta.number))
+            let dir = self.dirs.current(&meta.dir);
+            let raw: Option<u8> = read_attr(&dir, &format!("pwm{}", meta.number))
                 .ok()
                 .and_then(|text| text.parse().ok());
             let duty = raw.map_or(0.0, |raw| f64::from(raw) * 100.0 / 255.0);

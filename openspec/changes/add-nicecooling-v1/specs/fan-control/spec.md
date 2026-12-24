@@ -206,7 +206,7 @@ With a lease, the daemon SHALL keep each entry of the snapshot unchanged and SHA
 - **THEN** the daemon starts, controls the Channels of `nct6798`, and raises `no-bios-snapshot` for the Channel of the power supply
 
 ### Requirement: Chip that loads after the start
-The daemon SHALL look for new hwmon chips every 10 seconds. A late Channel is a Channel that appears after the start or moves to another hwmon directory. For a late Channel, the daemon SHALL end with exit status 75 under the conditions below, and the unit SHALL restart it, so that the new start takes the Channel into the BIOS snapshot. A chip with sensors only SHALL join with no restart. The unit SHALL start after `lm_sensors.service` and `lm-sensors.service`.
+The daemon SHALL look for new hwmon chips every 10 seconds. A late Channel is a Channel that appears after the start. For a late Channel, the daemon SHALL end with exit status 75 under the conditions below, and the unit SHALL restart it, so that the new start takes the Channel into the BIOS snapshot. A chip with sensors only SHALL join with no restart. The unit SHALL start after `lm_sensors.service` and `lm-sensors.service`.
 
 #### Scenario: Driver of the Super I/O chip loads late
 - **WHEN** the daemon starts at second 0, the `nct6775` driver loads at second 1 and the active Profile has a Curve for `nct6798_pwm6`
@@ -224,7 +224,7 @@ The daemon SHALL restart for a late Channel only when it started at most 2 minut
 - **THEN** the daemon keeps running, does not control `nct6799_pwm1`, and writes one journal line for it
 
 #### Scenario: Chip that comes and goes
-- **WHEN** the daemon restarted for a late Channel, and a Channel appears or moves again in the same boot
+- **WHEN** the daemon restarted for a late Channel, and another late Channel appears in the same boot
 - **THEN** the daemon keeps running, does not control that Channel, and writes one journal line for it
 
 #### Scenario: Marker file not writable
@@ -247,15 +247,18 @@ While an Alarm is active, a poweroff countdown is pending, or a Leakshield write
 - **THEN** the daemon sends the save-settings command 4 seconds after the write and restarts at a scan after it
 
 ### Requirement: Configured Channel that the hardware does not have
-When the active Profile controls a Channel that the hardware does not have, at the start or later, the daemon SHALL raise the Warning `missing-channel` with the Channel as its source, and SHALL NOT write that Channel. When the Channel is back in the hwmon directory of the start, the Warning SHALL clear and the daemon SHALL control the Channel again. A device error that stays the same from tick to tick SHALL give one journal line.
+When the active Profile controls a Channel that the hardware does not have, at the start or later, the daemon SHALL raise the Warning `missing-channel` with the Channel as its source, and SHALL NOT write that Channel. A device error that stays the same from tick to tick SHALL give one journal line.
 
 #### Scenario: Driver not loaded
 - **WHEN** the active Profile has a Curve for `nct6798_pwm6` and no `nct6798` chip exists for 3 days
 - **THEN** the Warning `missing-channel` for `nct6798_pwm6` is active and the journal has one line for it
 
+### Requirement: Chip that comes back after a driver reload
+A chip with the same hwmon name and device path SHALL be the same chip, also in another hwmon directory. By the next scan after it is back, the Warning `missing-channel` SHALL clear, its sensors SHALL give values again, and the daemon SHALL control its Channels again without a restart.
+
 #### Scenario: Driver reload
-- **WHEN** the `nct6775` driver unloads while a Curve controls `nct6798_pwm6`, and loads again with the same hwmon index
-- **THEN** `missing-channel` is active while the chip is away, and the Curve controls `nct6798_pwm6` again after it is back
+- **WHEN** the `nct6775` driver unloads 1 hour after the start while a Curve holds `nct6798_pwm6` at 20%, and loads again as `hwmon12` in place of `hwmon9`
+- **THEN** `missing-channel` is active while the chip is away, and within 10 seconds after it is back the Curve controls `nct6798_pwm6` and its tachometer reads again
 
 ### Requirement: Unreadable state
 When the daemon state file and its last-known-good copy both fail to load, the daemon SHALL start without Curves, leave every Channel on its Hardware curve, keep the unreadable files, and raise a Warning.

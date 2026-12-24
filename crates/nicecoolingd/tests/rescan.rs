@@ -112,7 +112,7 @@ const LATE_CHANNEL_PROFILE: &str = r#"{
 }"#;
 
 const LATE_DEVICE: &str = "devices/platform/nct6775.672";
-const LATE_ATTRS: [(&str, &str); 2] = [("pwm1", "96"), ("pwm1_enable", "5")];
+const LATE_ATTRS: [(&str, &str); 3] = [("pwm1", "96"), ("pwm1_enable", "5"), ("fan1_input", "900")];
 
 /// The reference Board and a state directory. `nct6799` is the chip that loads late.
 struct Late {
@@ -159,6 +159,10 @@ impl Late {
     fn load_chip(&self, index: u32) {
         self.fake
             .add_hwmon(index, "nct6799", LATE_DEVICE, Some("nct6775"), &LATE_ATTRS);
+    }
+
+    fn write(&self, attribute: &str, value: &str) {
+        fs::write(self.fake.attr_path("nct6799", attribute), value).unwrap();
     }
 
     fn unload_chip(&self, index: u32) {
@@ -242,21 +246,48 @@ async fn late_chip_with_channels_restarts_the_daemon_once_and_gets_controlled() 
         assert!(attributes.contains(&(format!("pwm{n}"), "96".into())));
         assert!(attributes.contains(&(format!("pwm{n}_enable"), "5".into())));
     }
+}
 
-    // A reload of the driver moves the chip to another hwmon directory: no second restart.
-    late.unload_chip(21);
-    late.load_chip(22);
-    assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit);
-    assert!(is_missing(&mut daemon));
-    assert_eq!(late.pwm("nct6799", 1), pwm(96, 5));
+/// A reload of the driver. The chip keeps its registers, so the Channel comes back in manual mode
+/// at the last Duty of the daemon, at the same hwmon index or at another one.
+#[tokio::test]
+async fn a_controlled_channel_stays_under_control_after_a_driver_reload() {
+    for index in [21, 22] {
+        let late = Late::new(&format!("reload-{index}"));
+        late.load_chip(21);
+        let mut daemon = late.start().await;
+        let controlled = pwm(percent_to_raw(60.0), 1);
+        assert_eq!(daemon.run(Some(5)).await, RunEnd::Limit);
+        assert_eq!(late.pwm("nct6799", 1), controlled);
 
-    // Another reload brings it back to the directory of the start: the control goes on.
-    late.unload_chip(22);
-    late.load_chip(21);
-    // The reconcile stage corrects the mode 2 s after its last write.
-    assert_eq!(daemon.run(Some(60)).await, RunEnd::Limit);
-    assert!(!is_missing(&mut daemon));
-    assert_eq!(late.pwm("nct6799", 1), pwm(percent_to_raw(60.0), 1));
+        late.unload_chip(21);
+        assert_eq!(daemon.run(Some(10)).await, RunEnd::Limit);
+        assert!(is_missing(&mut daemon));
+        late.load_chip(index);
+        late.write("pwm1", &controlled.0);
+        late.write("pwm1_enable", &controlled.1);
+        fs::remove_file(late.fake.attr_path("nct6799", "fan1_input")).unwrap();
+        let chip = late.fake.attr_path("nct6799", "pwm1");
+        fs::write(chip.with_file_name("fan1_input"), "1234").unwrap();
+        assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit, "no restart");
+        assert!(!late.marker().exists());
+        assert!(!is_missing(&mut daemon));
+        assert_eq!(late.pwm("nct6799", 1), controlled);
+        let values = &daemon.runner.context().values;
+        assert_eq!(values.get("nct6799_fan1"), Some(&1234.0), "the tachometer");
+
+        // The daemon still drives the Channel: it corrects a mode that something else sets. The
+        // reconcile stage waits 2 s after its last write.
+        late.write("pwm1", "10");
+        late.write("pwm1_enable", "5");
+        assert_eq!(daemon.run(Some(60)).await, RunEnd::Limit);
+        assert_eq!(late.pwm("nct6799", 1), controlled);
+
+        drop(daemon);
+        let outcome = restore_bios(&late.options.paths).unwrap();
+        assert!(matches!(outcome, RestoreOutcome::Restored(r) if r.matched));
+        assert_eq!(late.pwm("nct6799", 1), pwm(96, 5));
+    }
 }
 
 #[tokio::test]
