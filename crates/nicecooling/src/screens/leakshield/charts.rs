@@ -309,13 +309,12 @@ pub fn time_chart(chart: TimeChart, color: Hsla, p: &Palette) -> AnyElement {
                 }
             };
             let line = |window: &mut Window, value: f64, color: Hsla, dash| {
-                polyline(
-                    window,
-                    &[at(o, left, y(value)), at(o, right, y(value))],
-                    1.0,
-                    color,
-                    dash,
-                );
+                // On the center of a pixel row: between two rows the renderer drops dashes.
+                let row = |x| {
+                    let place = at(o, x, y(value));
+                    gpui::point(place.x, place.y.floor() + px(0.5))
+                };
+                polyline(window, &[row(left), row(right)], 1.0, color, dash);
             };
 
             for index in 1..=count {
