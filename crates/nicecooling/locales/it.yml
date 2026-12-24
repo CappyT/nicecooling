@@ -295,6 +295,63 @@ dashboards:
   empty:
     title: "Ancora nessuna Dashboard"
     text: "Una Dashboard è una pagina che costruisci con i riquadri: valori, indicatori, barre, grafici e testi."
+    no_tile: "Ancora nessun riquadro"
+  more: "Altro"
+  new: "Nuova Dashboard"
+  edit: "Modifica"
+  add_tile: "Aggiungi riquadro"
+  new_menu:
+    empty: "Dashboard vuota"
+    from_loop: "Dal Loop '%{name}'"
+  undo: "Annulla"
+  redo: "Ripeti"
+  done: "Fine"
+  menu:
+    title: "Dashboard"
+    rename: "Rinomina"
+    move_left: "Sposta a sinistra"
+    move_right: "Sposta a destra"
+    delete: "Elimina la Dashboard"
+  delete:
+    question:
+      one: "Eliminare la Dashboard '%{name}'? Il suo riquadro viene rimosso."
+      other: "Eliminare la Dashboard '%{name}'? I suoi %{count} riquadri vengono rimossi."
+  cancel: "Annulla"
+  kind:
+    value: "Valore"
+    gauge: "Indicatore"
+    bar: "Barra"
+    chart: "Grafico"
+    text: "Testo"
+  settings:
+    title: "Impostazioni del riquadro"
+    kind: "Tipo"
+    sensor: "Sensore"
+    own_title: "Titolo"
+    decimals: "Decimali"
+    minimum: "Minimo"
+    maximum: "Massimo"
+    span: "Periodo"
+    warning: "Limite di avviso"
+    alarm: "Limite di allarme"
+    above: "sopra"
+    below: "sotto"
+    text: "Testo"
+    style: "Stile"
+    heading: "Titolo"
+    note: "Nota"
+    limit_note: "Un limite colora solo questo riquadro. Non genera Allarmi e non esegue la risposta agli allarmi."
+    remove: "Rimuovi"
+    save: "Salva"
+    choose_sensor: "Scegli un sensore."
+    enter_text: "Inserisci un testo."
+    enter_number: "Inserisci un numero."
+    range: "Il massimo deve essere sopra il minimo."
+    no_place: "Questa Dashboard non ha un posto libero per questo riquadro."
+  count:
+    tiles: "Una Dashboard può avere 48 riquadri."
+    charts: "Una Dashboard può avere 12 riquadri grafico."
+    dashboards: "Un utente può avere 16 Dashboard."
   limit:
     above: "sopra %{value}"
     below: "sotto %{value}"
@@ -315,6 +372,23 @@ dashboards:
   chart:
     no_data: "Nessun dato in questo periodo."
     unreadable: "La cronologia non può essere letta."
+  file:
+    not_valid: "Il file delle Dashboard non può essere letto."
+    try_again: "Riprova"
+    start_empty: "Inizia senza Dashboard"
+    newer: "Il file delle Dashboard viene da un nicecooling più recente. Questa versione non lo modifica."
+    not_stored: "Le Dashboard non possono essere salvate:"
+  fault:
+    too_many_dashboards: "Il file ha più di 16 Dashboard."
+    dashboard: "Dashboard %{dashboard}: %{fault}"
+    tile: "Dashboard %{dashboard}, riquadro %{tile}: %{fault}"
+    too_many_tiles: "ha più di 48 riquadri"
+    too_many_charts: "ha più di 12 riquadri grafico"
+    field: "il campo `%{name}` non è valido"
+    outside: "è fuori dalla griglia"
+    too_small: "è sotto la dimensione minima del suo tipo"
+    no_sensor: "non ha un sensore"
+    covers: "copre una cella del riquadro %{tile}"
 sensors:
   empty: Nessun sensore trovato. Controlla che i driver hwmon della Scheda siano caricati.
   search: Cerca sensori

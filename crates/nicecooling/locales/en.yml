@@ -295,6 +295,63 @@ dashboards:
   empty:
     title: "No Dashboard yet"
     text: "A Dashboard is a page that you build from Tiles: values, gauges, bars, charts and texts."
+    no_tile: "No Tile yet"
+  more: "More"
+  new: "New Dashboard"
+  edit: "Edit"
+  add_tile: "Add Tile"
+  new_menu:
+    empty: "Empty Dashboard"
+    from_loop: "From Loop '%{name}'"
+  undo: "Undo"
+  redo: "Redo"
+  done: "Done"
+  menu:
+    title: "Dashboard"
+    rename: "Rename"
+    move_left: "Move left"
+    move_right: "Move right"
+    delete: "Delete Dashboard"
+  delete:
+    question:
+      one: "Delete the Dashboard '%{name}'? Its 1 Tile is removed."
+      other: "Delete the Dashboard '%{name}'? Its %{count} Tiles are removed."
+  cancel: "Cancel"
+  kind:
+    value: "Value"
+    gauge: "Gauge"
+    bar: "Bar"
+    chart: "Chart"
+    text: "Text"
+  settings:
+    title: "Tile settings"
+    kind: "Kind"
+    sensor: "Sensor"
+    own_title: "Title"
+    decimals: "Decimals"
+    minimum: "Minimum"
+    maximum: "Maximum"
+    span: "Time span"
+    warning: "Warning limit"
+    alarm: "Alarm limit"
+    above: "above"
+    below: "below"
+    text: "Text"
+    style: "Style"
+    heading: "Heading"
+    note: "Note"
+    limit_note: "A limit colors this Tile only. It raises no Alarm and runs no alarm response."
+    remove: "Remove"
+    save: "Save"
+    choose_sensor: "Choose a sensor."
+    enter_text: "Enter a text."
+    enter_number: "Enter a number."
+    range: "The maximum must be above the minimum."
+    no_place: "This Dashboard has no free place for this Tile."
+  count:
+    tiles: "A Dashboard can have 48 Tiles."
+    charts: "A Dashboard can have 12 chart Tiles."
+    dashboards: "A user can have 16 Dashboards."
   limit:
     above: "above %{value}"
     below: "below %{value}"
@@ -315,6 +372,23 @@ dashboards:
   chart:
     no_data: "No data in this time span."
     unreadable: "The history cannot be read."
+  file:
+    not_valid: "The Dashboards file cannot be read."
+    try_again: "Try again"
+    start_empty: "Start with no Dashboard"
+    newer: "The Dashboards file comes from a newer nicecooling. This version does not change it."
+    not_stored: "The Dashboards cannot be stored:"
+  fault:
+    too_many_dashboards: "The file has more than 16 Dashboards."
+    dashboard: "Dashboard %{dashboard}: %{fault}"
+    tile: "Dashboard %{dashboard}, Tile %{tile}: %{fault}"
+    too_many_tiles: "it has more than 48 Tiles"
+    too_many_charts: "it has more than 12 chart Tiles"
+    field: "the field `%{name}` is not valid"
+    outside: "it is outside the grid"
+    too_small: "it is under the minimum size of its kind"
+    no_sensor: "it has no sensor"
+    covers: "it covers a cell of Tile %{tile}"
 sensors:
   empty: No sensor found. Check that the hwmon drivers of the Board are loaded.
   search: Search sensors

@@ -16,6 +16,7 @@ use gpui_component::{Icon, Sizable as _, h_flex, v_flex};
 use crate::icons::{NcIcon, icon, small_icon};
 use crate::model::Severity;
 use crate::screens::FeedbackLine;
+use crate::screens::leakshield::charts::shape_with;
 use crate::tokens::{Palette, font_features};
 
 /// A tooltip with the tabular figures of the shell. A tooltip draws outside the shell root,
@@ -147,7 +148,7 @@ fn keyed_focus(id: &ElementId, tab_stop: bool, window: &mut Window, cx: &mut App
 
 /// The focus ring of `DESIGN.md`: 2 px, 2 px from the control. `radius` is the radius of the
 /// control.
-fn focus_ring(radius: f32, color: Hsla) -> Div {
+pub(crate) fn focus_ring(radius: f32, color: Hsla) -> Div {
     div()
         .absolute()
         .top(px(-4.))
@@ -271,6 +272,263 @@ pub fn seg_item(
             let focused = focus.is_focused(window);
             keyboard_control(item, &focus, 7., p.accent_bg, focused)
         })
+}
+
+/// The width of a text in px, in the font of the window.
+pub(crate) fn text_width(window: &Window, text: &str, size: f32, weight: FontWeight) -> f32 {
+    let mut font = window.text_style().font();
+    font.weight = weight;
+    font.features = font_features();
+    f32::from(shape_with(window, text, Hsla::default(), font, size).width)
+}
+
+const TAB_GAP: f32 = 3.;
+const TAB_PADDING: f32 = 12.;
+/// The chevron of "More" and its gap.
+const MORE_CHEVRON: f32 = 22.;
+
+/// How many tabs show, from the first one. The tabs that do not fit leave room for "More".
+pub fn fitting_tabs(widths: &[f32], free_width: f32, more_width: f32) -> usize {
+    // The right edge of each tab.
+    let edges: Vec<f32> = widths
+        .iter()
+        .scan(-TAB_GAP, |edge, width| {
+            *edge += TAB_GAP + width;
+            Some(*edge)
+        })
+        .collect();
+    if edges.last().is_none_or(|edge| *edge <= free_width) {
+        return widths.len();
+    }
+    edges
+        .iter()
+        .take_while(|edge| **edge + TAB_GAP + more_width <= free_width)
+        .count()
+}
+
+/// The parts of a `tab_strip`.
+pub(crate) struct TabStrip {
+    pub labels: Vec<String>,
+    pub selected: usize,
+    pub more: String,
+    /// The menu of "More" is open.
+    pub more_open: bool,
+    /// The buttons at the right end.
+    pub end: Vec<AnyElement>,
+    /// The width that the tabs and "More" have.
+    pub free_width: f32,
+}
+
+/// The tab strip of a screen: 38 px, with its commands at the right end. The tabs that do not
+/// fit are in the menu "More". Each tab and "More" is a Tab stop.
+pub(crate) fn tab_strip(
+    strip: TabStrip,
+    pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+    toggle_more: impl Fn(&mut Window, &mut App) + 'static,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let (pick, toggle_more) = (Rc::new(pick), Rc::new(toggle_more));
+    let label_width = |text: &str, window: &Window| {
+        text_width(window, text, 14., FontWeight::SEMIBOLD) + 2. * TAB_PADDING
+    };
+    let widths: Vec<f32> = strip
+        .labels
+        .iter()
+        .map(|label| label_width(label, window))
+        .collect();
+    let more_width = label_width(&strip.more, window) + MORE_CHEVRON;
+    let shown = fitting_tabs(&widths, strip.free_width, more_width);
+
+    let tab = |id: &str, on: bool, window: &mut Window, cx: &mut App| {
+        let name = id.to_owned();
+        let id = ElementId::from(SharedString::from(id.to_owned()));
+        let focus = keyed_focus(&id, true, window, cx);
+        let focused = focus.is_focused(window);
+        let hover = p.fg;
+        let tab = h_flex()
+            .id(id)
+            .debug_selector(move || name)
+            .h(px(38.))
+            .flex_none()
+            .px(px(TAB_PADDING))
+            .gap(px(6.))
+            .whitespace_nowrap()
+            .cursor_pointer()
+            .font_weight(FontWeight::SEMIBOLD)
+            .border_b_2()
+            .map(|tab| {
+                if on {
+                    tab.text_color(p.fg).border_color(p.accent_bg)
+                } else {
+                    tab.text_color(p.fg_dim)
+                        .border_color(gpui::transparent_black())
+                        .hover(move |tab| tab.text_color(hover))
+                }
+            });
+        keyboard_control(tab, &focus, 6., p.accent_bg, focused)
+    };
+
+    let mut row = h_flex().flex_1().min_w_0().pl(px(18.)).gap(px(TAB_GAP));
+    for (index, label) in strip.labels.iter().take(shown).enumerate() {
+        let pick = pick.clone();
+        row = row.child(
+            tab(&format!("tab-{index}"), index == strip.selected, window, cx)
+                .when(index == strip.selected, |tab| {
+                    tab.child(div().debug_selector(|| "tab-selected".to_owned()))
+                })
+                .on_click(move |_, window, cx| pick(index, window, cx))
+                .child(label.clone()),
+        );
+    }
+    if shown < strip.labels.len() {
+        let hidden = strip.selected >= shown;
+        let toggle = toggle_more.clone();
+        let more = tab("tab-more", hidden, window, cx)
+            .when(hidden, |tab| {
+                tab.child(div().debug_selector(|| "tab-selected".to_owned()))
+            })
+            .on_click(move |_, window, cx| toggle(window, cx))
+            .child(strip.more.clone())
+            .child(Icon::new(NcIcon::Down).with_size(px(16.)));
+        let menu = strip.more_open.then(|| {
+            let items = strip.labels.iter().enumerate().skip(shown);
+            menu_list(
+                "more-menu",
+                items
+                    .map(|(index, label)| {
+                        let pick = pick.clone();
+                        MenuRow {
+                            id: format!("more-{index}"),
+                            label: label.clone(),
+                            icon: None,
+                            checked: Some(index == strip.selected),
+                            off: None,
+                            run: Rc::new(move |window, cx| pick(index, window, cx)),
+                        }
+                    })
+                    .collect(),
+                p,
+                window,
+                cx,
+            )
+        });
+        row = row.child(with_menu(more, menu, move |_, window, cx| {
+            toggle_more(window, cx)
+        }));
+    }
+    h_flex()
+        .w_full()
+        .flex_none()
+        .bg(p.headerbar)
+        .border_b_1()
+        .border_color(p.border)
+        .debug_selector(|| "tab-strip".to_owned())
+        .child(row)
+        .child(
+            h_flex()
+                .flex_none()
+                .pr(px(18.))
+                .justify_end()
+                .gap(px(6.))
+                .children(strip.end),
+        )
+}
+
+/// What a row of a menu runs.
+pub(crate) type MenuRun = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// One command of a `menu_list`.
+#[derive(Clone)]
+pub(crate) struct MenuRow {
+    pub id: String,
+    pub label: String,
+    pub icon: Option<NcIcon>,
+    /// The row is a choice: a check mark, or its empty place.
+    pub checked: Option<bool>,
+    /// The command is off, for this reason.
+    pub off: Option<String>,
+    pub run: MenuRun,
+}
+
+/// A menu of commands. It takes the focus when it opens. Up and Down go through its rows,
+/// Enter and Space run one. Escape goes to the shell, which closes the menu.
+pub(crate) fn menu_list(
+    id: &'static str,
+    rows: Vec<MenuRow>,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let key = ElementId::from(id);
+    let taken = window.use_keyed_state(ElementId::from(format!("{id}-taken")), cx, |_, _| false);
+    let group = keyed_focus(&key, false, window, cx);
+    let mut list = popover(p)
+        .id(key)
+        .debug_selector(move || id.to_owned())
+        .min_w(px(180.))
+        .p(px(4.))
+        .track_focus(&group)
+        .on_key_down({
+            let group = group.clone();
+            move |event, window, cx| {
+                let keys = &event.keystroke;
+                let back = match keys.key.as_str() {
+                    "up" => true,
+                    "down" => false,
+                    "tab" => keys.modifiers.shift,
+                    _ => return,
+                };
+                tab_in(&group, None, back, window, cx);
+                cx.stop_propagation();
+            }
+        });
+    let mut first = None;
+    for row in rows {
+        let enabled = row.off.is_none();
+        let id = ElementId::from(SharedString::from(row.id.clone()));
+        let focus = enabled.then(|| keyed_focus(&id, true, window, cx));
+        if first.is_none() {
+            first = focus.clone();
+        }
+        let (name, hover, run) = (row.id, p.hover, row.run);
+        let line = h_flex()
+            .id(id)
+            .debug_selector(move || name)
+            .h(px(30.))
+            .px(px(10.))
+            .gap(px(8.))
+            .rounded(px(6.))
+            .whitespace_nowrap()
+            .tip(row.off.unwrap_or_default())
+            .children(row.checked.map(|on| {
+                div()
+                    .w(px(16.))
+                    .flex_none()
+                    .children(on.then(|| icon(NcIcon::Check, p.fg)))
+            }))
+            .children(row.icon.map(|name| icon(name, p.fg)))
+            .child(row.label)
+            .when(!enabled, |line| line.opacity(0.5))
+            .when(enabled, |line| {
+                line.cursor_pointer()
+                    .hover(move |line| line.bg(hover))
+                    .on_click(move |_, window, cx| run(window, cx))
+            });
+        list = list.child(match focus {
+            Some(focus) => {
+                let focused = focus.is_focused(window);
+                keyboard_control(line, &focus, 6., p.accent_bg, focused)
+            }
+            None => line,
+        });
+    }
+    if !*taken.read(cx) {
+        taken.update(cx, |taken, _| *taken = true);
+        window.focus(&first.unwrap_or(group), cx);
+    }
+    list.into_any_element()
 }
 
 /// The closed look of a select: the `ground` fill, the text, an optional value in bold and a
@@ -631,6 +889,11 @@ pub fn modal(
         .children((!text.is_empty()).then_some(text))
         .children(body)
         .child(h_flex().justify_end().gap(px(8.)).children(buttons));
+    over_scrim(dialog, p)
+}
+
+/// A dialog over the scrim of `modal`. The focus stays in the dialog while it is open.
+pub(crate) fn over_scrim(dialog: Div, p: &Palette) -> Div {
     // The page clips its content, so the scrim draws after the window, at the window origin.
     div().absolute().child(deferred(
         gpui::anchored()

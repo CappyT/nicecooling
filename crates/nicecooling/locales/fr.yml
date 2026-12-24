@@ -295,6 +295,63 @@ dashboards:
   empty:
     title: "Aucun Dashboard pour l'instant"
     text: "Un Dashboard est une page que vous construisez avec des tuiles : valeurs, jauges, barres, graphiques et textes."
+    no_tile: "Aucune tuile pour l'instant"
+  more: "Plus"
+  new: "Nouveau Dashboard"
+  edit: "Modifier"
+  add_tile: "Ajouter une tuile"
+  new_menu:
+    empty: "Dashboard vide"
+    from_loop: "Depuis le Loop '%{name}'"
+  undo: "Annuler"
+  redo: "Rétablir"
+  done: "Terminé"
+  menu:
+    title: "Dashboard"
+    rename: "Renommer"
+    move_left: "Déplacer à gauche"
+    move_right: "Déplacer à droite"
+    delete: "Supprimer le Dashboard"
+  delete:
+    question:
+      one: "Supprimer le Dashboard '%{name}' ? Sa tuile est supprimée."
+      other: "Supprimer le Dashboard '%{name}' ? Ses %{count} tuiles sont supprimées."
+  cancel: "Annuler"
+  kind:
+    value: "Valeur"
+    gauge: "Jauge"
+    bar: "Barre"
+    chart: "Graphique"
+    text: "Texte"
+  settings:
+    title: "Paramètres de la tuile"
+    kind: "Type"
+    sensor: "Capteur"
+    own_title: "Titre"
+    decimals: "Décimales"
+    minimum: "Minimum"
+    maximum: "Maximum"
+    span: "Période"
+    warning: "Limite d'avertissement"
+    alarm: "Limite d'alarme"
+    above: "au-dessus de"
+    below: "en dessous de"
+    text: "Texte"
+    style: "Style"
+    heading: "Titre"
+    note: "Note"
+    limit_note: "Une limite colore cette tuile seulement. Elle ne déclenche ni Alarme ni réponse à l'alarme."
+    remove: "Supprimer"
+    save: "Enregistrer"
+    choose_sensor: "Choisissez un capteur."
+    enter_text: "Saisissez un texte."
+    enter_number: "Saisissez un nombre."
+    range: "Le maximum doit être au-dessus du minimum."
+    no_place: "Ce Dashboard n'a pas de place libre pour cette tuile."
+  count:
+    tiles: "Un Dashboard peut avoir 48 tuiles."
+    charts: "Un Dashboard peut avoir 12 tuiles graphiques."
+    dashboards: "Un utilisateur peut avoir 16 Dashboards."
   limit:
     above: "au-dessus de %{value}"
     below: "en dessous de %{value}"
@@ -315,6 +372,23 @@ dashboards:
   chart:
     no_data: "Aucune donnée dans cette période."
     unreadable: "L'historique ne peut pas être lu."
+  file:
+    not_valid: "Le fichier des Dashboards ne peut pas être lu."
+    try_again: "Réessayer"
+    start_empty: "Commencer sans Dashboard"
+    newer: "Le fichier des Dashboards vient d'un nicecooling plus récent. Cette version ne le modifie pas."
+    not_stored: "Les Dashboards ne peuvent pas être enregistrés :"
+  fault:
+    too_many_dashboards: "Le fichier a plus de 16 Dashboards."
+    dashboard: "Dashboard %{dashboard} : %{fault}"
+    tile: "Dashboard %{dashboard}, tuile %{tile} : %{fault}"
+    too_many_tiles: "il a plus de 48 tuiles"
+    too_many_charts: "il a plus de 12 tuiles graphiques"
+    field: "le champ `%{name}` n'est pas valide"
+    outside: "elle est hors de la grille"
+    too_small: "elle est sous la taille minimale de son type"
+    no_sensor: "elle n'a pas de capteur"
+    covers: "elle couvre une cellule de la tuile %{tile}"
 sensors:
   empty: Aucun capteur trouvé. Vérifiez que les pilotes hwmon de la Carte mère sont chargés.
   search: Rechercher des capteurs

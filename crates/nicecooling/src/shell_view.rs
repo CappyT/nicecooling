@@ -135,6 +135,11 @@ impl ShellView {
         }
     }
 
+    /// The view of the screens.
+    pub fn screens(&self) -> Entity<ScreenView> {
+        self.screens.clone()
+    }
+
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.model.update(cx, |app, cx| {
             app.request_page(page);
@@ -174,10 +179,15 @@ impl ShellView {
             window.remove_window();
         } else if keys.key == "escape" {
             // Escape closes a popover or a dialog. It never cancels a poweroff.
+            let on_shell = self.menu_open || self.down_dialog_open || self.notices_open;
             self.menu_open = false;
             self.down_dialog_open = false;
             self.notices_open = false;
             self.screens.update(cx, |screens, cx| {
+                // One Escape closes one thing: Edit mode stays on when a menu closed.
+                if !on_shell {
+                    screens.escape_dashboards(window, cx);
+                }
                 screens.close_popovers();
                 // The dialogs of the Display tab have no list: Escape closes them.
                 screens.leakshield_ui().display.close_dialog();

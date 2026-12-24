@@ -17,6 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::app::{AppModel, now_us};
 use crate::command::Command;
+use crate::dashboards::chart::{ChartEntry, ChartKey};
 use crate::history::HistoryDb;
 use crate::model::AppState;
 use crate::screens::ScreenInput;
@@ -41,6 +42,13 @@ pub enum InputKey {
     DerivedName,
     ChannelRename,
     LoopRename,
+    DashboardRename,
+    TileTitle,
+    TileText,
+    TileMinimum,
+    TileMaximum,
+    TileWarning,
+    TileAlarm,
     HistorySearch,
     PickerSearch(String),
     /// The Fixed Duty of a Channel.
@@ -82,6 +90,18 @@ pub enum Drag {
     HistoryZoom {
         start: f32,
     },
+    /// A Tile of a Dashboard moves with the pointer, from `start` to `now`.
+    TileMove {
+        index: usize,
+        start: gpui::Point<Pixels>,
+        now: gpui::Point<Pixels>,
+    },
+    /// The resize handle of a Tile.
+    TileResize {
+        index: usize,
+        start: gpui::Point<Pixels>,
+        now: gpui::Point<Pixels>,
+    },
     /// Shift and drag pans the History chart.
     HistoryPan {
         start: f32,
@@ -94,8 +114,20 @@ pub struct ScreenView {
     pub(crate) model: Entity<AppModel>,
     pub(crate) commands: UnboundedSender<Command>,
     pub(crate) sensors: SensorsUi,
-    #[allow(dead_code)]
     pub(crate) dashboards: DashboardsUi,
+    /// The lines of the chart Tiles.
+    pub(crate) charts: HashMap<ChartKey, ChartEntry>,
+    /// A read of chart Tiles runs now.
+    pub(crate) charts_pending: bool,
+    pub(crate) chart_reads: usize,
+    /// The focus of the grid: it takes the keys of the Dashboards screen.
+    pub(crate) dashboards_focus: Option<gpui::FocusHandle>,
+    /// The scroll position of the Dashboards screen.
+    pub(crate) dashboards_scroll: gpui::ScrollHandle,
+    /// The bounds of the grid, as the last frame painted it.
+    pub(crate) grid_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// The dim text that the title input of the Tile settings shows now.
+    pub(crate) tile_hint: Option<String>,
     pub(crate) channels: ChannelsUi,
     pub(crate) loops: LoopsUi,
     pub(crate) history: HistoryUi,
@@ -198,6 +230,13 @@ impl ScreenView {
             commands,
             sensors,
             dashboards: DashboardsUi::default(),
+            charts: HashMap::new(),
+            charts_pending: false,
+            chart_reads: 0,
+            dashboards_focus: None,
+            dashboards_scroll: gpui::ScrollHandle::new(),
+            grid_bounds: Rc::default(),
+            tile_hint: None,
             channels: ChannelsUi::default(),
             loops: LoopsUi::default(),
             history: HistoryUi::default(),
@@ -246,6 +285,11 @@ impl ScreenView {
         self.history.picker_open = false;
         self.history_cache = None;
         self.go(Page::History, cx);
+    }
+
+    /// The sensors that the History chart shows.
+    pub fn history_sensors(&self) -> &[String] {
+        &self.history.selected
     }
 
     /// Open the editor of a Rule group of the Profiles screen: a new group for `None`. The
@@ -559,10 +603,18 @@ impl Render for ScreenView {
             other => format!("screen-{}", other.title_key()),
         };
         let on_graphs = page == Page::Graphs;
+        let on_dashboards = page == Page::Dashboards;
+        if !on_dashboards {
+            self.leave_dashboards();
+        }
         let mut strip = None;
         let content: AnyElement = match page {
             Page::Overview => self.render_overview(&p, window, cx),
-            Page::Dashboards => self.render_dashboards(&p, cx),
+            Page::Dashboards => {
+                let (tabs, content) = self.render_dashboards(&p, window, cx);
+                strip = tabs;
+                content
+            }
             Page::Sensors => self.render_sensors(&p, window, cx),
             Page::Channels => self.render_channels(&p, window, cx),
             Page::Loops => self.render_loops(&p, window, cx),
@@ -600,6 +652,9 @@ impl Render for ScreenView {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .when(on_dashboards, |scroll| {
+                    scroll.track_scroll(&self.dashboards_scroll)
+                })
                 .debug_selector(|| "screen-scroll".to_owned())
                 .child(
                     div()

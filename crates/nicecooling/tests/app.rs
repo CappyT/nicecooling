@@ -104,6 +104,7 @@ fn review_every_page_starts_under_the_header(cx: &mut TestAppContext) {
     let handle = cx.windows()[0];
     let pages = [
         Page::Overview,
+        Page::Dashboards,
         Page::Loops,
         Page::Channels,
         Page::Sensors,

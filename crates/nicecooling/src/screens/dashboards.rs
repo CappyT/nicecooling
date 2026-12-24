@@ -1,16 +1,655 @@
 //! The Dashboards screen (`docs/ui/screens/dashboards.md`): the view of each Tile.
 
 use crate::dashboards::chart::{ChartEntry, Runs};
-use crate::dashboards::{Direction, Kind, TextKind, Tile, TileLimit};
+use crate::dashboards::generate::{empty_name, generate};
+use crate::dashboards::grid::{
+    Fault, FaultKind, Place, can_place, change_kind, chart_count, first_free, is_range, resize,
+};
+use crate::dashboards::store::{CanAdd, DashboardStore};
+use crate::dashboards::{
+    Dashboard, Direction, Kind, MAX_CHART_TILES, MAX_NAME_CHARS, MAX_TILES, TextKind, Tile,
+    TileLimit,
+};
 use crate::i18n::Locale;
+use crate::model::{LoopInfo, Snapshot};
 use crate::screens::ScreenInput;
 use crate::screens::format::{digits, unit_text};
+use crate::screens::handlers::parse;
 use crate::screens::leakshield::charts::GAUGE_MAX;
 use crate::widgets::loop_diagram::last_value_time;
 
-/// The state of the Dashboards screen.
+/// The menus of the screen. One is open at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Menu {
+    /// The Dashboards whose tab does not fit in the strip.
+    More,
+    /// "New Dashboard".
+    New,
+    /// The kinds of "Add Tile".
+    AddTile,
+    /// The commands on the shown Dashboard.
+    Dashboard,
+}
+
+/// What the user changed on the Dashboards screen.
 #[derive(Clone, Debug, Default)]
-pub struct DashboardsUi {}
+pub struct DashboardsUi {
+    pub menu: Option<Menu>,
+    /// The index of the selected Tile of the shown Dashboard.
+    pub selected: Option<usize>,
+    /// Edit mode is on.
+    pub edit: bool,
+    /// The typed text of the rename popover, while it is open.
+    pub rename: Option<String>,
+    /// The question of "Delete Dashboard" is open.
+    pub delete_open: bool,
+    /// The Tile settings, while they are open.
+    pub settings: Option<TileDraft>,
+    escape_taken: bool,
+    undo: Vec<Change>,
+    redo: Vec<Change>,
+}
+
+/// The changes that "Undo" takes back.
+const MAX_UNDO: usize = 50;
+
+/// The Dashboards and the selected one before a change.
+#[derive(Clone, Debug, PartialEq)]
+struct Change {
+    dashboards: Vec<Dashboard>,
+    selected: usize,
+}
+
+impl Change {
+    fn of(store: &DashboardStore) -> Self {
+        Self {
+            dashboards: store.dashboards().to_vec(),
+            selected: store.selected(),
+        }
+    }
+
+    fn restore(self, store: &mut DashboardStore) {
+        if store.set(self.dashboards) == Ok(true) {
+            store.select(self.selected);
+        }
+    }
+}
+
+/// The commands of Edit mode. Each one gives the store a new list and returns false when
+/// nothing changed.
+impl DashboardsUi {
+    pub fn toggle_menu(&mut self, menu: Menu) {
+        self.menu = (self.menu != Some(menu)).then_some(menu);
+    }
+
+    /// Close the menus and the rename popover.
+    pub fn close_menus(&mut self) {
+        self.menu = None;
+        self.rename = None;
+    }
+
+    pub fn has_dialog(&self) -> bool {
+        self.settings.is_some() || self.delete_open
+    }
+
+    /// Close the dialog. Its input goes.
+    pub fn close_dialog(&mut self) {
+        self.settings = None;
+        self.delete_open = false;
+    }
+
+    /// Escape in the rename popover: it closes, and the name stays.
+    pub fn drop_rename(&mut self) {
+        self.rename = None;
+        self.escape_taken = true;
+    }
+
+    /// True when the rename popover took the Escape key of this event.
+    pub fn take_escape(&mut self) -> bool {
+        std::mem::take(&mut self.escape_taken)
+    }
+
+    pub fn start_edit(&mut self, store: &DashboardStore) {
+        self.edit = true;
+        self.select_first(store);
+    }
+
+    fn select_first(&mut self, store: &DashboardStore) {
+        self.selected = tiles(store).first().map(|_| 0);
+    }
+
+    /// End Edit mode: the undo list goes, and an open dialog drops its input.
+    pub fn end_edit(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Give the store a new list, as one change.
+    fn change(
+        &mut self,
+        store: &mut DashboardStore,
+        dashboards: Vec<Dashboard>,
+        select: Option<usize>,
+    ) -> bool {
+        let before = Change::of(store);
+        if before.dashboards == dashboards || store.set(dashboards) != Ok(true) {
+            return false;
+        }
+        if let Some(index) = select {
+            store.select(index);
+        }
+        self.undo.push(before);
+        if self.undo.len() > MAX_UNDO {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        true
+    }
+
+    /// Change the Tiles of the shown Dashboard. The Tile at `place` is then the selected one.
+    fn change_tiles(
+        &mut self,
+        store: &mut DashboardStore,
+        place: Option<Place>,
+        f: impl FnOnce(&mut Vec<Tile>),
+    ) -> bool {
+        let mut dashboards = store.dashboards().to_vec();
+        let Some(dashboard) = dashboards.get_mut(store.selected()) else {
+            return false;
+        };
+        f(&mut dashboard.tiles);
+        let changed = self.change(store, dashboards, None);
+        // The store keeps the Tiles in reading order, so a move can change the index.
+        if let (true, Some(place)) = (changed, place) {
+            self.selected = tiles(store)
+                .iter()
+                .position(|tile| (tile.col, tile.row) == place);
+        }
+        changed
+    }
+
+    pub fn undo(&mut self, store: &mut DashboardStore) {
+        if let Some(change) = self.undo.pop() {
+            self.redo.push(Change::of(store));
+            change.restore(store);
+            self.keep_selection(store);
+        }
+    }
+
+    pub fn redo(&mut self, store: &mut DashboardStore) {
+        if let Some(change) = self.redo.pop() {
+            self.undo.push(Change::of(store));
+            change.restore(store);
+            self.keep_selection(store);
+        }
+    }
+
+    /// The selected Tile stays inside the list. With no selection the first Tile is selected.
+    fn keep_selection(&mut self, store: &DashboardStore) {
+        let count = tiles(store).len();
+        self.selected = (count > 0).then(|| self.selected.unwrap_or(0).min(count - 1));
+    }
+
+    /// Show another Dashboard. Edit mode stays as it is.
+    pub fn select_tab(&mut self, store: &mut DashboardStore, index: usize) {
+        self.close_menus();
+        store.select(index);
+        self.selected = None;
+        if self.edit {
+            self.select_first(store);
+        }
+    }
+
+    pub fn add_tile(&mut self, store: &mut DashboardStore, tile: Tile) -> bool {
+        let place = (tile.col, tile.row);
+        self.change_tiles(store, Some(place), |tiles| tiles.push(tile))
+    }
+
+    /// Change the settings of a Tile.
+    pub fn set_tile(&mut self, store: &mut DashboardStore, index: usize, tile: Tile) -> bool {
+        let place = (tile.col, tile.row);
+        self.change_tiles(store, Some(place), |tiles| {
+            if let Some(old) = tiles.get_mut(index) {
+                *old = tile;
+            }
+        })
+    }
+
+    /// Remove a Tile. The next Tile in reading order becomes the selected one.
+    pub fn remove_tile(&mut self, store: &mut DashboardStore, index: usize) -> bool {
+        if index >= tiles(store).len() {
+            return false;
+        }
+        let removed = self.change_tiles(store, None, |tiles| {
+            tiles.remove(index);
+        });
+        if removed {
+            self.selected = Some(index);
+            self.keep_selection(store);
+        }
+        removed
+    }
+
+    pub fn move_tile(&mut self, store: &mut DashboardStore, index: usize, place: Place) -> bool {
+        let list = tiles(store);
+        let Some(tile) = list.get(index) else {
+            return false;
+        };
+        if !can_place(list, Some(index), place, tile.col_span, tile.row_span) {
+            return false;
+        }
+        self.change_tiles(store, Some(place), |tiles| {
+            (tiles[index].col, tiles[index].row) = place;
+        })
+    }
+
+    /// Resize a Tile to the nearest size that the grid allows.
+    pub fn resize_tile(
+        &mut self,
+        store: &mut DashboardStore,
+        index: usize,
+        col_span: usize,
+        row_span: usize,
+    ) -> bool {
+        let list = tiles(store);
+        let Some(tile) = list.get(index) else {
+            return false;
+        };
+        let place = (tile.col, tile.row);
+        let size = resize(list, index, col_span, row_span);
+        self.change_tiles(store, Some(place), |tiles| {
+            (tiles[index].col_span, tiles[index].row_span) = size;
+        })
+    }
+
+    /// Rename the shown Dashboard. An empty name keeps the old one.
+    pub fn rename_dashboard(&mut self, store: &mut DashboardStore, name: &str) -> bool {
+        let name = cut(name.trim(), MAX_NAME_CHARS);
+        let mut dashboards = store.dashboards().to_vec();
+        match dashboards.get_mut(store.selected()) {
+            Some(dashboard) if !name.is_empty() => dashboard.name = name,
+            _ => return false,
+        }
+        self.change(store, dashboards, None)
+    }
+
+    /// Move the tab of the shown Dashboard by one place.
+    pub fn move_tab(&mut self, store: &mut DashboardStore, right: bool) -> bool {
+        let from = store.selected();
+        let to = if right {
+            Some(from + 1).filter(|to| *to < store.dashboards().len())
+        } else {
+            from.checked_sub(1)
+        };
+        let Some(to) = to else {
+            return false;
+        };
+        let mut dashboards = store.dashboards().to_vec();
+        dashboards.swap(from, to);
+        // Two equal Dashboards make no change of the list, but the selected tab moves.
+        self.change(store, dashboards, Some(to))
+    }
+
+    /// Delete the shown Dashboard. The tab at its position, or the last one, is then selected.
+    pub fn delete_dashboard(&mut self, store: &mut DashboardStore) -> bool {
+        let index = store.selected();
+        if index >= store.dashboards().len() {
+            return false;
+        }
+        let mut dashboards = store.dashboards().to_vec();
+        dashboards.remove(index);
+        self.delete_open = false;
+        let deleted = self.change(store, dashboards, Some(index));
+        self.select_first(store);
+        deleted
+    }
+
+    /// Add a Dashboard after the last tab and show it. This clears the undo list.
+    pub fn new_dashboard(&mut self, store: &mut DashboardStore, dashboard: Dashboard) -> bool {
+        self.close_menus();
+        let mut dashboards = store.dashboards().to_vec();
+        dashboards.push(dashboard);
+        let index = dashboards.len() - 1;
+        if !self.change(store, dashboards, Some(index)) {
+            return false;
+        }
+        self.undo.clear();
+        self.selected = None;
+        if self.edit {
+            self.select_first(store);
+        }
+        true
+    }
+
+    /// "Empty Dashboard": it opens in Edit mode.
+    pub fn new_empty(&mut self, store: &mut DashboardStore) -> bool {
+        let added = self.new_dashboard(
+            store,
+            Dashboard {
+                name: empty_name(&names(store)),
+                tiles: Vec::new(),
+            },
+        );
+        self.edit |= added;
+        added
+    }
+
+    /// "From Loop": the Dashboard of the generator.
+    pub fn new_from_loop(
+        &mut self,
+        store: &mut DashboardStore,
+        loop_info: &LoopInfo,
+        snapshot: &Snapshot,
+    ) -> bool {
+        let dashboard = generate(loop_info, snapshot, &names(store));
+        self.new_dashboard(store, dashboard)
+    }
+
+    /// Open the Tile settings of a new Tile.
+    pub fn open_new(&mut self, kind: Kind) {
+        self.menu = None;
+        self.settings = Some(TileDraft::new(kind));
+    }
+
+    /// Open the Tile settings of a stored Tile.
+    pub fn open_settings(&mut self, store: &DashboardStore, index: usize) {
+        self.menu = None;
+        self.settings = tiles(store)
+            .get(index)
+            .map(|tile| TileDraft::of(tile, index));
+    }
+
+    /// "Save" of the Tile settings: one change. A draft with a fault stays open.
+    pub fn save_settings(&mut self, store: &mut DashboardStore) -> bool {
+        let Some(draft) = &self.settings else {
+            return false;
+        };
+        let (index, Ok(tile)) = (draft.index, draft.result(tiles(store))) else {
+            return false;
+        };
+        self.settings = None;
+        match index {
+            Some(index) => self.set_tile(store, index, tile),
+            None => self.add_tile(store, tile),
+        }
+    }
+
+    /// "Remove" of the Tile settings.
+    pub fn remove_in_settings(&mut self, store: &mut DashboardStore) -> bool {
+        let index = self.settings.take().and_then(|draft| draft.index);
+        index.is_some_and(|index| self.remove_tile(store, index))
+    }
+}
+
+/// The question of "Delete Dashboard".
+pub fn delete_question(locale: Locale, name: &str, count: usize) -> String {
+    locale
+        .plural("dashboards.delete.question", count)
+        .replace("%{name}", name)
+}
+
+/// The Tiles of the shown Dashboard.
+fn tiles(store: &DashboardStore) -> &[Tile] {
+    store.shown().map_or(&[], |dashboard| &dashboard.tiles)
+}
+
+fn names(store: &DashboardStore) -> Vec<&str> {
+    let dashboards = store.dashboards().iter();
+    dashboards
+        .map(|dashboard| dashboard.name.as_str())
+        .collect()
+}
+
+pub(crate) fn cut(text: &str, chars: usize) -> String {
+    text.chars().take(chars).collect()
+}
+
+/// The reason why a command that adds a Dashboard is off. `None`: it is on.
+pub fn add_reason(can_add: CanAdd, locale: Locale) -> Option<String> {
+    let key = match can_add {
+        CanAdd::Yes => return None,
+        CanAdd::AtLimit => "dashboards.count.dashboards",
+        CanAdd::NotValid => "dashboards.file.not_valid",
+        CanAdd::Newer => "dashboards.file.newer",
+    };
+    Some(locale.tr(key))
+}
+
+/// The reason why "Add Tile" is off.
+pub fn add_tile_reason(tiles: &[Tile], locale: Locale) -> Option<String> {
+    (tiles.len() >= MAX_TILES).then(|| locale.tr("dashboards.count.tiles"))
+}
+
+/// The reason why the kind of a Tile cannot become `kind`. `now` is the kind of the stored
+/// Tile, `None` for a new one.
+pub fn kind_reason(
+    tiles: &[Tile],
+    now: Option<Kind>,
+    kind: Kind,
+    locale: Locale,
+) -> Option<String> {
+    (kind == Kind::Chart && now != Some(Kind::Chart) && chart_count(tiles) >= MAX_CHART_TILES)
+        .then(|| locale.tr("dashboards.count.charts"))
+}
+
+pub fn kind_name(kind: Kind, locale: Locale) -> String {
+    locale.tr(match kind {
+        Kind::Value => "dashboards.kind.value",
+        Kind::Gauge => "dashboards.kind.gauge",
+        Kind::Bar => "dashboards.kind.bar",
+        Kind::Chart => "dashboards.kind.chart",
+        Kind::Text => "dashboards.kind.text",
+    })
+}
+
+/// A Tile limit in the Tile settings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LimitDraft {
+    pub on: bool,
+    pub direction: Direction,
+    /// The text of the number input.
+    pub value: String,
+}
+
+impl LimitDraft {
+    fn of(limit: Option<TileLimit>) -> Self {
+        Self {
+            on: limit.is_some(),
+            direction: limit.map_or(Direction::Above, |limit| limit.direction),
+            value: limit.map_or_else(String::new, |limit| limit.value.to_string()),
+        }
+    }
+
+    fn result(&self) -> Result<Option<TileLimit>, SaveOff> {
+        if !self.on {
+            return Ok(None);
+        }
+        Ok(Some(TileLimit {
+            direction: self.direction,
+            value: number(&self.value)?,
+        }))
+    }
+}
+
+/// Why "Save" of the Tile settings is off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveOff {
+    NoSensor,
+    NoText,
+    NoNumber,
+    Range,
+    NoPlace,
+}
+
+impl SaveOff {
+    pub fn text(self, locale: Locale) -> String {
+        locale.tr(match self {
+            Self::NoSensor => "dashboards.settings.choose_sensor",
+            Self::NoText => "dashboards.settings.enter_text",
+            Self::NoNumber => "dashboards.settings.enter_number",
+            Self::Range => "dashboards.settings.range",
+            Self::NoPlace => "dashboards.settings.no_place",
+        })
+    }
+}
+
+fn number(text: &str) -> Result<f64, SaveOff> {
+    parse(text)
+        .filter(|value| value.is_finite())
+        .ok_or(SaveOff::NoNumber)
+}
+
+/// What the Tile settings hold until "Save".
+#[derive(Clone, Debug, PartialEq)]
+pub struct TileDraft {
+    /// The index of the stored Tile. `None`: a new Tile.
+    pub index: Option<usize>,
+    /// The fields without a number input.
+    pub tile: Tile,
+    /// The kind of the stored Tile.
+    pub stored_kind: Option<Kind>,
+    /// The texts of the number inputs.
+    pub min: String,
+    pub max: String,
+    pub warning: LimitDraft,
+    pub alarm: LimitDraft,
+    /// The user edited the field: a pick of a sensor does not change it.
+    decimals_edited: bool,
+    min_edited: bool,
+    max_edited: bool,
+}
+
+impl TileDraft {
+    pub fn new(kind: Kind) -> Self {
+        Self::build(&Tile::new(kind), None)
+    }
+
+    pub fn of(tile: &Tile, index: usize) -> Self {
+        Self::build(tile, Some(index))
+    }
+
+    fn build(tile: &Tile, index: Option<usize>) -> Self {
+        let is_stored = index.is_some();
+        Self {
+            index,
+            tile: tile.clone(),
+            stored_kind: is_stored.then_some(tile.kind),
+            min: tile.min.to_string(),
+            max: tile.max.to_string(),
+            warning: LimitDraft::of(tile.warning),
+            alarm: LimitDraft::of(tile.alarm),
+            decimals_edited: is_stored,
+            min_edited: is_stored,
+            max_edited: is_stored,
+        }
+    }
+
+    /// Pick a sensor. In a new Tile its unit sets the decimals and the range that the user did
+    /// not edit.
+    pub fn pick_sensor(&mut self, id: &str, unit: &str) {
+        self.tile.sensor = id.to_owned();
+        let (min, max) = default_range(unit);
+        if !self.decimals_edited {
+            self.tile.decimals = default_decimals(unit);
+        }
+        if !self.min_edited {
+            self.min = min.to_string();
+        }
+        if !self.max_edited {
+            self.max = max.to_string();
+        }
+    }
+
+    pub fn set_decimals(&mut self, decimals: usize) {
+        self.tile.decimals = decimals;
+        self.decimals_edited = true;
+    }
+
+    pub fn set_min(&mut self, text: String) {
+        self.min = text;
+        self.min_edited = true;
+    }
+
+    pub fn set_max(&mut self, text: String) {
+        self.max = text;
+        self.max_edited = true;
+    }
+
+    /// The Tile that "Save" stores, with its place on the Dashboard.
+    pub fn result(&self, tiles: &[Tile]) -> Result<Tile, SaveOff> {
+        let mut tile = self.tile.clone();
+        let kind = tile.kind;
+        if kind.has_sensor() {
+            if tile.sensor.is_empty() {
+                return Err(SaveOff::NoSensor);
+            }
+            if kind.has_range() {
+                (tile.min, tile.max) = (number(&self.min)?, number(&self.max)?);
+            }
+            tile.warning = self.warning.result()?;
+            tile.alarm = self.alarm.result()?;
+            if kind.has_range() && !is_range(tile.min, tile.max) {
+                return Err(SaveOff::Range);
+            }
+        } else if tile.text.trim().is_empty() {
+            return Err(SaveOff::NoText);
+        }
+        match self.index {
+            Some(index) => {
+                let placed = change_kind(tiles, index, kind).ok_or(SaveOff::NoPlace)?;
+                (tile.col, tile.row) = (placed.col, placed.row);
+                (tile.col_span, tile.row_span) = (placed.col_span, placed.row_span);
+            }
+            None => {
+                (tile.col_span, tile.row_span) = kind.default_size();
+                (tile.col, tile.row) =
+                    first_free(tiles, tile.col_span, tile.row_span).ok_or(SaveOff::NoPlace)?;
+            }
+        }
+        tile.normalize();
+        Ok(tile)
+    }
+}
+
+/// The text of a fault of the file, for example "Dashboard 1, Tile 2: it has no sensor".
+pub fn fault_text(locale: Locale, fault: &Fault) -> String {
+    let text = match fault.kind {
+        FaultKind::TooManyDashboards => {
+            return locale.tr("dashboards.fault.too_many_dashboards");
+        }
+        FaultKind::TooManyTiles => locale.tr("dashboards.fault.too_many_tiles"),
+        FaultKind::TooManyCharts => locale.tr("dashboards.fault.too_many_charts"),
+        FaultKind::OutsideGrid => locale.tr("dashboards.fault.outside"),
+        FaultKind::UnderMinimumSize => locale.tr("dashboards.fault.too_small"),
+        FaultKind::NoSensor => locale.tr("dashboards.fault.no_sensor"),
+        FaultKind::Field(name) => locale.fmt("dashboards.fault.field", &[("name", name)]),
+        FaultKind::Covers(tile) => {
+            locale.fmt("dashboards.fault.covers", &[("tile", &tile.to_string())])
+        }
+    };
+    let dashboard = fault.dashboard.to_string();
+    match fault.tile {
+        Some(tile) => locale.fmt(
+            "dashboards.fault.tile",
+            &[
+                ("dashboard", &dashboard),
+                ("tile", &tile.to_string()),
+                ("fault", &text),
+            ],
+        ),
+        None => locale.fmt(
+            "dashboards.fault.dashboard",
+            &[("dashboard", &dashboard), ("fault", &text)],
+        ),
+    }
+}
 
 /// The decimals of a new Tile on a sensor with this unit.
 pub fn default_decimals(unit: &str) -> usize {
@@ -110,6 +749,9 @@ pub struct TileView {
     pub col_span: usize,
     pub row_span: usize,
     pub decimals: usize,
+    /// The time span of a chart, in minutes.
+    pub span_min: usize,
+    pub locale: Locale,
     /// The title line. `None` for a text Tile, and for a sensor that does not exist.
     pub title: Option<String>,
     /// The value that shows. The view rounds it to the width of the Tile with `fit_number`.
@@ -131,6 +773,8 @@ pub struct TileView {
     /// The lines of the tooltip. A text Tile has none.
     pub tooltip: Vec<String>,
     pub accessible: String,
+    /// The id of the sensor. Empty for a text Tile.
+    pub sensor: String,
     /// The sensor is not in the sensor list: "Sensor not found" and the stored id.
     pub not_found: Option<(String, String)>,
     /// `None` for a Tile that is no chart, and for a sensor that does not exist.
@@ -288,6 +932,8 @@ impl TileView {
             col_span: tile.col_span,
             row_span: tile.row_span,
             decimals: tile.decimals,
+            span_min: tile.span_min,
+            locale,
             // Without an own title, the id under "Sensor not found" names the sensor.
             title: (tile.kind.has_sensor() && !(is_missing && tile.title.is_empty()))
                 .then_some(title),
@@ -303,6 +949,7 @@ impl TileView {
                 .filter(|_| tile.kind.has_range())
                 .map(|value| ((value - tile.min) / (tile.max - tile.min)).clamp(0.0, 1.0)),
             text: (tile.kind == Kind::Text).then(|| (tile.style, tile.text.clone())),
+            sensor: tile.sensor.clone(),
             not_found: not_found.map(|text| (text, tile.sensor.clone())),
         }
     }

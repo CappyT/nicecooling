@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod bus;
+pub mod dashboards;
 pub mod fake_daemon;
 pub mod fake_leakshield;
 pub mod fake_logind;

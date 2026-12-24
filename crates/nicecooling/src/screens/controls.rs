@@ -13,7 +13,7 @@ use gpui_component::input::{Input, InputState};
 
 use crate::icons::{NcIcon, icon, text_icon};
 use crate::screen_view::{InputKey, ScreenView};
-use crate::screens::ui::{card_row, popover, select_trigger_with, with_popover};
+use crate::screens::ui::{Tip as _, card_row, popover, select_trigger_with, with_popover};
 use crate::tokens::Palette;
 
 pub(crate) type Pick = Rc<dyn Fn(&mut ScreenView, String, &mut Window, &mut Context<ScreenView>)>;
@@ -57,6 +57,7 @@ impl ScreenView {
     /// Close every open popover and menu of the screens. A dialog stays open.
     pub(crate) fn close_popovers(&mut self) {
         self.open_picker = None;
+        self.dashboards.close_menus();
         self.history.picker_open = false;
         self.profiles.menu_open = false;
         self.profiles.rename = None;
@@ -216,7 +217,29 @@ impl ScreenView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.select_field_off(
+            key, shown, choices, enabled, small, ground, pick, None, p, cx,
+        )
+    }
+
+    /// `select_field` with a choice that is off: its identifier and the reason, which is its
+    /// tooltip.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn select_field_off(
+        &mut self,
+        key: &str,
+        shown: &str,
+        choices: Vec<Choice>,
+        enabled: bool,
+        small: bool,
+        ground: Hsla,
+        pick: Pick,
+        off: Option<(String, String)>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let view = cx.entity();
+        let off_id = off.as_ref().map(|(id, _)| id.clone());
         let open = enabled && self.open_picker.as_deref() == Some(key);
         let name = key.to_owned();
         let (trigger_name, list_name) = (format!("select-{key}"), format!("select-list-{key}"));
@@ -276,6 +299,8 @@ impl ScreenView {
                                 this.open_picker = Some(name.clone());
                                 this.picker_cursor = Some((name.clone(), row));
                             }
+                            // A choice that is off keeps the list open.
+                            ListKey::Pick if ids.get(cursor) == off_id.as_ref() => {}
                             ListKey::Pick => {
                                 this.open_picker = None;
                                 if let Some(id) = ids.get(cursor) {
@@ -299,6 +324,11 @@ impl ScreenView {
                 let hover = p.hover;
                 let marked = p.accent_tint;
                 let row_name = format!("choice-{key}-{index}");
+                let reason = off
+                    .as_ref()
+                    .filter(|(off, _)| *off == id)
+                    .map(|(_, reason)| reason.clone());
+                let is_on = reason.is_none();
                 list = list.child(
                     div()
                         .id(SharedString::from(format!("choice-{key}-{index}")))
@@ -308,8 +338,11 @@ impl ScreenView {
                         .items_center()
                         .rounded(px(6.))
                         .whitespace_nowrap()
-                        .cursor_pointer()
-                        .hover(move |row| row.bg(hover))
+                        .when(is_on, |row| {
+                            row.cursor_pointer().hover(move |row| row.bg(hover))
+                        })
+                        .when(!is_on, |row| row.opacity(0.5))
+                        .tip(reason.unwrap_or_default())
                         // The row that the keyboard marks has the hover fill.
                         .when(index == cursor, move |row| {
                             row.bg(hover).debug_selector(move || row_name)
@@ -317,13 +350,15 @@ impl ScreenView {
                         .when(selected, move |row| {
                             row.bg(marked).font_weight(FontWeight::BOLD)
                         })
-                        .on_click(move |_, window, cx| {
-                            let (id, pick) = (id.clone(), pick.clone());
-                            view.update(cx, |this, cx| {
-                                this.open_picker = None;
-                                pick(this, id, window, cx);
-                                cx.notify();
-                            });
+                        .when(is_on, |row| {
+                            row.on_click(move |_, window, cx| {
+                                let (id, pick) = (id.clone(), pick.clone());
+                                view.update(cx, |this, cx| {
+                                    this.open_picker = None;
+                                    pick(this, id, window, cx);
+                                    cx.notify();
+                                });
+                            })
                         })
                         .child(text),
                 );

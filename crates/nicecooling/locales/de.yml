@@ -295,6 +295,63 @@ dashboards:
   empty:
     title: "Noch kein Dashboard"
     text: "Ein Dashboard ist eine Seite, die Sie aus Kacheln bauen: Werte, Anzeigen, Balken, Diagramme und Texte."
+    no_tile: "Noch keine Kachel"
+  more: "Mehr"
+  new: "Neues Dashboard"
+  edit: "Bearbeiten"
+  add_tile: "Kachel hinzufügen"
+  new_menu:
+    empty: "Leeres Dashboard"
+    from_loop: "Aus Loop '%{name}'"
+  undo: "Rückgängig"
+  redo: "Wiederholen"
+  done: "Fertig"
+  menu:
+    title: "Dashboard"
+    rename: "Umbenennen"
+    move_left: "Nach links verschieben"
+    move_right: "Nach rechts verschieben"
+    delete: "Dashboard löschen"
+  delete:
+    question:
+      one: "Das Dashboard '%{name}' löschen? Seine 1 Kachel wird entfernt."
+      other: "Das Dashboard '%{name}' löschen? Seine %{count} Kacheln werden entfernt."
+  cancel: "Abbrechen"
+  kind:
+    value: "Wert"
+    gauge: "Anzeige"
+    bar: "Balken"
+    chart: "Diagramm"
+    text: "Text"
+  settings:
+    title: "Kacheleinstellungen"
+    kind: "Art"
+    sensor: "Sensor"
+    own_title: "Titel"
+    decimals: "Dezimalstellen"
+    minimum: "Minimum"
+    maximum: "Maximum"
+    span: "Zeitraum"
+    warning: "Warngrenze"
+    alarm: "Alarmgrenze"
+    above: "über"
+    below: "unter"
+    text: "Text"
+    style: "Stil"
+    heading: "Überschrift"
+    note: "Notiz"
+    limit_note: "Eine Grenze färbt nur diese Kachel. Sie löst keinen Alarm und keine Alarmreaktion aus."
+    remove: "Entfernen"
+    save: "Speichern"
+    choose_sensor: "Wählen Sie einen Sensor."
+    enter_text: "Geben Sie einen Text ein."
+    enter_number: "Geben Sie eine Zahl ein."
+    range: "Das Maximum muss über dem Minimum liegen."
+    no_place: "Dieses Dashboard hat keinen freien Platz für diese Kachel."
+  count:
+    tiles: "Ein Dashboard kann 48 Kacheln haben."
+    charts: "Ein Dashboard kann 12 Diagramm-Kacheln haben."
+    dashboards: "Ein Benutzer kann 16 Dashboards haben."
   limit:
     above: "über %{value}"
     below: "unter %{value}"
@@ -315,6 +372,23 @@ dashboards:
   chart:
     no_data: "Keine Daten in diesem Zeitraum."
     unreadable: "Der Verlauf kann nicht gelesen werden."
+  file:
+    not_valid: "Die Dashboards-Datei kann nicht gelesen werden."
+    try_again: "Erneut versuchen"
+    start_empty: "Ohne Dashboard beginnen"
+    newer: "Die Dashboards-Datei stammt von einem neueren nicecooling. Diese Version ändert sie nicht."
+    not_stored: "Die Dashboards können nicht gespeichert werden:"
+  fault:
+    too_many_dashboards: "Die Datei hat mehr als 16 Dashboards."
+    dashboard: "Dashboard %{dashboard}: %{fault}"
+    tile: "Dashboard %{dashboard}, Kachel %{tile}: %{fault}"
+    too_many_tiles: "es hat mehr als 48 Kacheln"
+    too_many_charts: "es hat mehr als 12 Diagramm-Kacheln"
+    field: "das Feld `%{name}` ist nicht gültig"
+    outside: "sie liegt außerhalb des Rasters"
+    too_small: "sie ist kleiner als die Mindestgröße ihrer Art"
+    no_sensor: "sie hat keinen Sensor"
+    covers: "sie überdeckt eine Zelle von Kachel %{tile}"
 sensors:
   empty: Kein Sensor gefunden. Prüfen Sie, ob die hwmon-Treiber des Mainboards geladen sind.
   search: Sensoren suchen

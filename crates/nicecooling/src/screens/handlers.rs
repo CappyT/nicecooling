@@ -7,7 +7,7 @@ use crate::command::Command;
 use crate::screen_view::{InputKey, ScreenView, with_screen_input};
 
 /// A number as the user types it: a comma or a point.
-fn parse(text: &str) -> Option<f64> {
+pub(crate) fn parse(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse().ok()
 }
 
@@ -63,6 +63,7 @@ impl ScreenView {
             InputKey::SensorRename => self.sensors.rename = None,
             InputKey::ChannelRename => self.channels.rename = None,
             InputKey::LoopRename => self.loops.rename = None,
+            InputKey::DashboardRename => self.dashboards.drop_rename(),
             InputKey::ProfileRename => self.profiles.rename = None,
             InputKey::Network(_) => self.network.refused = None,
             InputKey::Graph(_) => {
@@ -133,6 +134,29 @@ impl ScreenView {
                     let command = self.profiles.rename_command();
                     self.send_rename(command, cx);
                 }
+            }
+            InputKey::DashboardRename => {
+                if changes && self.dashboards.rename.is_some() {
+                    let text =
+                        crate::screens::dashboards::cut(&value, crate::dashboards::MAX_NAME_CHARS);
+                    if text != value {
+                        let text = text.clone();
+                        state.update(cx, |input, cx| input.set_value(text, window, cx));
+                    }
+                    self.dashboards.rename = Some(text);
+                } else if commits {
+                    self.rename_dashboard(enter, window, cx);
+                }
+            }
+            InputKey::TileTitle
+            | InputKey::TileText
+            | InputKey::TileMinimum
+            | InputKey::TileMaximum
+            | InputKey::TileWarning
+            | InputKey::TileAlarm
+                if changes =>
+            {
+                self.on_tile_input(key, value, state, window, cx);
             }
             InputKey::RuleDelay | InputKey::ProfileDwell if commits => {
                 if let Some(number) = parse(&value).filter(|n| *n >= 0.0) {
