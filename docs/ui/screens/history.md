@@ -23,7 +23,7 @@ A toolbar that does not fit wraps. At the minimum window it has two rows: the se
 
 - A window of 48 hours or less draws the 1 s samples, when the store holds them for every Series of the chart, hidden or not. Every other window draws the 1 minute rows. All Series of a window use the same kind.
 - With 1 minute rows the line is the mean, and a band of the Series color at 20% opacity goes from the minimum to the maximum. The hint under the legend says so.
-- A gap in the data is an empty region with a hatched ground and the label "No data: the app did not run". Lines do not cross a gap. When every shown Series is not recorded, the label is "No data: not recorded".
+- A gap in the data is an empty region with a hatched ground and the label "No data: the app did not run". The label is in the middle of the widest gap. No label shows when this gap has no room for it. Lines do not cross a gap. When every shown Series is not recorded, the label is "No data: not recorded".
 - Warnings and Alarms are vertical markers at their time, with the severity icon at the top.
 - A Note is a vertical dashed line in `fg-dim` at its time, in every chart of the screen, with the icon `pencil` at the lower end of the plot.
 - Series use the colors `s1` to `s6` in the order of the legend, with a line of 2 px and no fill. A Series at position 7 or later repeats the colors with a dashed line.

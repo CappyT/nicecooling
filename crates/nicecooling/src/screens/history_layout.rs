@@ -16,6 +16,9 @@ const FILL_OPACITY: f32 = 0.1;
 const SERIES_DASH: (f32, f32) = (6.0, 4.0);
 const NOTE_DASH: (f32, f32) = (4.0, 4.0);
 
+/// The least px of a gap at each side of its label.
+const GAP_LABEL_MARGIN: f32 = 6.0;
+
 /// What a shape shows. The output gives it the color of its theme.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ink {
@@ -200,6 +203,19 @@ fn series_shapes(series: &SeriesModel, axis: &Axis, scale: &Scale, shapes: &mut 
             });
         }
     }
+}
+
+/// The middle of the widest gap, for a label of `width` px. `None` when no gap has room for it.
+pub fn gap_label_place(shapes: &[Shape], width: f32) -> Option<f32> {
+    shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Gap { x, width } => Some((*x, *width)),
+            _ => None,
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .filter(|(_, room)| *room >= width + 2.0 * GAP_LABEL_MARGIN)
+        .map(|(x, room)| x + room / 2.0)
 }
 
 /// The places of the labels of a chart. A width of 1 gives each x as a fraction.

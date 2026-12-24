@@ -8,7 +8,9 @@ use nicecooling::history::views::SeriesColor;
 use nicecooling::i18n::EN;
 use nicecooling::model::{AlarmRecord, AppState, Outcome, Response, Severity};
 use nicecooling::screens::history::{ChartData, HistoryModel, HistoryUi, SeriesSetup};
-use nicecooling::screens::history_layout::{ChartLayout, Ink, Point, Shape, layout};
+use nicecooling::screens::history_layout::{
+    ChartLayout, Ink, Point, Shape, gap_label_place, layout,
+};
 use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::full;
 
@@ -327,4 +329,14 @@ fn layout_note_line_and_icon_place() {
     assert_eq!(points, &[(200.0, 0.0), (200.0, 100.0)]);
     assert!(dash.is_some());
     assert_eq!(layout.labels.notes, [200.0]);
+}
+
+#[test]
+fn gap_label_is_in_the_middle_of_the_widest_gap_with_room() {
+    let gap = |x: f32, width: f32| Shape::Gap { x, width };
+    let shapes = [gap(0.0, 100.0), gap(200.0, 300.0), gap(900.0, 150.0)];
+    assert_eq!(gap_label_place(&shapes, 200.0), Some(350.0));
+    assert_eq!(gap_label_place(&shapes, 288.0), Some(350.0));
+    assert_eq!(gap_label_place(&shapes, 289.0), None, "no gap has room");
+    assert_eq!(gap_label_place(&[], 10.0), None);
 }

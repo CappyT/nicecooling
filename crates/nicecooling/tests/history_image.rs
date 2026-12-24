@@ -414,3 +414,18 @@ fn image_keeps_a_part_file_of_the_user() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn svg_gap_label_is_in_the_gap_or_away() {
+    // The gap goes from second 1000 to second 2000: its middle is at 700 of 1680 px.
+    let svg = document(&selecting(&FOUR));
+    let label = lines(&svg, ">No data: the app did not run<");
+    assert_eq!(label.len(), 1);
+    assert!(
+        label[0].contains("x=\"700\"") && label[0].contains("text-anchor=\"middle\""),
+        "{label:?}"
+    );
+    let mut model = model_of(&selecting(&FOUR), &full(), Resolution::Samples);
+    model.gap_label = "x".repeat(80);
+    assert!(!plain_svg(&model).contains(&"x".repeat(80)), "no room");
+}

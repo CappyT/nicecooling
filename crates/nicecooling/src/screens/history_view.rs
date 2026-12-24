@@ -17,9 +17,9 @@ use crate::screens::history::{
     ChartModel, HistoryModel, HistoryState, SeriesModel, Side, missing_rows, picker_rows_with,
     series_color,
 };
-use crate::screens::history_layout::{Ink, Shape, labels, layout};
+use crate::screens::history_layout::{Ink, Shape, gap_label_place, labels, layout};
 use crate::screens::history_tools::{NoteMenu, NoteUi, note_tooltip, view_menu};
-use crate::screens::leakshield::charts::row_center;
+use crate::screens::leakshield::charts::{paint_text, row_center, shape_with};
 use crate::screens::sensors_view::PickRow;
 use crate::screens::ui::{
     TagKind, Tip as _, caption, card, heading, notice_of, page, seg, seg_item, select_trigger,
@@ -360,10 +360,22 @@ impl ScreenView {
                     }
                 }
             },
-            move |bounds: Bounds<Pixels>, _, window, _| {
+            move |bounds: Bounds<Pixels>, _, window, cx| {
                 let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-                for shape in layout(&drawn, &drawn_chart, (w, h)).shapes {
-                    paint_shape(window, bounds, &shape, &colors);
+                let shapes = layout(&drawn, &drawn_chart, (w, h)).shapes;
+                for shape in &shapes {
+                    paint_shape(window, bounds, shape, &colors);
+                }
+                let font = window.text_style().font();
+                let label = shape_with(window, &drawn.gap_label, colors.fg_dim, font, 12.);
+                let width = f32::from(label.width);
+                if let Some(x) = gap_label_place(&shapes, width) {
+                    let ground = Bounds::new(
+                        at(bounds.origin, (x - width / 2.0).round() - 4.0, 21.0),
+                        size(px(width + 8.0), px(18.0)),
+                    );
+                    rect(window, ground, 4.0, colors.card, None);
+                    paint_text(window, cx, &label, bounds.origin, x, 22.0, 0.5);
                 }
                 if let Some(fraction) = hover {
                     let x = fraction * w;
@@ -447,17 +459,7 @@ impl ScreenView {
                     ),
             );
         }
-        // The label of a gap, and the icons of the markers.
-        if !model.gaps.is_empty() {
-            frame = frame.child(
-                div()
-                    .absolute()
-                    .left(px(LEFT + 8.0))
-                    .top(px(TOP + 22.0))
-                    .text_color(p.fg_dim)
-                    .child(model.gap_label.clone()),
-            );
-        }
+        // The icons of the markers.
         for (marker_index, marker) in model.markers.iter().enumerate() {
             let fraction = labels.markers[marker_index];
             let instance = marker.instance.clone();

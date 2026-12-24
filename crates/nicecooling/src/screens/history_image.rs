@@ -19,7 +19,7 @@ use crate::screens::format::{clock, date_time, unit_text};
 use crate::screens::history::{
     ChartModel, HistoryModel, HistoryUi, SeriesModel, Side, series_color,
 };
-use crate::screens::history_layout::{Ink, Labels, Shape, layout};
+use crate::screens::history_layout::{Ink, Labels, Shape, gap_label_place, layout};
 use crate::screens::history_tools::range_text;
 use crate::tokens::Palette;
 
@@ -239,9 +239,6 @@ impl Svg<'_> {
             };
             self.label((*x, height + 19.0), 16.0, anchor, dim, &text);
         }
-        if !model.gaps.is_empty() {
-            self.label((8.0, 34.0), 16.0, "start", dim, &model.gap_label);
-        }
         for (marker, x) in model.markers.iter().zip(&labels.markers) {
             let (icon, color) = match marker.severity {
                 Severity::Alarm => (NcIcon::Alarm, self.p.alarm),
@@ -276,6 +273,16 @@ impl Svg<'_> {
         ));
         for shape in &drawn.shapes {
             self.shape(shape, size.1);
+        }
+        let wide = model.gap_label.chars().count() as f32 * 16.0 * CHAR_WIDTH;
+        if let Some(x) = gap_label_place(&drawn.shapes, wide) {
+            self.line(format_args!(
+                r#"<rect x="{}" y="16" width="{}" height="24" rx="4" {}/>"#,
+                x - wide / 2.0 - 4.0,
+                wide + 8.0,
+                paint("fill", self.p.card, 1.0)
+            ));
+            self.label((x, 34.0), 16.0, "middle", self.p.fg_dim, &model.gap_label);
         }
         self.labels(model, &drawn.labels, size, l);
         self.line(format_args!("</g>"));
