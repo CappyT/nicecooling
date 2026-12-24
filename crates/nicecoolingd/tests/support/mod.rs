@@ -239,6 +239,9 @@ impl Rig {
         options.source_period = Duration::from_millis(50);
         options.rescan_period = Duration::from_millis(50);
         options.boot_id = "test-boot".into();
+        // The poll for external changes reads report 3 as a read-back does. A test on a loaded
+        // machine can last longer than the 10 s of the daemon.
+        options.external_period = Duration::from_secs(3600);
         let sim = SimDevice::fw1022();
         // The fixture clock is from the day of the dump. A clock far from now makes the daemon set it.
         let now = clock::device_seconds(attached::now_unix()).unwrap();
