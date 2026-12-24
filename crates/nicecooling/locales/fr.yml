@@ -676,7 +676,7 @@ history:
   style:
     color: Couleur
     custom: Couleur personnalisée
-    width: Épaisseur de la ligne
+    width: Épaisseur
     fill: Remplissage
     not_a_color: "Saisissez une couleur sous la forme #RRGGBB."
     red_or_amber: Le rouge et l'ambre signalent les Alarmes et les Avertissements.
