@@ -21,7 +21,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::dbus::{Hub, sensor_meta};
-use crate::snapshot;
+use crate::snapshot::BiosSnapshot;
 use crate::sources::hwmon::{ChipDirs, chip_readers, spawn_source};
 use crate::state::atomic::write_atomic;
 use crate::state::{Identity, identities_of, known_prefixes};
@@ -29,16 +29,16 @@ use crate::value_table::ValueTable;
 
 /// The default time between two scans of `class/hwmon`.
 pub const RESCAN_PERIOD: Duration = Duration::from_secs(10);
-/// The daemon restarts for a late Channel only in this time after its start.
+/// The daemon restarts only for a late Channel that a scan first saw in this time after its start.
 const RESTART_WINDOW: Duration = Duration::from_secs(120);
 /// Holds the id of the boot in which the daemon last restarted for a late Channel.
 const RESTART_FILE: &str = "late-restart.json";
 
-/// A Channel that appeared after the start.
+/// A Channel that the start did not take over.
 pub struct LateChannel {
     pub id: String,
-    /// Why the BIOS snapshot cannot hold it.
-    pub no_snapshot: Option<String>,
+    /// Why a new start would not control it.
+    pub refused: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -53,7 +53,11 @@ pub struct LateChannels {
     boot_id: String,
     clock: Arc<dyn Clock>,
     started: Duration,
-    /// The Channels that have their journal line.
+    /// The Channels that a scan saw in time and whose restart waits.
+    waiting: BTreeSet<String>,
+    /// The Channels that have the journal line of a wait.
+    announced: BTreeSet<String>,
+    /// The Channels that have the journal line of a refusal.
     reported: BTreeSet<String>,
 }
 
@@ -65,34 +69,56 @@ impl LateChannels {
             boot_id,
             started: clock.now(),
             clock,
+            waiting: BTreeSet::new(),
+            announced: BTreeSet::new(),
             reported: BTreeSet::new(),
         }
     }
 
     /// True when the daemon ends now for a restart. The boot id is on disk then, so a chip that
-    /// comes and goes cannot restart the daemon again in this boot. With `held` the answer waits
-    /// for the next scan.
-    pub fn restart(&mut self, late: &[LateChannel], held: bool) -> bool {
-        let refused = if self.clock.now().saturating_sub(self.started) > RESTART_WINDOW {
-            Some("the daemon started more than 2 minutes ago")
-        } else if self.restarted_in_this_boot() {
-            Some("the daemon restarted for a late Channel in this boot")
-        } else {
-            None
-        };
-        let mut wanted = false;
+    /// comes and goes cannot restart the daemon again in this boot. `late` holds the late Channels
+    /// of one scan. With a reason in `hold` the answer waits for the next scan.
+    pub fn restart(&mut self, late: &[LateChannel], hold: Option<&str>) -> bool {
+        const ASK: &str = "restart the daemon to control it";
+        let waiting = std::mem::take(&mut self.waiting);
+        let again = self.restarted_in_this_boot();
+        let in_time = self.clock.now().saturating_sub(self.started) <= RESTART_WINDOW;
+        let mut wanted = BTreeSet::new();
         for channel in late {
-            match refused.or(channel.no_snapshot.as_deref()) {
-                Some(reason) => self.report(&channel.id, reason),
-                None => wanted = true,
+            let id = &channel.id;
+            if let Some(reason) = &channel.refused {
+                self.report(id, reason);
+            } else if again {
+                self.report(
+                    id,
+                    &format!("{ASK}: the daemon restarted for a late Channel in this boot"),
+                );
+            } else if !in_time && !waiting.contains(id) {
+                self.report(
+                    id,
+                    &format!("{ASK}: it appeared more than 2 minutes after the start"),
+                );
+            } else {
+                wanted.insert(id.clone());
             }
         }
-        if !wanted || held {
+        if wanted.is_empty() {
+            return false;
+        }
+        if let Some(reason) = hold {
+            for id in &wanted {
+                if self.announced.insert(id.clone()) {
+                    eprintln!(
+                        "nicecoolingd: the Channel {id} waits for a restart of the daemon: {reason}"
+                    );
+                }
+            }
+            self.waiting = wanted;
             return false;
         }
         if let Err(e) = self.note_restart() {
-            for channel in late {
-                self.report(&channel.id, &format!("{RESTART_FILE} is not written: {e}"));
+            for id in &wanted {
+                self.report(id, &format!("{ASK}: {RESTART_FILE} is not written: {e}"));
             }
             return false;
         }
@@ -122,20 +148,11 @@ impl LateChannels {
         }
     }
 
+    /// One journal line for each Channel.
     fn report(&mut self, id: &str, reason: &str) {
-        if let Some(line) = self.line(id, reason) {
-            eprintln!("nicecoolingd: {line}");
+        if self.reported.insert(id.to_owned()) {
+            eprintln!("nicecoolingd: the Channel {id} is not under control, {reason}");
         }
-    }
-
-    /// The journal line of a Channel, or `None` when it has one already.
-    fn line(&mut self, id: &str, reason: &str) -> Option<String> {
-        self.reported.insert(id.to_owned()).then(|| {
-            format!(
-                "the Channel {id} appeared after the start and is not under control, \
-                 restart the daemon to control it: {reason}"
-            )
-        })
     }
 }
 
@@ -147,12 +164,16 @@ pub struct Rescan {
     pub identities: BTreeMap<String, Identity>,
     /// The sensor ids that have a source.
     pub sensors: BTreeSet<String>,
-    /// The Channels of the start.
-    pub channels: BTreeSet<String>,
+    /// The Channels of the start that the daemon can control.
+    pub controlled: BTreeSet<String>,
+    /// The other Channels of the start. The start wrote their journal line.
+    pub skipped: BTreeSet<String>,
+    /// The BIOS snapshot of the start.
+    pub snapshot: BiosSnapshot,
     /// Each chip of a source or a Channel, by the directory where it was found first.
     pub chips: BTreeMap<PathBuf, DeviceIdentity>,
     pub dirs: ChipDirs,
-    /// Gets the late Channels of each scan that finds some.
+    /// Gets the late Channels of each scan.
     pub late: mpsc::Sender<Vec<LateChannel>>,
     pub hub: Arc<Hub>,
     pub values: ValueTable,
@@ -196,18 +217,21 @@ impl Rescan {
         }
     }
 
-    /// The Channels of a scan that the start did not find.
+    /// The Channels of a scan that the start did not take over.
     fn late_channels(&self, found: &Discovery) -> Vec<LateChannel> {
         found
             .channels
             .iter()
-            .filter(|c| !self.channels.contains(&c.id))
+            .filter(|c| !self.controlled.contains(&c.id))
             .map(|c| LateChannel {
                 id: c.id.clone(),
-                no_snapshot: snapshot::take(std::slice::from_ref(c), Default::default(), 0)
+                refused: self
+                    .snapshot
+                    .new_entry(c, &found.channels)
                     .err()
-                    .map(|e| e.to_string()),
+                    .map(|e| format!("the BIOS snapshot cannot hold it: {e}")),
             })
+            .filter(|late| late.refused.is_none() || !self.skipped.contains(&late.id))
             .collect()
     }
 
@@ -241,10 +265,8 @@ impl Rescan {
                 };
                 rescan = back;
                 let Ok((found, late)) = result else { continue };
-                if !late.is_empty() {
-                    // A full queue holds the Channels of the scan before.
-                    let _ = rescan.late.try_send(late);
-                }
+                // A full queue holds the Channels of the scan before.
+                let _ = rescan.late.try_send(late);
                 sources.0.extend(rescan.add(found));
             }
         })
@@ -287,22 +309,5 @@ impl Rescan {
         self.hub
             .add_sensors(fresh.sensors.iter().map(sensor_meta).collect(), identities);
         tasks
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use nicecooling_core::clock::SimClock;
-
-    #[test]
-    fn a_late_channel_gets_one_journal_line() {
-        let clock = Arc::new(SimClock::default());
-        let mut late = LateChannels::new(Path::new("/nonexistent"), "boot".into(), clock);
-        let line = late.line("nct6798_pwm1", "why").unwrap();
-        assert!(line.contains("nct6798_pwm1") && line.contains("restart the daemon"));
-        assert!(line.ends_with("why"));
-        assert_eq!(late.line("nct6798_pwm1", "another reason"), None);
-        assert!(late.line("nct6798_pwm2", "why").is_some());
     }
 }

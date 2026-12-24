@@ -1,10 +1,10 @@
 //! A hwmon chip that loads after the daemon started (`asus_ec_sensors` can) feeds its Inputs
-//! without a restart. A chip with Channels restarts the daemon under the conditions of design D3.
+//! without a restart. A chip with Channels restarts the daemon under the conditions of design D8.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -111,6 +111,14 @@ const LATE_CHANNEL_PROFILE: &str = r#"{
   "pump_floors": {}, "slot": 1
 }"#;
 
+/// Channel 6 of the reference Board is the pump.
+const PUMP_LOOP: &str = r#"{
+  "schema_version": 1,
+  "loops": [{"id": "loop_1", "name": "Main loop", "pump_channels": ["nct6798_pwm6"],
+             "flow_sensor": null, "calibration_table": null,
+             "water_temperature": null, "leakshield": null, "pump_floor": 40}]
+}"#;
+
 const LATE_DEVICE: &str = "devices/platform/nct6775.672";
 const LATE_ATTRS: [(&str, &str); 3] = [("pwm1", "96"), ("pwm1_enable", "5"), ("fan1_input", "900")];
 
@@ -157,12 +165,21 @@ impl Late {
     }
 
     fn load_chip(&self, index: u32) {
+        self.load_chip_at(index, LATE_DEVICE);
+    }
+
+    fn load_chip_at(&self, index: u32, device: &str) {
         self.fake
-            .add_hwmon(index, "nct6799", LATE_DEVICE, Some("nct6775"), &LATE_ATTRS);
+            .add_hwmon(index, "nct6799", device, Some("nct6775"), &LATE_ATTRS);
     }
 
     fn write(&self, attribute: &str, value: &str) {
         fs::write(self.fake.attr_path("nct6799", attribute), value).unwrap();
+    }
+
+    fn set_mode(&self, attribute: &str, mode: u32) {
+        let path = self.fake.attr_path("nct6799", attribute);
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
     }
 
     fn unload_chip(&self, index: u32) {
@@ -290,6 +307,70 @@ async fn a_controlled_channel_stays_under_control_after_a_driver_reload() {
     }
 }
 
+/// A USB fan controller enumerates again: the same name at another device path. Its value can be a
+/// Duty of the daemon, so no start takes it as the BIOS state, and a restart does not help.
+#[tokio::test]
+async fn a_chip_that_replaces_a_controlled_one_does_not_restart_the_daemon() {
+    let late = Late::new("replaced");
+    late.load_chip(21);
+    let mut daemon = late.start().await;
+    daemon.run(Some(5)).await;
+    late.unload_chip(21);
+    late.load_chip_at(22, "devices/platform/nct6775.688");
+    late.write("pwm1", "77");
+    late.write("pwm1_enable", "1");
+    assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit);
+    assert!(!late.marker().exists());
+    assert!(is_missing(&mut daemon));
+    assert_eq!(late.pwm("nct6799", 1), pwm(77, 1));
+}
+
+/// A power loss leaves the lease and the snapshot. The chip has its BIOS state again and loads
+/// late.
+#[tokio::test]
+async fn late_chip_after_a_power_loss_restarts_the_daemon_and_keeps_its_entry() {
+    let mut late = Late::new("power-loss");
+    late.load_chip(21);
+    let mut daemon = late.start().await;
+    daemon.run(Some(5)).await;
+    daemon.hub.flush_now();
+    drop(daemon);
+    let store = StateStore::new(late.state());
+    let snapshot = read_snapshot(&store).unwrap();
+    late.unload_chip(21);
+    for (attribute, value) in [("pwm3", "96"), ("pwm3_enable", "5")] {
+        fs::write(late.fake.attr_path("nct6798", attribute), value).unwrap();
+    }
+
+    late.options.boot_id = "next-boot".into();
+    let mut daemon = late.start().await;
+    daemon.run(Some(5)).await;
+    assert!(is_missing(&mut daemon));
+    late.load_chip(21);
+    assert_eq!(daemon.run(Some(200)).await, RunEnd::LateChannels);
+    drop(daemon);
+    let outcome = restore_bios(&late.options.paths).unwrap();
+    assert!(matches!(outcome, RestoreOutcome::Restored(r) if r.matched));
+
+    let mut daemon = late.start().await;
+    daemon.run(Some(5)).await;
+    assert_eq!(late.pwm("nct6799", 1), pwm(percent_to_raw(60.0), 1));
+    assert_eq!(read_snapshot(&store).unwrap().chips, snapshot.chips);
+}
+
+/// One read of the start fails (ETIMEDOUT). The Channel has no snapshot entry until a new start.
+#[tokio::test]
+async fn a_failed_read_at_the_start_gives_the_channel_a_second_chance() {
+    let late = Late::new("failed-read");
+    late.load_chip(21);
+    let enable = late.fake.attr_path("nct6799", "pwm1_enable");
+    fs::write(&enable, [0xff, 0xfe]).unwrap();
+    let mut daemon = late.start().await;
+    assert_eq!(daemon.run(Some(10)).await, RunEnd::Limit);
+    fs::write(&enable, "5").unwrap();
+    assert_eq!(daemon.run(Some(200)).await, RunEnd::LateChannels);
+}
+
 #[tokio::test]
 async fn late_channel_restarts_the_daemon_only_in_the_first_2_minutes() {
     for (seconds, end) in [(120, RunEnd::LateChannels), (121, RunEnd::Limit)] {
@@ -338,22 +419,94 @@ fn with_leakshield(late: &mut Late) -> SimDevice {
     sim
 }
 
+/// A latched Alarm of the Leakshield can stay for the whole boot.
 #[tokio::test]
-async fn late_channel_waits_for_the_end_of_an_alarm() {
+async fn an_alarm_that_stays_does_not_hold_the_restart() {
     let mut late = Late::new("alarm");
     let sim = with_leakshield(&mut late);
     // Bit 8: the device pump stalls. The daemon has one event for the faults of the device.
     sim.edit_report1(|r| r.alarm_bits = 1 << 8);
     let mut daemon = late.start().await;
-    late.load_chip(21);
-    assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit);
+    daemon.run(Some(5)).await;
     let rows = daemon.hub.alarm_rows();
     let row = rows.iter().find(|r| r.event == "leakshield.system-alarm");
     assert_eq!(row.unwrap().severity, "alarm");
-    assert!(!late.marker().exists());
-
-    sim.edit_report1(|r| r.alarm_bits = 0);
+    late.load_chip(21);
     assert_eq!(daemon.run(Some(200)).await, RunEnd::LateChannels);
+}
+
+/// While `pump-stop` is active every Channel of the start runs at 100%.
+#[tokio::test]
+async fn late_channel_waits_for_the_end_of_a_pump_stop() {
+    let late = Late::new("pump-stop");
+    fs::write(late.state().join("state.json"), PUMP_LOOP).unwrap();
+    let tachometer = late.fake.attr_path("nct6798", "fan6_input");
+    fs::set_permissions(&tachometer, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::write(&tachometer, "0").unwrap();
+    let clock = SimClock::default();
+    let mut daemon = late.start_at(Arc::new(clock.clone())).await;
+    // No countdown, so only the Alarm holds the restart.
+    daemon
+        .hub
+        .set_alarm_response("pump-stop", "", "notify", 0)
+        .unwrap();
+    for _ in 0..8 {
+        clock.advance(Duration::from_secs(1));
+        assert_eq!(daemon.run(Some(3)).await, RunEnd::Limit);
+    }
+    assert!(
+        daemon
+            .hub
+            .alarm_rows()
+            .iter()
+            .any(|r| r.event == "pump-stop")
+    );
+    late.load_chip(21);
+    assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit);
+    assert!(!late.marker().exists());
+    for n in 1..=7 {
+        assert_eq!(late.pwm("nct6798", n), pwm(255, 1), "Channel {n}");
+    }
+
+    fs::write(&tachometer, "3000").unwrap();
+    let mut end = RunEnd::Limit;
+    for _ in 0..20 {
+        clock.advance(Duration::from_secs(1));
+        end = daemon.run(Some(3)).await;
+        if end == RunEnd::LateChannels {
+            break;
+        }
+    }
+    assert_eq!(end, RunEnd::LateChannels);
+}
+
+/// The 2 minutes count from the first scan that saw the Channel, not from the end of the hold.
+#[tokio::test]
+async fn a_hold_does_not_use_up_the_2_minutes() {
+    for (seen_at, end) in [(100, RunEnd::LateChannels), (121, RunEnd::Limit)] {
+        const EVENT: &str = "leakshield.fill-level-low-warning";
+        let mut late = Late::new(&format!("hold-{seen_at}"));
+        let sim = with_leakshield(&mut late);
+        sim.edit_report1(|r| r.alarm_bits = 1);
+        let clock = SimClock::default();
+        let mut daemon = late.start_at(Arc::new(clock.clone())).await;
+        daemon
+            .hub
+            .set_alarm_response(EVENT, "", "poweroff", 3600)
+            .unwrap();
+        daemon.run(Some(3)).await;
+        clock.advance(Duration::from_secs(seen_at));
+        late.load_chip(21);
+        assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit);
+        clock.advance(Duration::from_secs(600));
+        assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit);
+        assert!(!late.marker().exists());
+
+        let rows = daemon.hub.alarm_rows();
+        let row = rows.iter().find(|r| r.event == EVENT).unwrap();
+        daemon.hub.cancel_poweroff(&row.instance).unwrap();
+        assert_eq!(daemon.run(Some(40)).await, end, "seen at {seen_at} s");
+    }
 }
 
 #[tokio::test]
@@ -497,13 +650,10 @@ fn the_unit_starts_after_lm_sensors_of_each_distribution() {
     assert_eq!(after, ["lm_sensors.service", "lm-sensors.service"]);
 }
 
-/// The daemon as a process: a device error that stays gives one journal line, and a late chip
-/// ends the process with the exit status of the unit. The rescan runs 10 s after the start.
-#[test]
-fn the_process_reports_an_error_once_and_exits_with_the_restart_status() {
-    let late = Late::new("process");
+/// Starts the daemon as a process on the fake tree and waits for its first control write.
+fn spawn_process(late: &Late) -> Child {
     let paths = &late.options.paths;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_nicecoolingd"))
+    let child = Command::new(env!("CARGO_BIN_EXE_nicecoolingd"))
         .arg("--no-leakshield")
         .arg("--sysfs-root")
         .arg(&paths.sysfs_root)
@@ -524,11 +674,12 @@ fn the_process_reports_an_error_once_and_exits_with_the_restart_status() {
         assert!(Instant::now() < deadline, "no control write");
         std::thread::sleep(Duration::from_millis(50));
     }
-    // From now on each tick finds the Channel in the wrong mode and cannot correct it.
-    let enable = late.fake.attr_path("nct6798", "pwm3_enable");
-    fs::write(&enable, "5\n").unwrap();
-    fs::set_permissions(&enable, fs::Permissions::from_mode(0o444)).unwrap();
-    late.load_chip(21);
+    child
+}
+
+/// Waits for the end of the process and returns its exit status and its journal.
+fn journal_of(mut child: Child, limit: Duration) -> (Option<i32>, String) {
+    let deadline = Instant::now() + limit;
     while child.try_wait().unwrap().is_none() {
         if Instant::now() > deadline {
             child.kill().unwrap();
@@ -536,22 +687,74 @@ fn the_process_reports_an_error_once_and_exits_with_the_restart_status() {
         std::thread::sleep(Duration::from_millis(50));
     }
     let output = child.wait_with_output().unwrap();
-    let journal = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(
+    (
         output.status.code(),
-        Some(daemon::EXIT_RESTART.into()),
-        "{journal}"
-    );
-    assert_eq!(
-        journal.matches("nct6798_pwm3: write failed").count(),
-        1,
-        "{journal}"
-    );
-    assert_eq!(
-        journal
-            .matches("warning missing-channel nct6799_pwm1")
-            .count(),
-        1,
-        "{journal}"
-    );
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+/// The daemon as a process: a device error that stays gives one journal line, and a late chip
+/// ends the process with the exit status of the unit. The rescan runs 10 s after the start.
+#[test]
+fn the_process_reports_an_error_once_and_exits_with_the_restart_status() {
+    let late = Late::new("process");
+    let child = spawn_process(&late);
+    // From now on each tick finds the Channel in the wrong mode and cannot correct it.
+    let enable = late.fake.attr_path("nct6798", "pwm3_enable");
+    fs::write(&enable, "5\n").unwrap();
+    fs::set_permissions(&enable, fs::Permissions::from_mode(0o444)).unwrap();
+    late.load_chip(21);
+    let (status, journal) = journal_of(child, Duration::from_secs(30));
+    assert_eq!(status, Some(daemon::EXIT_RESTART.into()), "{journal}");
+    for line in [
+        "nct6798_pwm3: write failed",
+        "warning missing-channel nct6799_pwm1",
+    ] {
+        assert_eq!(journal.matches(line).count(), 1, "{line}: {journal}");
+    }
+}
+
+/// Each refused case gives one line in two scans, and the line names the reason.
+#[test]
+fn the_process_reports_a_refused_late_channel_once() {
+    let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+    let marked = Late::new("refused-marker");
+    marked.write_marker(boot_id.trim());
+    let blocked = Late::new("refused-file");
+    fs::create_dir(blocked.state().join("late-restart.json.tmp")).unwrap();
+    let read_only = Late::new("refused-snapshot");
+    // This chip is there at the start: the start has its line, and the scans add none.
+    let device = "devices/platform/corsair";
+    let psu = [("pwm1", "96"), ("pwm1_enable", "2")];
+    read_only
+        .fake
+        .add_hwmon(30, "corsairpsu", device, Some("corsair-psu"), &psu);
+    let enable = read_only.fake.attr_path("corsairpsu", "pwm1_enable");
+    fs::set_permissions(enable, fs::Permissions::from_mode(0o444)).unwrap();
+
+    let children = [&marked, &blocked, &read_only].map(|late| {
+        let child = spawn_process(late);
+        late.load_chip(21);
+        child
+    });
+    read_only.set_mode("pwm1_enable", 0o444);
+    let reasons = [
+        "restarted for a late Channel in this boot",
+        "late-restart.json is not written",
+        "pwm1_enable is not writable",
+    ];
+    std::thread::sleep(Duration::from_secs(22));
+    for (child, reason) in children.into_iter().zip(reasons) {
+        let (status, journal) = journal_of(child, Duration::ZERO);
+        assert_eq!(status, None, "the daemon runs until the kill: {journal}");
+        let lines: Vec<_> = journal
+            .lines()
+            .filter(|l| l.contains("nct6799_pwm1") && l.contains("not under control"))
+            .collect();
+        assert_eq!(lines.len(), 1, "{journal}");
+        assert!(lines[0].contains(reason), "{journal}");
+        let psu = journal.lines().filter(|l| l.contains("corsairpsu_pwm1: "));
+        assert!(psu.count() <= 1, "{journal}");
+        assert!(!journal.contains("corsairpsu_pwm1 is not under control"));
+    }
 }

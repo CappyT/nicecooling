@@ -8,8 +8,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nicecooling_core::calibration::Preset;
 use nicecooling_core::clock::Clock;
-use nicecooling_core::tick::Pipeline;
 use nicecooling_core::tick::stage_rules::RulesStage;
+use nicecooling_core::tick::{ChannelIo, Pipeline};
 use nicecooling_hwmon::board::select_board_for;
 use nicecooling_hwmon::discovery::discover_with;
 use nicecooling_hwmon::sysfs::Sysfs;
@@ -335,6 +335,15 @@ pub async fn start<N: Notifier + 'static>(
         clock: clock.clone(),
     });
 
+    let snapshot = snapshot::read_snapshot(&store);
+    let io = SysfsChannels::new(&discovery.channels, lease, options.boot_id.clone())
+        .with_snapshot(snapshot.clone())
+        .with_dirs(dirs.clone());
+    let (controlled, skipped) = discovery
+        .channels
+        .iter()
+        .map(|c| c.id.clone())
+        .partition(|id| io.can_take_over(id));
     let (late_tx, late_rx) = mpsc::channel(1);
     let rescan = Rescan {
         sysfs: sysfs.clone(),
@@ -342,7 +351,9 @@ pub async fn start<N: Notifier + 'static>(
         names: rescan_names,
         identities: rescan_identities,
         sensors: discovery.sensors.iter().map(|s| s.id.clone()).collect(),
-        channels: discovery.channels.iter().map(|c| c.id.clone()).collect(),
+        controlled,
+        skipped,
+        snapshot: snapshot.unwrap_or_default(),
         chips: chips_of(&discovery),
         dirs: dirs.clone(),
         late: late_tx,
@@ -354,9 +365,6 @@ pub async fn start<N: Notifier + 'static>(
     }
     .spawn();
 
-    let io = SysfsChannels::new(&discovery.channels, lease, options.boot_id.clone())
-        .with_snapshot(snapshot::read_snapshot(&store))
-        .with_dirs(dirs.clone());
     let mut pipeline = Pipeline::standard_with_rules(
         Box::new(values.clone()),
         Box::new(io),
@@ -461,10 +469,12 @@ impl Daemon {
             tokio::select! {
                 () = &mut ticks => return RunEnd::Limit,
                 Some(late) = self.late_rx.recv() => {
-                    // A restart starts the 30 s of a countdown again and lowers the fans for a
-                    // moment. It also drops the Leakshield writes that wait.
-                    let held = self.hub.alarm_active() || self.fleet.writes_pending();
-                    if self.late.restart(&late, held) {
+                    // A restart drops the Leakshield writes that wait.
+                    let hold = self.hub.restart_hold().or_else(|| {
+                        let pending = self.fleet.writes_pending();
+                        pending.then_some("a Leakshield write is pending")
+                    });
+                    if self.late.restart(&late, hold) {
                         return RunEnd::LateChannels;
                     }
                 }

@@ -10,7 +10,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use nicecooling_api::Error;
 use nicecooling_api::errors::Result;
 use nicecooling_api::ids::{self, Kind};
-use nicecooling_core::alarms::Severity;
 use nicecooling_core::calibration::{CalibrationTable, Preset};
 use nicecooling_core::clock::Clock;
 use nicecooling_core::curve::{Curve, DEFAULT_SMOOTHING_S, DEFAULT_STEP_LIMIT};
@@ -18,6 +17,7 @@ use nicecooling_core::derived::{DerivedKind, DerivedSensor};
 use nicecooling_core::graph_sensor::{MAX_GRAPH_SENSORS, graph_sensor_kind};
 use nicecooling_core::loops::{Loop, tach_sensor};
 use nicecooling_core::tick::TickConfig;
+use nicecooling_core::tick::stage_alarms::PUMP_STOP;
 use nicecooling_hwmon::identity::DeviceIdentity;
 use nicecooling_hwmon::sysfs::Sysfs;
 use tokio::sync::{mpsc, oneshot};
@@ -1052,11 +1052,18 @@ impl Hub {
         lock(&self.alarms).rows()
     }
 
-    /// An Alarm is active, or a poweroff countdown runs. A Warning can have one too.
-    pub fn alarm_active(&self) -> bool {
-        self.alarm_rows()
-            .iter()
-            .any(|row| row.severity == Severity::Alarm.as_str() || row.poweroff_at_us != 0)
+    /// Why the daemon must not restart now. A restart starts a countdown again, and it takes the
+    /// Channels off the 100% of the pump stop for a moment. Any other Alarm can stay for the whole
+    /// boot and does not count.
+    pub fn restart_hold(&self) -> Option<&'static str> {
+        let rows = self.alarm_rows();
+        if rows.iter().any(|row| row.poweroff_at_us != 0) {
+            Some("a poweroff is pending")
+        } else if rows.iter().any(|row| row.event == PUMP_STOP) {
+            Some("the Alarm pump-stop is active")
+        } else {
+            None
+        }
     }
 
     /// An Alarm called the poweroff of the PC.
