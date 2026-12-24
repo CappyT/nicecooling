@@ -127,10 +127,12 @@ pub fn discover_with(
         let attributes = list_attrs(&device.dir)?;
         let has = |name: &str| attributes.iter().any(|a| a.name == name);
         let hwmon_name = device.identity.hwmon_name.as_str();
-        let channel_driver = !device
-            .driver
-            .as_deref()
-            .is_some_and(|d| NON_CHANNEL_DRIVERS.contains(&d));
+        let channel_driver = match device.driver.as_deref() {
+            Some(driver) => !NON_CHANNEL_DRIVERS.contains(&driver),
+            // The kernel removes the `driver` link of a device before its hwmon device, so this
+            // can be a GPU that goes away.
+            None => !device.has_device,
+        };
 
         for attribute in &attributes {
             if channel_driver
@@ -192,6 +194,7 @@ mod tests {
     use super::*;
     use crate::board::select_board;
     use crate::fake::FakeSysfs;
+    use std::fs;
     use std::path::Path;
 
     fn boards_dir() -> PathBuf {
@@ -336,6 +339,47 @@ mod tests {
                 .iter()
                 .all(|c| c.device.hwmon_name != "leakshield")
         );
+    }
+
+    /// The kernel removes the `driver` link of a GPU before its hwmon device goes.
+    #[test]
+    fn a_chip_that_lost_its_driver_gives_sensors_and_no_channel() {
+        let fake = FakeSysfs::new();
+        let attrs = [
+            ("temp1_input", "40000"),
+            ("pwm1", "96"),
+            ("pwm1_enable", "2"),
+        ];
+        let device = "devices/pci0000:00/0000:0d:00.0";
+        fake.add_hwmon(2, "amdgpu", device, Some("amdgpu"), &attrs);
+        fs::remove_file(fake.root().join(device).join("driver")).unwrap();
+        let d = discover(&fake.sysfs(), None, &BTreeMap::new()).unwrap();
+        assert!(d.channels.is_empty(), "{:?}", d.channels);
+        assert_eq!(d.sensors[0].id, "amdgpu_temp1");
+    }
+
+    #[test]
+    fn a_chip_without_a_device_link_keeps_its_channels() {
+        let fake = FakeSysfs::new();
+        let attrs = [("pwm1", "96"), ("pwm1_enable", "2")];
+        fake.add_hwmon(2, "virtual", "devices/virtual/fan", None, &attrs);
+        fs::remove_file(fake.root().join("class/hwmon/hwmon2/device")).unwrap();
+        let d = discover(&fake.sysfs(), None, &BTreeMap::new()).unwrap();
+        assert_eq!(d.channels[0].id, "virtual_pwm1");
+    }
+
+    /// Another chip can get the hwmon index of a chip that went away.
+    #[test]
+    fn a_channel_directory_does_not_follow_the_hwmon_index_to_another_chip() {
+        let fake = FakeSysfs::new();
+        let attrs = [("pwm1", "96"), ("pwm1_enable", "2")];
+        let old = "devices/platform/nct6775.656";
+        fake.add_hwmon(9, "nct6798", old, Some("nct6775"), &attrs);
+        let d = discover(&fake.sysfs(), None, &BTreeMap::new()).unwrap();
+        fs::remove_file(fake.root().join("class/hwmon/hwmon9")).unwrap();
+        fs::remove_dir_all(fake.root().join(old)).unwrap();
+        fake.add_hwmon(9, "amdgpu", "devices/gpu", Some("amdgpu"), &attrs);
+        assert!(!d.channels[0].dir.join("pwm1").exists());
     }
 
     fn add_octo(fake: &FakeSysfs) {

@@ -158,11 +158,15 @@ The daemon SHALL put each Channel that a Curve controls in manual mode and set i
 - **THEN** the Channel is in manual mode and follows the Duty of the Curve
 
 ### Requirement: GPU fans are never written
-The daemon SHALL NOT write any `pwmN` attribute of a hwmon device whose driver is `amdgpu`, `radeon`, `nouveau`, `i915`, `xe` or `aquacomputer_d5next`. The BIOS snapshot, the takeover, the restore and the pump stop SHALL exclude those devices.
+The daemon SHALL NOT write any `pwmN` attribute of a hwmon device whose driver is `amdgpu`, `radeon`, `nouveau`, `i915`, `xe` or `aquacomputer_d5next`, or of a hwmon device that has a `device` link and no driver. The BIOS snapshot, the takeover, the restore and the pump stop SHALL exclude those devices.
 
 #### Scenario: GPU node with pwm1
 - **WHEN** the fake tree has an `amdgpu` hwmon device with `pwm1` and the pump stop override runs
 - **THEN** the daemon writes no attribute of that device and the BIOS snapshot holds none of its attributes
+
+#### Scenario: GPU driver unloads during a scan
+- **WHEN** the kernel removed the `driver` link of a GPU and its hwmon device with `pwm1` still exists
+- **THEN** the scan finds its sensors and no Channel
 
 ### Requirement: Channels without a Curve stay on the Board
 The daemon SHALL NOT take control of a Channel that has no Curve and no fixed Duty. That Channel SHALL stay on its Hardware curve, except while the pump stop override runs.

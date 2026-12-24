@@ -17,7 +17,10 @@ pub struct HwmonDevice {
     pub identity: DeviceIdentity,
     /// The name of the `device/driver` link, when the device has one.
     pub driver: Option<String>,
-    /// The `class/hwmon/hwmonN` directory. The index changes between boots.
+    /// It has a `device` link. A virtual hwmon device can have none.
+    pub has_device: bool,
+    /// The directory below `devices/` that the `class/hwmon/hwmonN` link names. It holds the path
+    /// of the device, so it never becomes the directory of another chip that gets the same index.
     pub dir: PathBuf,
 }
 
@@ -44,19 +47,16 @@ impl Sysfs {
         let class = self.root.join("class/hwmon");
         let mut devices = Vec::new();
         for entry in fs::read_dir(&class)? {
-            let dir = entry?.path();
+            let Ok(dir) = fs::canonicalize(entry?.path()) else {
+                continue;
+            };
             let Ok(name) = read_attr(&dir, "name") else {
                 continue;
             };
-            let device_link = dir.join("device");
-            let device = fs::canonicalize(&device_link)
-                .ok()
-                // A hwmon device without a `device` link is identified by its parent directory.
-                .or_else(|| {
-                    fs::canonicalize(&dir)
-                        .ok()
-                        .and_then(|d| d.parent().map(Path::to_path_buf))
-                });
+            let device_link = fs::canonicalize(dir.join("device")).ok();
+            let has_device = device_link.is_some();
+            // A hwmon device without a `device` link is identified by its parent directory.
+            let device = device_link.or_else(|| dir.parent().map(Path::to_path_buf));
             let Some(device) = device else { continue };
             let Ok(relative) = device.strip_prefix(&root) else {
                 continue;
@@ -70,6 +70,7 @@ impl Sysfs {
                     device_path: format!("/{}", relative.display()),
                 },
                 driver,
+                has_device,
                 dir,
             });
         }
