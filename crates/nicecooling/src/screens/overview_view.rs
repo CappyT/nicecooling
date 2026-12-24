@@ -355,7 +355,7 @@ impl ScreenView {
                     area.extend(trace.iter().copied());
                     area.push(gpui::point(last.x, o.y + px(AXIS)));
                     polygon(window, &area, series.opacity(0.12));
-                    polyline(window, &trace, 2.0, series, None);
+                    crate::widgets::paint::trace(window, &trace, 2.0, series, None);
                     disc(window, *last, 4.0, alarm, None);
                 }
             },

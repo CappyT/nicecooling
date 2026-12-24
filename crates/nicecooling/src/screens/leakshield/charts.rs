@@ -387,7 +387,7 @@ pub fn time_chart(chart: TimeChart, color: Hsla, p: &Palette) -> AnyElement {
                     shape.push(at(o, x(start.0), bottom));
                     polygon(window, &shape, color.opacity(0.12));
                 }
-                polyline(window, &trace, 2.0, color, None);
+                crate::widgets::paint::trace(window, &trace, 2.0, color, None);
             }
             // The labels of the dashed lines draw over the line of the chart, on a ground.
             for reference in &chart.references {

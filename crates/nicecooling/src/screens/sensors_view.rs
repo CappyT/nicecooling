@@ -26,7 +26,7 @@ use crate::screens::ui::{
     table_row, with_popover,
 };
 use crate::tokens::Palette;
-use crate::widgets::paint::{at, polyline};
+use crate::widgets::paint::{at, trace as draw_trace};
 
 /// A row of a sensor picker.
 #[derive(Clone, Debug)]
@@ -391,7 +391,7 @@ impl ScreenView {
                         )
                     })
                     .collect();
-                polyline(window, &trace, 1.5, color, None);
+                draw_trace(window, &trace, 1.5, color, None);
             },
         )
         .w(px(CHART))

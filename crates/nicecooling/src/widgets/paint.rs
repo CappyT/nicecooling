@@ -1,10 +1,50 @@
 //! Painting helpers for the custom widgets: lines, dashes and discs on a canvas.
 
-use gpui::{BorderStyle, Bounds, Hsla, PathBuilder, Pixels, Point, Window, point, px, quad, size};
+use gpui::{
+    BorderStyle, Bounds, Hsla, Path, PathBuilder, PathStyle, Pixels, Point, StrokeOptions, Window,
+    point, px, quad, size,
+};
 
 /// The origin of a canvas plus an offset in px.
 pub fn at(origin: Point<Pixels>, x: f32, y: f32) -> Point<Pixels> {
     point(origin.x + px(x), origin.y + px(y))
+}
+
+/// Stroke the line of a data series. `dash` is the dash and the gap in px.
+pub fn trace(
+    window: &mut Window,
+    points: &[Point<Pixels>],
+    width: f32,
+    color: Hsla,
+    dash: Option<(f32, f32)>,
+) {
+    if let Some(path) = trace_path(points, width, dash) {
+        window.paint_path(path, color);
+    }
+}
+
+/// The path of a data line. Its corners are cut: the pointed corner of a sharp peak goes up to
+/// two line widths past the value.
+pub fn trace_path(
+    points: &[Point<Pixels>],
+    width: f32,
+    dash: Option<(f32, f32)>,
+) -> Option<Path<Pixels>> {
+    if points.len() < 2 {
+        return None;
+    }
+    let options = StrokeOptions::default()
+        .with_line_width(width)
+        .with_miter_limit(1.0);
+    let mut builder = PathBuilder::default().with_style(PathStyle::Stroke(options));
+    if let Some((on, off)) = dash {
+        builder = builder.dash_array(&[px(on), px(off)]);
+    }
+    builder.move_to(points[0]);
+    for point in &points[1..] {
+        builder.line_to(*point);
+    }
+    builder.build().ok()
 }
 
 /// Stroke a polyline. `dash` is the dash and the gap in px.

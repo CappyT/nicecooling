@@ -450,3 +450,21 @@ fn axis_of_normal_values_does_not_change() {
     assert_eq!(value_axis(31.0, 40.0), (30.0, 5.0, 2));
     assert_eq!(value_axis(-20.0, 12_000.0), (-5000.0, 5000.0, 4));
 }
+
+/// A pointed corner draws a peak that the sensor never had.
+#[test]
+fn line_of_a_sharp_peak_stays_at_its_value() {
+    use nicecooling::widgets::paint::trace_path;
+    // One bucket up and one down, as a sensor of whole degrees gives them.
+    let points = [(0., 100.), (1., 50.), (2., 100.), (3., 50.), (4., 100.)]
+        .map(|(x, y)| gpui::point(gpui::px(x), gpui::px(y)));
+    for dash in [None, Some((6., 4.))] {
+        let path = trace_path(&points, 2., dash).expect("a path");
+        for vertex in &path.vertices {
+            let y = f32::from(vertex.xy_position.y);
+            // Half of the line width is over the value, and no more.
+            assert!((48.9..=101.1).contains(&y), "{y}, dash {dash:?}");
+        }
+    }
+    assert!(trace_path(&points[..1], 2., None).is_none());
+}

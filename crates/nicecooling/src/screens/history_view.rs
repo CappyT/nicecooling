@@ -395,7 +395,7 @@ impl ScreenView {
                             .iter()
                             .map(|pt| at(bounds.origin, x_of(pt.t), y_of(pt.mean)))
                             .collect();
-                        polyline(
+                        crate::widgets::paint::trace(
                             window,
                             &trace,
                             2.0,
