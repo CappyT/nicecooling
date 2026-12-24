@@ -971,3 +971,16 @@ fn quit_after_a_failed_write_writes_again(cx: &mut TestAppContext) {
 fn terminate_after_a_failed_write_writes_again(cx: &mut TestAppContext) {
     end_after_a_failed_write(cx, "app-terminate-failed", Command::Terminate);
 }
+
+#[gpui::test]
+fn terminate_writes_a_waiting_change(cx: &mut TestAppContext) {
+    let dir = Dir::new("app-terminate");
+    let (model, rig) = start_with_dashboards(cx, &dir);
+    change_dashboard(cx, &model, "Main loop");
+    let file = dir.path().join("dashboards.toml");
+    assert!(!file.exists(), "the change waits");
+    rig.commands.send(Command::Terminate).unwrap();
+    cx.run_until_parked();
+    let text = std::fs::read_to_string(&file).expect("the file of the Dashboards");
+    assert!(text.contains("Main loop"), "{text}");
+}

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use nicecooling::app_settings::{AppSettings, SettingsStore};
 use nicecooling::dashboards::grid::{Fault, FaultKind};
 use nicecooling::dashboards::store::{CanAdd, DashboardStore, FileFault, FileState};
-use nicecooling::dashboards::{Dashboard, Direction, Kind, Tile, TileLimit, to_toml};
+use nicecooling::dashboards::{Dashboard, Direction, Kind, Tile, TileLimit, from_toml, to_toml};
 use support::graphs::Dir;
 
 fn file(dir: &Dir) -> PathBuf {
@@ -101,6 +101,26 @@ fn first_write_creates_the_directory() {
     assert_eq!(store.set(boards(1)), Ok(true));
     assert!(store.write_if_marked());
     assert!(path.exists());
+}
+
+/// A dotfile manager links `dashboards.toml` to a file in its own directory.
+#[test]
+fn symlinked_file_stays_a_link_and_its_target_gets_the_write() {
+    let dir = Dir::new("db-symlink");
+    let target = dir.path().join("dotfiles/dashboards.toml");
+    std::fs::create_dir(dir.path().join("dotfiles")).expect("directory");
+    std::fs::write(&target, to_toml(&boards(1)).expect("text")).expect("file");
+    std::os::unix::fs::symlink(&target, file(&dir)).expect("link");
+    let mut store = DashboardStore::at(file(&dir));
+    assert_eq!(store.dashboards(), boards(1));
+    assert_eq!(store.set(boards(3)), Ok(true));
+    assert!(store.write_if_marked());
+    assert_eq!(store.error(), None);
+    assert!(file(&dir).is_symlink());
+    assert!(!target.is_symlink());
+    let text = std::fs::read_to_string(&target).expect("target");
+    assert_eq!(from_toml(&text), Ok(boards(3)));
+    assert_eq!(DashboardStore::at(file(&dir)).dashboards(), boards(3));
 }
 
 #[test]
