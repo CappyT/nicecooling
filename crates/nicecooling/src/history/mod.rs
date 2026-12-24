@@ -1,6 +1,7 @@
 //! The history store: `$XDG_DATA_HOME/nicecooling/history.db` (`docs/storage.md`).
 
 pub mod db;
+pub mod delete;
 pub mod prefs;
 pub mod prune;
 pub mod query;
