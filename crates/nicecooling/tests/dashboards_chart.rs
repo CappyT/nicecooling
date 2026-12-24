@@ -9,7 +9,7 @@ use nicecooling::history::db::HistoryDb;
 use nicecooling::history::query::{ChartPoint, Resolution, SeriesData, time_buckets};
 use nicecooling::i18n::EN;
 use nicecooling::screens::dashboards::{Plot, TileView};
-use nicecooling::screens::leakshield::charts::{axis_place, value_axis};
+use nicecooling::screens::leakshield::charts::{axis_place, row_center, value_axis};
 use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::{NOW_US, full};
 use support::graphs::Dir;
@@ -410,6 +410,24 @@ fn place_on_the_axis() {
     assert_eq!(axis_place(200.0, axis), 0.0);
     assert_eq!(axis_place(275.0, axis), 0.5);
     assert_eq!(axis_place(350.0, axis), 1.0);
+}
+
+#[test]
+fn chart_line_is_on_the_center_of_a_device_pixel_row() {
+    assert_eq!(row_center(100.9, 1.0), 100.5);
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+        for step in 0..400 {
+            let y = 120.0 + step as f32 * 0.37;
+            let center = row_center(y, scale);
+            let row = (center * scale).fract();
+            assert!((row - 0.5).abs() < 0.001, "{y} at {scale}: {center}");
+            // The line stays in the row of its value.
+            assert!(
+                (center - y).abs() * scale <= 0.501,
+                "{y} at {scale}: {center}"
+            );
+        }
+    }
 }
 
 #[test]

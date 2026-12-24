@@ -282,6 +282,12 @@ fn tick_text(value: f64, step: f64) -> String {
     }
 }
 
+/// The center of the row of device pixels that holds `y`, in logical px. Between two rows the
+/// renderer drops dashes.
+pub fn row_center(y: f32, scale: f32) -> f32 {
+    ((y * scale).floor() + 0.5) / scale
+}
+
 /// A line over time on a grid, with its axis and its labels.
 pub fn time_chart(chart: TimeChart, color: Hsla, p: &Palette) -> AnyElement {
     let (grid, axis, dim) = (p.border, p.border_strong, p.fg_dim);
@@ -326,12 +332,13 @@ pub fn time_chart(chart: TimeChart, color: Hsla, p: &Palette) -> AnyElement {
                 }
             };
             let line = |window: &mut Window, value: f64, color: Hsla, dash| {
-                // On the center of a pixel row: between two rows the renderer drops dashes.
                 let row = |x| {
                     let place = at(o, x, y(value));
-                    gpui::point(place.x, place.y.floor() + px(0.5))
+                    let center = row_center(f32::from(place.y), window.scale_factor());
+                    gpui::point(place.x, px(center))
                 };
-                polyline(window, &[row(left), row(right)], 1.0, color, dash);
+                let (from, to) = (row(left), row(right));
+                polyline(window, &[from, to], 1.0, color, dash);
             };
 
             for index in 1..=count {
