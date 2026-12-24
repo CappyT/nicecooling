@@ -10,6 +10,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use crate::app_settings::SettingsStore;
 use crate::command::Command;
 use crate::daemon_client::DaemonClient;
+use crate::dashboards::store::DashboardStore;
 use crate::graphs::channel::{GraphChannel, QUIT_WAIT};
 use crate::graphs::view::{Countdown, GraphView, SharedView, lock_view};
 use crate::i18n::{Language, Locale};
@@ -54,6 +55,8 @@ pub struct Backend {
     pub language: Language,
     /// The app settings. A test passes `SettingsStore::default()`: it writes no file.
     pub settings: SettingsStore,
+    /// The Dashboards of the user. A test passes `DashboardStore::default()`: it writes no file.
+    pub dashboards: DashboardStore,
 }
 
 /// The state that the window draws.
@@ -69,6 +72,7 @@ pub struct AppModel {
     /// The history database that the History screen reads.
     pub history_path: Option<std::path::PathBuf>,
     pub settings: SettingsStore,
+    pub dashboards: DashboardStore,
     /// What the Graph service shows. `None` in a test that runs without the service.
     pub graph_view: Option<SharedView>,
     /// The MQTT client. The Settings screen shows its connection state, and gives it the new
@@ -108,6 +112,7 @@ impl AppModel {
             down_since_us: None,
             history_path: Some(crate::services::history_path()),
             settings: SettingsStore::default(),
+            dashboards: DashboardStore::default(),
             graph_view: None,
             mqtt: None,
             graph_draft: false,
@@ -276,6 +281,7 @@ pub fn init(cx: &mut App, mode: StartMode, backend: Backend) -> Entity<AppModel>
         runtime,
         language,
         settings,
+        dashboards,
     } = backend;
     let locale = language.resolve();
     gpui_component::init(cx);
@@ -288,6 +294,7 @@ pub fn init(cx: &mut App, mode: StartMode, backend: Backend) -> Entity<AppModel>
     let model = cx.new(|_| {
         let mut app = AppModel::new(locale);
         app.settings = settings;
+        app.dashboards = dashboards;
         app.graph_view = graph_view;
         app
     });
@@ -367,7 +374,10 @@ pub fn init(cx: &mut App, mode: StartMode, backend: Backend) -> Entity<AppModel>
                                 eprintln!("nicecooling: the Graph service did not write its state");
                             }
                         }
-                        cx.update(|cx| cx.quit());
+                        cx.update(|cx| {
+                            model.update(cx, |app, _| app.dashboards.write_if_marked());
+                            cx.quit();
+                        });
                     }
                     daemon_command => {
                         let Some(client) = client.clone() else {
@@ -455,6 +465,9 @@ pub fn init(cx: &mut App, mode: StartMode, backend: Backend) -> Entity<AppModel>
                 cx.update(|cx| {
                     model.update(cx, |app, cx| {
                         let page_changed = clock.tick(app);
+                        if app.dashboards.write_if_marked() {
+                            cx.notify();
+                        }
                         if app.connecting_expired() {
                             app.state.apply(&DaemonEvent::Link(Link::Offline));
                             cx.notify();

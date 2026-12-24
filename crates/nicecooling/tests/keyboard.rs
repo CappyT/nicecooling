@@ -195,6 +195,7 @@ fn start_with(
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),
+        dashboards: Default::default(),
     };
     let model = cx.update(|cx| app::init(cx, StartMode::Normal, backend));
     events

@@ -33,6 +33,7 @@ fn the_delete_question_has_the_focus_on_cancel(cx: &mut TestAppContext) {
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),
+        dashboards: Default::default(),
     };
     let model = cx.update(|cx| app::init(cx, StartMode::Normal, backend));
     events

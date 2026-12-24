@@ -38,6 +38,7 @@ fn start(cx: &mut TestAppContext, language: Language) -> (gpui::Entity<AppModel>
         runtime: runtime.handle().clone(),
         language,
         settings: Default::default(),
+        dashboards: Default::default(),
     };
     let model = cx.update(|cx| app::init(cx, StartMode::Normal, backend));
     // The history of the test: two sensors, with a gap.

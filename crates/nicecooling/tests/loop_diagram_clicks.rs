@@ -33,6 +33,7 @@ fn click_bubble(cx: &mut TestAppContext, page: Page, width: f32, tag: &str) -> P
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),
+        dashboards: Default::default(),
     };
     let state = full();
     let model = cx.update(|cx| app::init(cx, StartMode::Normal, backend));

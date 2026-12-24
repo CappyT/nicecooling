@@ -3,10 +3,13 @@ mod support;
 use gpui::{AppContext as _, TestAppContext, VisualTestContext};
 use nicecooling::app::{self, AppModel, Backend, StartMode};
 use nicecooling::command::Command;
+use nicecooling::dashboards::Dashboard;
+use nicecooling::dashboards::store::DashboardStore;
 use nicecooling::i18n::Language;
 use nicecooling::model::{DaemonEvent, Link, Response};
 use nicecooling::shell::Page;
 use support::fixtures::{LEAKSHIELD, alarm, online};
+use support::graphs::Dir;
 use tokio::sync::{broadcast, mpsc};
 
 struct Rig {
@@ -32,6 +35,7 @@ fn backend_in(language: Language) -> (Backend, Rig) {
         runtime: runtime.handle().clone(),
         language,
         settings: Default::default(),
+        dashboards: Default::default(),
     };
     (
         backend,
@@ -861,4 +865,72 @@ fn every_tooltip_has_tabular_figures() {
             );
         }
     }
+}
+
+/// The app with a Dashboard store on a file of this directory.
+fn start_with_dashboards(cx: &mut TestAppContext, dir: &Dir) -> (gpui::Entity<AppModel>, Rig) {
+    let (mut backend, rig) = backend();
+    backend.dashboards = DashboardStore::at(dir.path().join("dashboards.toml"));
+    let model = cx.update(|cx| app::init(cx, StartMode::Background, backend));
+    cx.run_until_parked();
+    (model, rig)
+}
+
+/// Give the store a Dashboard with this name, and return the count of its writes.
+fn change_dashboard(cx: &mut TestAppContext, model: &gpui::Entity<AppModel>, name: &str) -> usize {
+    model.update(cx, |app, _| {
+        let dashboard = Dashboard {
+            name: name.to_owned(),
+            tiles: vec![],
+        };
+        assert_eq!(app.dashboards.set(vec![dashboard]), Ok(true));
+        app.dashboards.writes()
+    })
+}
+
+fn tick(cx: &mut TestAppContext, millis: u64) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(millis));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn tick_writes_a_marked_dashboard_store(cx: &mut TestAppContext) {
+    let dir = Dir::new("app-tick");
+    let (model, _rig) = start_with_dashboards(cx, &dir);
+    let file = dir.path().join("dashboards.toml");
+    tick(cx, 1000);
+    assert!(!file.exists(), "no change, no write");
+    assert_eq!(change_dashboard(cx, &model, "Main loop"), 0);
+    assert!(!file.exists());
+    tick(cx, 1000);
+    let text = std::fs::read_to_string(&file).expect("the file of the Dashboards");
+    assert!(text.contains("Main loop"), "{text}");
+}
+
+#[gpui::test]
+fn tick_writes_at_most_once_per_second(cx: &mut TestAppContext) {
+    let dir = Dir::new("app-rate");
+    let (model, _rig) = start_with_dashboards(cx, &dir);
+    // 30 changes in 3 s, as a held key makes them.
+    for n in 0..30 {
+        change_dashboard(cx, &model, &format!("{n}"));
+        tick(cx, 100);
+    }
+    let writes = cx.read_entity(&model, |app, _| app.dashboards.writes());
+    assert!((2..=3).contains(&writes), "{writes} writes in 3 s");
+    tick(cx, 1000);
+    let text = std::fs::read_to_string(dir.path().join("dashboards.toml")).expect("file");
+    assert!(text.contains("name = \"29\""), "{text}");
+}
+
+#[gpui::test]
+fn quit_writes_a_marked_dashboard_store(cx: &mut TestAppContext) {
+    let dir = Dir::new("app-quit");
+    let (model, rig) = start_with_dashboards(cx, &dir);
+    change_dashboard(cx, &model, "Main loop");
+    rig.commands.send(Command::Quit).unwrap();
+    cx.run_until_parked();
+    let text = std::fs::read_to_string(dir.path().join("dashboards.toml")).expect("file");
+    assert!(text.contains("Main loop"), "{text}");
 }

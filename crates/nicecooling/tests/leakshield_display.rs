@@ -1958,6 +1958,7 @@ mod layout {
             runtime: runtime.handle().clone(),
             language,
             settings: Default::default(),
+            dashboards: Default::default(),
         };
         let model = cx.update(|cx| app::init(cx, StartMode::Normal, backend));
         let mut state = with_leakshield();

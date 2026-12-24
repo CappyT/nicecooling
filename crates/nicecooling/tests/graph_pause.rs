@@ -547,6 +547,7 @@ fn start_window(cx: &mut TestAppContext, view: SharedView) -> Window {
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),
+        dashboards: Default::default(),
     };
     let model = cx.update(|cx| app::init(cx, StartMode::Normal, backend));
     let state = with_leakshield();

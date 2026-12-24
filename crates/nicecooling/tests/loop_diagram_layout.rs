@@ -68,6 +68,7 @@ fn draw(
         runtime: runtime.handle().clone(),
         language,
         settings: Default::default(),
+        dashboards: Default::default(),
     };
     let model = cx.update(|cx| app::init(cx, StartMode::Normal, backend));
     cx.run_until_parked();

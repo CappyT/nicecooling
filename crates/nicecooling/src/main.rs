@@ -116,6 +116,7 @@ fn main() {
         runtime: runtime.handle().clone(),
         language,
         settings,
+        dashboards: nicecooling::dashboards::store::DashboardStore::open(),
     };
     gpui_platform::application()
         .with_assets(nicecooling::icons::Assets)

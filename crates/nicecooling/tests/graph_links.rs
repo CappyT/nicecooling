@@ -123,6 +123,7 @@ fn backend(
         runtime: runtime.handle().clone(),
         language: nicecooling::i18n::Language::English,
         settings: Default::default(),
+        dashboards: Default::default(),
     };
     (backend, events, commands)
 }

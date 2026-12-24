@@ -3,6 +3,7 @@ mod support;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
+use nicecooling::app_settings::{AppSettings, SettingsStore};
 use nicecooling::dashboards::grid::{Fault, FaultKind};
 use nicecooling::dashboards::store::{CanAdd, DashboardStore, FileFault, FileState};
 use nicecooling::dashboards::{Dashboard, Direction, Kind, Tile, TileLimit, to_toml};
@@ -395,4 +396,48 @@ fn store_without_a_path_keeps_the_dashboards_in_memory() {
     assert_eq!(store.set(boards(2)), Ok(true));
     assert!(!store.write_if_marked());
     assert_eq!((store.dashboards().len(), store.writes()), (2, 0));
+}
+
+/// The two stores of one settings directory, each with its file.
+fn both_stores(dir: &Dir) -> (SettingsStore, DashboardStore) {
+    let mut settings = SettingsStore::new(
+        AppSettings::default(),
+        Some(dir.path().join("settings.toml")),
+        None,
+    );
+    settings.update(|values| values.dismiss_hint("one"));
+    let mut dashboards = DashboardStore::at(file(dir));
+    assert_eq!(dashboards.set(boards(1)), Ok(true));
+    assert!(dashboards.write_if_marked());
+    (settings, dashboards)
+}
+
+#[test]
+fn settings_file_keeps_its_bytes() {
+    let dir = Dir::new("db-settings");
+    let (_settings, mut dashboards) = both_stores(&dir);
+    let settings = || std::fs::read(dir.path().join("settings.toml")).expect("settings");
+    let before = settings();
+    assert_eq!(dashboards.set(boards(4)), Ok(true));
+    assert!(dashboards.write_if_marked());
+    assert_eq!(settings(), before);
+}
+
+#[test]
+fn dashboards_file_keeps_its_bytes_on_a_settings_change() {
+    let dir = Dir::new("db-settings-change");
+    let (mut settings, _dashboards) = both_stores(&dir);
+    let before = read(&dir);
+    settings.update(|values| values.dismiss_hint("two"));
+    let text = std::fs::read_to_string(dir.path().join("settings.toml")).expect("settings");
+    assert!(text.contains("two"), "{text}");
+    assert_eq!(read(&dir), before);
+}
+
+#[test]
+fn settings_toml_gets_no_dashboard_key() {
+    let dir = Dir::new("db-settings-key");
+    let _stores = both_stores(&dir);
+    let text = std::fs::read_to_string(dir.path().join("settings.toml")).expect("settings");
+    assert!(!text.contains("dashboard"), "{text}");
 }

@@ -27,6 +27,7 @@ fn quit_of_the_tray_asks_first_with_a_draft(cx: &mut TestAppContext) {
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),
+        dashboards: Default::default(),
     };
     let model = cx.update(|cx| app::init(cx, StartMode::Background, backend));
     cx.update(|cx| {
