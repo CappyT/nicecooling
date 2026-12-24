@@ -128,7 +128,8 @@ impl DashboardsUi {
         !self.redo.is_empty()
     }
 
-    /// Give the store a new list, as one change.
+    /// Give the store a new list, as one change. The move of a tab past an equal Dashboard
+    /// changes only the selected one.
     fn change(
         &mut self,
         store: &mut DashboardStore,
@@ -136,7 +137,8 @@ impl DashboardsUi {
         select: Option<usize>,
     ) -> bool {
         let (before, selected) = (store.dashboards().to_vec(), store.selected());
-        if before == dashboards || store.set(dashboards) != Ok(true) {
+        let moves_tab = select.is_some_and(|index| index != selected);
+        if (before == dashboards && !moves_tab) || store.set(dashboards) != Ok(true) {
             return false;
         }
         if let Some(index) = select {
@@ -298,7 +300,6 @@ impl DashboardsUi {
         };
         let mut dashboards = store.dashboards().to_vec();
         dashboards.swap(from, to);
-        // Two equal Dashboards make no change of the list, but the selected tab moves.
         self.change(store, dashboards, Some(to))
     }
 

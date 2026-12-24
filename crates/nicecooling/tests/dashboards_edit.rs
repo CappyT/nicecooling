@@ -1021,6 +1021,21 @@ fn move_right_keeps_the_moved_dashboard_selected() {
     assert_eq!((names(&store)[0], store.selected()), ("Main loop", 0));
 }
 
+#[test]
+fn tab_moves_past_an_identical_neighbor() {
+    let mut store = store(boards(&["Fans", "Fans", "GPU"]));
+    let mut ui = DashboardsUi::default();
+    ui.start_edit(&store);
+    assert!(ui.move_tab(&mut store, true));
+    assert_eq!((names(&store)[1], store.selected()), ("Fans", 1));
+    assert!(ui.move_tab(&mut store, true));
+    assert_eq!(names(&store), ["Fans", "GPU", "Fans"]);
+    assert_eq!(store.selected(), 2);
+    ui.undo(&mut store);
+    ui.undo(&mut store);
+    assert_eq!((names(&store)[2], store.selected()), ("GPU", 0));
+}
+
 #[gpui::test]
 fn move_left_is_off_for_the_first_tab(cx: &mut TestAppContext) {
     let mut desk = open(cx, &live(), boards(&["Main loop", "GPU"]));
