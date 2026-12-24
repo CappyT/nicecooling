@@ -81,6 +81,7 @@ rounded:
   control: "9px"
   card: "12px"
   dialog: "15px"
+  window: "15px"
   pill: "999px"
 spacing:
   xs: "3px"
@@ -244,6 +245,7 @@ One family: Adwaita Sans, the GNOME interface font. Use tabular figures everywhe
 ## Shapes
 
 - Radii: 6 px for small parts (tooltip, plot label), 9 px for controls and inputs (7 px for a small button and an inline input), 12 px for cards, 15 px for dialogs, full pill for tags and switches.
+- Window: 15 px at each corner, the `--window-radius` of libadwaita 1.10.0 (`gtk.css` of the library), so the window looks as each GNOME app. A corner next to a tiled edge is square. A maximized window and a fullscreen window have four square corners. A window with server-side decorations has no radius of its own. The radius is the outer edge of the border of 1 px. Each layer that reaches a corner has 14 px: the window ground, the sidebar, the header bar and the scrim of a dialog. The status bar has no ground of its own.
 - Outlines: 1 px `border` for separators. 1.5 px `fg` for part symbols and bubbles. 3 px `water` for the water path. 2 px dashed `air` for the air path.
 - Dashed means "not live" or "not confirmed": offline bubble, read-only field, the "Blocks and radiators" box.
 - Focus ring: 2 px `accent-bg`, 2 px offset, on every focusable element.

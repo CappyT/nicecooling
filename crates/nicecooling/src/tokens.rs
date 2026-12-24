@@ -108,6 +108,9 @@ fn hex(color: Hsla) -> SharedString {
     format!("#{:02X}{:02X}{:02X}", byte(rgb.r), byte(rgb.g), byte(rgb.b)).into()
 }
 
+/// The corner radius of the window: `--window-radius` of libadwaita 1.10.
+pub const WINDOW_RADIUS: f32 = 15.;
+
 /// The font features of every text: tabular figures, so a live value does not move.
 pub fn font_features() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)]))
@@ -147,6 +150,7 @@ fn theme_config(dark: bool, font: Option<SharedString>, mono: Option<SharedStrin
     config.mono_font_family = mono;
     config.radius = Some(9);
     config.radius_lg = Some(15);
+    config.window_radius = Some(WINDOW_RADIUS as usize);
     config.shadow = Some(false);
     let colors = &mut config.colors;
     colors.background = Some(hex(p.window));

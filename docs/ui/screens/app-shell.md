@@ -2,7 +2,7 @@
 
 Comps: every file in `../comps/` shows the shell. `../comps/overview.html` shows the poweroff banner. `../comps/settings-network.html` shows the Response pause banner.
 
-The shell is the frame of every screen: sidebar, header bar, global banners, content and status bar.
+The shell is the frame of every screen: sidebar, header bar, global banners, content and status bar. The window has round corners (`../DESIGN.md`, "Shapes").
 
 ## Layout
 

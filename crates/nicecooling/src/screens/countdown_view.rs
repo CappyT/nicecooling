@@ -2,13 +2,13 @@
 //! as its head, the seconds, the facts of the Alarm and the two buttons.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, FocusHandle, FontWeight, Window, div, px};
+use gpui::{AnyElement, App, Corners, FocusHandle, FontWeight, Pixels, Window, div, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Sizable as _, h_flex, v_flex};
 
 use crate::icons::{NcIcon, icon};
 use crate::screens::alarms::CountdownDialog;
-use crate::screens::ui::{caption, pop_shadow, scrim};
+use crate::screens::ui::{caption, pop_shadow, round_corners, scrim};
 use crate::tokens::Palette;
 
 /// The dialog over the scrim. "Cancel poweroff" has `focus` when the dialog opens.
@@ -18,6 +18,7 @@ pub fn countdown_overlay(
     focus: &FocusHandle,
     on_cancel: impl Fn(&mut Window, &mut App) + 'static,
     on_hide: impl Fn(&mut Window, &mut App) + 'static,
+    corners: Corners<Pixels>,
     p: &Palette,
 ) -> AnyElement {
     let head = h_flex()
@@ -148,7 +149,7 @@ pub fn countdown_overlay(
                 .child(caption(dialog.hint.clone(), p).text_center()),
         );
     }
-    div()
+    let overlay = div()
         // Tab stays in the dialog: the shell cycles the focus through `scope`.
         .track_focus(scope)
         .absolute()
@@ -161,6 +162,6 @@ pub fn countdown_overlay(
         // The scrim takes the clicks: the screen under it does not react.
         .occlude()
         .bg(scrim(p))
-        .child(frame)
-        .into_any_element()
+        .child(frame);
+    round_corners(overlay, corners).into_any_element()
 }

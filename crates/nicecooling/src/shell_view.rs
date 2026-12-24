@@ -2,8 +2,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, ClickEvent, Context, Decorations, Div, Entity, FocusHandle, FontWeight,
-    IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, Render, Stateful, Window,
+    AnyElement, ClickEvent, Context, Corners, Decorations, Div, Entity, FocusHandle, FontWeight,
+    IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Render, Stateful, Window,
     WindowControlArea, deferred, div, px, rgb,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
@@ -17,7 +17,7 @@ use crate::graphs::channel::GraphCommand;
 use crate::icons::{NcIcon, icon, small_icon, text_icon};
 use crate::model::{Link, Severity};
 use crate::screen_view::ScreenView;
-use crate::screens::ui::Tip as _;
+use crate::screens::ui::{Tip as _, round_corners, shell_corners};
 use crate::shell::{Banner, BannerAction, BannerStyle, NavBadge, NavEntry, Page, ShellModel};
 use crate::tokens::Palette;
 
@@ -382,10 +382,13 @@ impl ShellView {
         &self,
         shell: &ShellModel,
         page: &Page,
+        corners: Corners<Pixels>,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let mut column = v_flex()
+            .rounded_tl(corners.top_left)
+            .rounded_bl(corners.bottom_left)
             .w(px(220.))
             .h_full()
             .flex_none()
@@ -484,7 +487,8 @@ impl ShellView {
         let locale = self.model.read(cx).locale;
         // With server-side decorations the window manager draws its own title bar and close
         // button over the header bar: a second close button here would be a duplicate.
-        let client_frame = matches!(window.window_decorations(), Decorations::Client { .. });
+        let decorations = window.window_decorations();
+        let client_frame = matches!(decorations, Decorations::Client { .. });
         let menu_button = Button::new("primary-menu")
             .ghost()
             .size(px(28.))
@@ -520,6 +524,7 @@ impl ShellView {
                 .justify_center()
                 .px(px(96.))
                 .bg(p.headerbar)
+                .rounded_tr(shell_corners(decorations).top_right)
                 .border_b_1()
                 .border_color(p.border)
                 .debug_selector(|| "shell-header".to_owned()),
@@ -728,6 +733,7 @@ impl Render for ShellView {
             (app.shell(), app.page.clone(), app.locale)
         };
         let p = Palette::new(gpui_component::Theme::global(cx).is_dark());
+        let corners = shell_corners(window.window_decorations());
 
         let cancels = |banner: &Banner| {
             matches!(
@@ -834,6 +840,7 @@ impl Render for ShellView {
                         cx.notify();
                     });
                 },
+                corners,
                 &p,
             )
         });
@@ -844,7 +851,7 @@ impl Render for ShellView {
 
         // `h_flex` centers its children on the cross axis. This row must stretch them: the
         // sidebar and the content column take the height of the window.
-        div()
+        round_corners(div(), corners)
             .id("shell")
             .key_context("Shell")
             .track_focus(&self.focus)
@@ -869,7 +876,7 @@ impl Render for ShellView {
             .line_height(px(20.))
             .font_features(crate::tokens::font_features())
             .child(crate::screens::ui::shell_probe())
-            .child(self.render_sidebar(&shell, &page, &p, cx))
+            .child(self.render_sidebar(&shell, &page, corners, &p, cx))
             .child(
                 v_flex()
                     .flex_1()

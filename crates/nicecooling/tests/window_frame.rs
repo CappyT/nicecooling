@@ -2,9 +2,10 @@
 
 mod support;
 
-use gpui::{Edges, TestAppContext};
+use gpui::{Corners, Decorations, Edges, TestAppContext, Tiling, px};
 use nicecooling::dashboards::{Kind, TextKind, Tile};
 use nicecooling::graphs::view::{GraphRow, RowState, shared_view};
+use nicecooling::screens::ui::shell_corners;
 use nicecooling::shell::Page;
 use nicecooling_graph::eval::EndValue;
 use nicecooling_graph::model::{Connection, Graph, Kind as NodeKind, Node, StoredGraph};
@@ -233,4 +234,55 @@ fn every_tile_keeps_its_number_in_a_narrow_frame(cx: &mut TestAppContext) {
         }
         assert!(desk.is_inside("tile-11-2-text", "tile-11-2", 0.6), "{name}");
     }
+}
+
+/// The corners of the app inside a window that is tiled at these edges.
+fn corners(top: bool, right: bool, bottom: bool, left: bool) -> [f32; 4] {
+    let tiling = Tiling {
+        top,
+        right,
+        bottom,
+        left,
+    };
+    let corners = shell_corners(Decorations::Client { tiling });
+    [
+        corners.top_left,
+        corners.top_right,
+        corners.bottom_right,
+        corners.bottom_left,
+    ]
+    .map(f32::from)
+}
+
+#[test]
+fn a_corner_is_square_next_to_a_tiled_edge() {
+    let (on, off) = (true, false);
+    assert_eq!(corners(off, off, off, off), [14.; 4], "floating");
+    assert_eq!(corners(on, off, off, off), [0., 0., 14., 14.], "top");
+    assert_eq!(corners(off, on, off, off), [14., 0., 0., 14.], "right");
+    assert_eq!(corners(off, off, on, off), [14., 14., 0., 0.], "bottom");
+    assert_eq!(corners(off, off, off, on), [0., 14., 14., 0.], "left");
+    assert_eq!(corners(on, off, on, on), [0.; 4], "left half");
+    assert_eq!(corners(on, off, off, on), [0., 0., 14., 0.], "a quarter");
+    // GPUI gives a maximized and a fullscreen window as tiled at each edge.
+    assert_eq!(corners(on, on, on, on), [0.; 4], "maximized");
+    assert_eq!(shell_corners(Decorations::Server), Corners::default());
+}
+
+/// The frame of gpui-component takes its radius from the theme. The app is inside its border
+/// of 1 px.
+#[gpui::test]
+fn frame_has_the_radius_of_libadwaita_in_both_themes(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), vec![]);
+    for mode in [
+        gpui_component::ThemeMode::Light,
+        gpui_component::ThemeMode::Dark,
+    ] {
+        let radius = desk.visual.update(|window, cx| {
+            gpui_component::Theme::change(mode, Some(window), cx);
+            gpui_component::Theme::global(cx).window_radius
+        });
+        assert_eq!(radius, px(15.), "{mode:?}");
+    }
+    assert_eq!(corners(false, false, false, false)[0], 15. - 1.);
 }

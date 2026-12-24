@@ -6,9 +6,9 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, BoxShadow, Div, ElementId, FocusHandle, FontWeight, Global, Hsla,
-    KeyDownEvent, MouseDownEvent, Pixels, Point, SharedString, Stateful, Window, WindowId, canvas,
-    deferred, div, point, px, relative, rgba,
+    AnyElement, App, Bounds, BoxShadow, Corners, Decorations, Div, ElementId, FocusHandle,
+    FontWeight, Global, Hsla, KeyDownEvent, MouseDownEvent, Pixels, Point, SharedString, Stateful,
+    Window, WindowId, canvas, deferred, div, point, px, relative, rgba,
 };
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{Icon, Sizable as _, h_flex, v_flex};
@@ -17,7 +17,7 @@ use crate::icons::{NcIcon, icon, small_icon};
 use crate::model::Severity;
 use crate::screens::FeedbackLine;
 use crate::screens::leakshield::charts::shape_with;
-use crate::tokens::{Palette, font_features};
+use crate::tokens::{Palette, WINDOW_RADIUS, font_features};
 
 /// A tooltip with the tabular figures of the shell. A tooltip draws outside the shell root,
 /// so it does not inherit them.
@@ -660,6 +660,33 @@ fn shell_bounds(window: &Window, cx: &App) -> Bounds<Pixels> {
         .unwrap_or_else(|| Bounds::new(Point::default(), window.viewport_size()))
 }
 
+/// The corners of the app inside the frame that gpui-component draws. A clip of GPUI is a
+/// rectangle, so each layer with a ground that reaches a corner of the window takes them.
+///
+/// A corner is square next to a tiled edge. A maximized and a fullscreen window are tiled at
+/// each edge. The radius is the one of the window less its border of 1 px.
+pub fn shell_corners(decorations: Decorations) -> Corners<Pixels> {
+    let Decorations::Client { tiling } = decorations else {
+        return Corners::default();
+    };
+    let corner = |a: bool, b: bool| px(if a || b { 0. } else { WINDOW_RADIUS - 1. });
+    Corners {
+        top_left: corner(tiling.top, tiling.left),
+        top_right: corner(tiling.top, tiling.right),
+        bottom_right: corner(tiling.bottom, tiling.right),
+        bottom_left: corner(tiling.bottom, tiling.left),
+    }
+}
+
+/// Give a layer that fills the window the corners of the window.
+pub(crate) fn round_corners<E: Styled>(layer: E, corners: Corners<Pixels>) -> E {
+    layer
+        .rounded_tl(corners.top_left)
+        .rounded_tr(corners.top_right)
+        .rounded_br(corners.bottom_right)
+        .rounded_bl(corners.bottom_left)
+}
+
 /// The width of the window as the user sees it: without the shadow, with the border.
 pub fn window_width(window: &Window, cx: &App) -> f32 {
     let (shell, viewport) = (shell_bounds(window, cx), window.viewport_size());
@@ -1149,6 +1176,7 @@ impl RenderOnce for Scrim {
             .occlude()
             .debug_selector(|| "modal-scrim".to_owned())
             .child(self.dialog);
+        let scrim = round_corners(scrim, shell_corners(window.window_decorations()));
         gpui::anchored().position(shell.origin).child(scrim)
     }
 }
