@@ -538,7 +538,7 @@ impl ScreenView {
         self.settings_ui.open_delete();
         let count = cx
             .background_executor()
-            .spawn(async move { read_count(&path, |db| count_all(db)) });
+            .spawn(async move { read_count(&path, count_all) });
         cx.spawn(async move |this, cx| {
             let rows = count.await;
             let _ = this.update(cx, |this, cx| {
