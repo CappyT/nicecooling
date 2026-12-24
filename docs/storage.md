@@ -331,7 +331,7 @@ CREATE TABLE minutes (series INTEGER NOT NULL, t INTEGER NOT NULL,              
 ```
 
 - The app inserts one transaction every 10 s. It writes the `minutes` row of each complete minute in the same transaction.
-- The hourly prune deletes `samples` older than 48 hours and `minutes` older than 365 days.
+- The hourly prune deletes `samples` older than 48 hours and `minutes` older than 365 days. It searches the key of each series and does not read the whole table.
 - Each open sets `journal_size_limit` to 64 MiB. After a checkpoint SQLite cuts the WAL file to this size, so a large prune does not leave a large WAL file.
 - A gap is a time with no row. The views draw it as a break.
 - Estimate for 60 sensors: about 10 million `samples` rows, between 200 and 300 MB. Task 8.4 measures the real size.
