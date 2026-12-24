@@ -297,7 +297,20 @@ fn minimum_sizes_keep_the_value_in_en_it_de_fr(cx: &mut TestAppContext) {
         bar,
         chart,
         text(TextKind::Note, "PC 2", (7, 0), (1, 1)),
+        tile(Kind::Value, "derived_2", (8, 0), (2, 1)),
     ];
+    // The Tiles of 2 rows or more that show their limit.
+    let limit = over(400.);
+    let mut over_value = tile(Kind::Value, &pressure(), (2, 3), (2, 2));
+    over_value.alarm = limit;
+    let mut over_gauge = tile(Kind::Gauge, &pressure(), (4, 3), (2, 2));
+    (over_gauge.max, over_gauge.warning) = (450., limit);
+    let mut over_bar = tile(Kind::Bar, &pressure(), (6, 3), (2, 2));
+    (over_bar.max, over_bar.alarm) = (450., limit);
+    let mut over_chart = tile(Kind::Chart, &pressure(), (8, 3), (3, 2));
+    over_chart.alarm = limit;
+    let mut tiles = tiles;
+    tiles.extend([over_value, over_gauge, over_bar, over_chart]);
     for language in [
         Language::English,
         Language::Italian,
@@ -312,6 +325,24 @@ fn minimum_sizes_keep_the_value_in_en_it_de_fr(cx: &mut TestAppContext) {
             assert!(desk.is_inside(&value, name, 0.), "{language:?} {name}");
         }
         assert!(desk.is_inside("tile-7-0-text", "tile-7-0", 0.));
+        // Each of these texts has the width of its characters. Inside the padding of 12 px, no
+        // part of it is cut.
+        for (name, part) in [
+            ("tile-2-3", "caption"),
+            ("tile-4-3", "caption"),
+            ("tile-6-3", "caption"),
+            ("tile-8-3", "caption"),
+            ("tile-8-0", "not-found"),
+        ] {
+            let (caption, tile) = (desk.at(&format!("{name}-{part}")), desk.at(name));
+            // GPUI moves the edges to whole device pixels.
+            let room = gpui::px(11.4);
+            assert!(
+                caption.left() >= tile.left() + room && caption.right() <= tile.right() - room,
+                "{language:?} {name}: {caption:?} in {tile:?}"
+            );
+            assert!(caption.bottom() <= tile.bottom(), "{language:?} {name}");
+        }
     }
 }
 
