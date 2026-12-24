@@ -1,5 +1,7 @@
 //! The window of the Settings screen: one card for each group, one row for each setting.
 
+use std::path::Path;
+
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, Entity, Focusable as _, FontWeight, SharedString,
@@ -15,7 +17,7 @@ use crate::app::now_us;
 use crate::command::Command;
 use crate::graphs::channel::GraphCommand;
 use crate::history::HistoryDb;
-use crate::history::delete::count_older_than;
+use crate::history::delete::{count_all, count_older_than};
 use crate::i18n::Language;
 use crate::icons::{NcIcon, icon};
 use crate::screen_view::{InputKey, ScreenView, skeleton};
@@ -218,6 +220,35 @@ impl ScreenView {
         if let Some(dialog) = &model.history.recorded_dialog {
             content = content.child(self.recorded_dialog(dialog, p, window, cx));
         }
+        if let Some(delete) = &model.history.delete_dialog {
+            let notes = delete.notes_label.clone().map(|text| {
+                let view = view.clone();
+                h_flex()
+                    .gap(px(12.))
+                    .child(label(text).flex_1())
+                    .child(
+                        Switch::new("history-delete-notes")
+                            .checked(delete.notes)
+                            .on_click(move |on, _, cx| {
+                                let on = *on;
+                                view.update(cx, |this, cx| {
+                                    if let Some(delete) = &mut this.settings_ui.delete {
+                                        delete.notes = on;
+                                    }
+                                    cx.notify();
+                                })
+                            }),
+                    )
+                    .into_any_element()
+            });
+            content = content.child(delete_dialog(
+                &delete.dialog,
+                notes.into_iter().collect(),
+                act(&view, |this, _, _| this.settings_ui.delete = None),
+                act(&view, |this, _, cx| this.confirm_delete_history(cx)),
+                p,
+            ));
+        }
         if let Some(dialog) = &model.history.confirm {
             content = content.child(delete_dialog(
                 dialog,
@@ -298,6 +329,26 @@ impl ScreenView {
                 field_row(p)
                     .child(label(model.size_label.clone()).flex_1())
                     .child(div().flex_none().child(model.size.clone())),
+            )
+            .child(
+                field_row(p)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(model.delete_label.clone())
+                            .child(caption(model.delete_caption.clone(), p)),
+                    )
+                    .child(
+                        Self::small_button(
+                            "settings-delete-history",
+                            model.delete_button.clone(),
+                            None,
+                        )
+                        .danger()
+                        .disabled(!model.delete_enabled)
+                        .on_click(act(&view, |this, _, cx| this.open_delete_history(cx))),
+                    ),
             )
             .into_any_element()
     }
@@ -461,12 +512,7 @@ impl ScreenView {
             PeriodStep::Count(change) => {
                 let before = (now_us() / 1_000_000) as i64 - change.seconds() as i64;
                 let count = cx.background_executor().spawn(async move {
-                    match HistoryDb::open_reader(&path) {
-                        Ok(Some(db)) => count_older_than(&db, change.table(), before)
-                            .map_err(|error| error.to_string()),
-                        Ok(None) => Ok(0),
-                        Err(error) => Err(error.to_string()),
-                    }
+                    read_count(&path, |db| count_older_than(db, change.table(), before))
                 });
                 cx.spawn(async move |this, cx| {
                     let rows = count.await;
@@ -479,6 +525,36 @@ impl ScreenView {
                 })
                 .detach();
             }
+        }
+        cx.notify();
+    }
+
+    /// "Delete" of the whole history: open the dialog and count the rows.
+    pub fn open_delete_history(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.model.read(cx).history_path.clone() else {
+            return;
+        };
+        self.settings_ui.open_delete();
+        let count = cx
+            .background_executor()
+            .spawn(async move { read_count(&path, |db| count_all(db)) });
+        cx.spawn(async move |this, cx| {
+            let rows = count.await;
+            let _ = this.update(cx, |this, cx| {
+                this.settings_ui.history_counted(rows);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn confirm_delete_history(&mut self, cx: &mut Context<Self>) {
+        let Some(history) = self.model.read(cx).history.clone() else {
+            return;
+        };
+        if let Some(answer) = self.settings_ui.confirm_delete(&history) {
+            self.await_history(answer, cx);
         }
         cx.notify();
     }
@@ -804,6 +880,18 @@ impl ScreenView {
             cx.notify();
         });
         cx.notify();
+    }
+}
+
+/// Run a count of rows with the reader open. A store that is not there holds no row.
+pub(crate) fn read_count<T: Default>(
+    path: &Path,
+    count: impl FnOnce(&HistoryDb) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    match HistoryDb::open_reader(path) {
+        Ok(Some(db)) => count(&db).map_err(|error| error.to_string()),
+        Ok(None) => Ok(T::default()),
+        Err(error) => Err(error.to_string()),
     }
 }
 

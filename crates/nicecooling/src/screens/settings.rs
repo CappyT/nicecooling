@@ -8,7 +8,7 @@ use std::sync::mpsc::Receiver;
 use crate::app_settings::{HINT_APPINDICATOR, SettingsStore};
 use crate::graphs::secrets::PasswordEdit;
 use crate::history::HistoryDb;
-use crate::history::delete::{Table, disk_size};
+use crate::history::delete::{HistoryCount, Table, disk_size};
 use crate::history::prefs::{ESTIMATE_WARNING_BYTES, MinutePeriod, SamplePeriod};
 use crate::history::request::{HistoryHandle, HistoryReply, HistoryRequest};
 use crate::i18n::{Language, Locale};
@@ -751,9 +751,44 @@ pub struct SettingsUi {
     pub confirm: Option<PeriodConfirm>,
     /// The dialog "Recorded sensors" is open, with this text in its search.
     pub recorded: Option<String>,
+    pub delete: Option<HistoryDelete>,
+}
+
+/// The dialog "Delete the whole history".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryDelete {
+    pub rows: RowCount<HistoryCount>,
+    /// The switch "Also delete the Notes".
+    pub notes: bool,
 }
 
 impl SettingsUi {
+    /// "Delete" of the whole history opens its dialog. The caller then counts the rows.
+    pub fn open_delete(&mut self) {
+        self.delete = Some(HistoryDelete {
+            rows: RowCount::Counting,
+            notes: false,
+        });
+    }
+
+    pub fn history_counted(&mut self, rows: Result<HistoryCount, String>) {
+        if let Some(delete) = &mut self.delete {
+            delete.rows = match rows {
+                Ok(rows) => RowCount::Rows(rows),
+                Err(error) => RowCount::Failed(error),
+            };
+        }
+    }
+
+    /// The button "Delete history".
+    pub fn confirm_delete(&mut self, history: &HistoryHandle) -> Option<Receiver<HistoryReply>> {
+        let delete = self
+            .delete
+            .take_if(|delete| matches!(delete.rows, RowCount::Rows(_)))?;
+        let notes = delete.notes;
+        send(HistoryRequest::DeleteHistory { notes }, history)
+    }
+
     /// The user picks a period. A choice that can delete rows waits for their count.
     pub fn pick_period(&mut self, change: PeriodChange, history: &HistoryHandle) -> PeriodStep {
         let Some(StoreState::Open { sample, minute }) = self.store else {
@@ -863,8 +898,21 @@ pub struct HistoryCard {
     pub choose: String,
     pub size_label: String,
     pub size: String,
+    pub delete_label: String,
+    pub delete_caption: String,
+    pub delete_button: String,
+    pub delete_enabled: bool,
     pub confirm: Option<DeleteDialog>,
     pub recorded_dialog: Option<RecordedDialog>,
+    pub delete_dialog: Option<DeleteHistoryDialog>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeleteHistoryDialog {
+    pub dialog: DeleteDialog,
+    /// "Also delete the 12 Notes". `None` until the count is there.
+    pub notes_label: Option<String>,
+    pub notes: bool,
 }
 
 /// One sensor or Channel of the dialog "Recorded sensors".
@@ -1039,6 +1087,46 @@ fn period_dialog(locale: Locale, confirm: &PeriodConfirm) -> DeleteDialog {
     }
 }
 
+fn delete_history_dialog(locale: Locale, delete: &HistoryDelete) -> DeleteHistoryDialog {
+    let (text, notes_label) = match &delete.rows {
+        RowCount::Counting => (locale.tr("settings.history.counting"), None),
+        RowCount::Rows(rows) => {
+            let samples = rows_text(locale, "history.rows.samples", rows.samples, &[]);
+            let minutes = rows_text(locale, "history.rows.minutes", rows.minutes, &[]);
+            let series = rows_text(locale, "history.rows.series", rows.series as u64, &[]);
+            (
+                locale.fmt(
+                    "settings.history.delete_question",
+                    &[
+                        ("samples", &samples),
+                        ("minutes", &minutes),
+                        ("series", &series),
+                    ],
+                ),
+                Some(rows_text(
+                    locale,
+                    "settings.history.delete_notes",
+                    rows.notes,
+                    &[],
+                )),
+            )
+        }
+        RowCount::Failed(error) => (error.clone(), None),
+    };
+    DeleteHistoryDialog {
+        dialog: DeleteDialog {
+            title: locale.tr("settings.history.delete_all"),
+            text,
+            counting: delete.rows == RowCount::Counting,
+            confirm: locale.tr("settings.history.delete_history"),
+            enabled: matches!(delete.rows, RowCount::Rows(_)),
+            cancel: locale.tr("settings.history.cancel"),
+        },
+        notes_label,
+        notes: delete.notes,
+    }
+}
+
 fn history_card(input: &ScreenInput<'_>, store: &SettingsStore, ui: &SettingsUi) -> HistoryCard {
     let locale = input.locale;
     let (rows, known) = recorded_rows(input, store);
@@ -1086,6 +1174,17 @@ fn history_card(input: &ScreenInput<'_>, store: &SettingsStore, ui: &SettingsUi)
         size: ui
             .size
             .map_or_else(|| "--".to_owned(), |bytes| size_text(locale, bytes)),
+        delete_label: locale.tr("settings.history.delete_all"),
+        delete_caption: match ui.store {
+            Some(StoreState::NotOpen) => locale.tr("settings.history.not_open"),
+            _ => locale.tr("settings.history.delete_all_text"),
+        },
+        delete_button: locale.tr("settings.history.delete"),
+        delete_enabled: matches!(ui.store, Some(StoreState::Open { .. })),
+        delete_dialog: ui
+            .delete
+            .as_ref()
+            .map(|delete| delete_history_dialog(locale, delete)),
         confirm: ui
             .confirm
             .as_ref()

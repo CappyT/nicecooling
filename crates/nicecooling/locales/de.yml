@@ -607,6 +607,16 @@ history:
     extremes: "min %{min}, max %{max}"
   gap_not_recorded: "Keine Daten: nicht aufgezeichnet"
   not_recorded: Nicht aufgezeichnet
+  rows:
+    samples:
+      one: "%{count} Messwert"
+      other: "%{count} Messwerte"
+    minutes:
+      one: "%{count} Minutenzeile"
+      other: "%{count} Minutenzeilen"
+    series:
+      one: "%{count} Datenreihe"
+      other: "%{count} Datenreihen"
 profiles:
   list:
     title: Profile
@@ -1419,6 +1429,14 @@ settings:
     offline: Der Daemon ist offline. Die anderen Sensoren erscheinen, wenn er sich verbindet.
     recorded_note: Die gespeicherten Zeilen eines Sensors bleiben, wenn sein Schalter aus ist. Lösche sie im Bildschirm Verlauf.
     close: Schließen
+    delete_all: Gesamten Verlauf löschen
+    delete_all_text: Das löscht jeden Messwert und jede Minutenzeile. Die Ansichten bleiben.
+    delete: Löschen
+    delete_question: "%{samples} und %{minutes} von %{series} löschen? Das lässt sich nicht rückgängig machen."
+    delete_notes:
+      one: "Auch die %{count} Notiz löschen"
+      other: "Auch die %{count} Notizen löschen"
+    delete_history: Verlauf löschen
 first_run:
   title: nicecooling einrichten
   loop_name: Haupt-Loop

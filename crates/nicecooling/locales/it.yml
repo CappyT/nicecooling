@@ -607,6 +607,16 @@ history:
     extremes: "min %{min}, max %{max}"
   gap_not_recorded: "Nessun dato: non registrato"
   not_recorded: Non registrato
+  rows:
+    samples:
+      one: "%{count} campione"
+      other: "%{count} campioni"
+    minutes:
+      one: "%{count} riga al minuto"
+      other: "%{count} righe al minuto"
+    series:
+      one: "%{count} serie"
+      other: "%{count} serie"
 profiles:
   list:
     title: Profili
@@ -1419,6 +1429,14 @@ settings:
     offline: Il demone è offline. Gli altri sensori compaiono quando si connette.
     recorded_note: Le righe salvate di un sensore restano quando spegni il suo interruttore. Eliminale nella schermata Cronologia.
     close: Chiudi
+    delete_all: Elimina tutta la cronologia
+    delete_all_text: Elimina ogni campione e ogni riga al minuto. Le Viste restano.
+    delete: Elimina
+    delete_question: "Eliminare %{samples} e %{minutes} di %{series}? Non puoi annullare questa operazione."
+    delete_notes:
+      one: "Elimina anche %{count} Nota"
+      other: "Elimina anche le %{count} Note"
+    delete_history: Elimina la cronologia
 first_run:
   title: Configura nicecooling
   loop_name: Loop principale

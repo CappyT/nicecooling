@@ -607,6 +607,16 @@ history:
     extremes: "min %{min}, max %{max}"
   gap_not_recorded: "No data: not recorded"
   not_recorded: Not recorded
+  rows:
+    samples:
+      one: "%{count} sample"
+      other: "%{count} samples"
+    minutes:
+      one: "%{count} minute row"
+      other: "%{count} minute rows"
+    series:
+      one: "%{count} series"
+      other: "%{count} series"
 profiles:
   list:
     title: Profiles
@@ -1419,6 +1429,14 @@ settings:
     offline: The daemon is offline. The other sensors show when it connects.
     recorded_note: The stored rows of a sensor stay when its switch goes off. Delete them in the History screen.
     close: Close
+    delete_all: Delete the whole history
+    delete_all_text: It deletes every sample and every minute row. The Views stay.
+    delete: Delete
+    delete_question: "Delete %{samples} and %{minutes} of %{series}? You cannot undo this."
+    delete_notes:
+      one: "Also delete the %{count} Note"
+      other: "Also delete the %{count} Notes"
+    delete_history: Delete history
 first_run:
   title: Set up nicecooling
   loop_name: Main loop

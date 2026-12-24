@@ -10,6 +10,7 @@ use nicecooling::app_settings::{
 };
 use nicecooling::autostart;
 use nicecooling::graphs::secrets::Secrets;
+use nicecooling::history::delete::HistoryCount;
 use nicecooling::history::prefs::{MinutePeriod, SamplePeriod};
 use nicecooling::history::request::HistoryHandle;
 use nicecooling::history::service::{HistoryService, StepInput};
@@ -19,10 +20,10 @@ use nicecooling::model::{AppState, BoardInfo, Link};
 use nicecooling::mqtt::client::{FailureClass, MqttFailure, MqttHandle, MqttStatus};
 use nicecooling::screens::format::size_text;
 use nicecooling::screens::settings::{
-    APP_VERSION, BrokerState, Change, ConnectionKind, HistoryCard, NetworkCard, NetworkChange,
-    NetworkError, NetworkField, NetworkRow, NetworkUi, PASSWORD_DOTS, PeriodChange, PeriodStep,
-    RowCount, STATE_DIRECTORY, SettingsModel, SettingsUi, StoreState, SwitchKey, apply,
-    broker_config, change_network, read_store, set_recorded,
+    APP_VERSION, BrokerState, Change, ConnectionKind, DeleteHistoryDialog, HistoryCard,
+    NetworkCard, NetworkChange, NetworkError, NetworkField, NetworkRow, NetworkUi, PASSWORD_DOTS,
+    PeriodChange, PeriodStep, RowCount, STATE_DIRECTORY, SettingsModel, SettingsUi, StoreState,
+    SwitchKey, apply, broker_config, change_network, read_store, set_recorded,
 };
 use nicecooling::screens::{Feedback, ScreenInput};
 use nicecooling::smtp::settings::SmtpSecurity;
@@ -1768,4 +1769,123 @@ fn recorded_dialog_says_that_the_rows_stay() {
         "The stored rows of a sensor stay when its switch goes off. \
          Delete them in the History screen."
     );
+}
+
+/// The store of the scenario: 62 series and 12 Notes.
+const WHOLE: HistoryCount = HistoryCount {
+    samples: 10_368_000,
+    minutes: 525_600,
+    series: 62,
+    notes: 12,
+};
+
+fn delete_dialog_of(ui: &SettingsUi) -> DeleteHistoryDialog {
+    card_of(ui).delete_dialog.expect("the dialog")
+}
+
+#[test]
+fn delete_history_dialog_names_the_three_counts() {
+    let mut ui = default_store();
+    let card = card_of(&ui);
+    assert_eq!(card.delete_label, "Delete the whole history");
+    assert_eq!(
+        card.delete_caption,
+        "It deletes every sample and every minute row. The Views stay."
+    );
+    assert!(card.delete_enabled && card.delete_dialog.is_none());
+    ui.open_delete();
+    ui.history_counted(Ok(WHOLE));
+    let dialog = delete_dialog_of(&ui).dialog;
+    assert_eq!(
+        plain(&dialog.text),
+        "Delete 10 368 000 samples and 525 600 minute rows of 62 series? You cannot undo this."
+    );
+    assert_eq!(dialog.confirm, "Delete history");
+    assert_eq!(dialog.cancel, "Cancel");
+    assert!(dialog.enabled);
+    let card = card_of(&not_open());
+    assert!(!card.delete_enabled);
+    assert_eq!(card.delete_caption, "The history database is not open.");
+}
+
+#[test]
+fn notes_switch_is_off_and_reads_12_notes() {
+    let mut ui = default_store();
+    ui.open_delete();
+    ui.history_counted(Ok(WHOLE));
+    let dialog = delete_dialog_of(&ui);
+    assert_eq!(
+        dialog.notes_label.as_deref(),
+        Some("Also delete the 12 Notes")
+    );
+    assert!(!dialog.notes);
+}
+
+#[test]
+fn delete_history_is_off_while_counting() {
+    let handle = HistoryHandle::channel().0;
+    let mut ui = default_store();
+    ui.open_delete();
+    let dialog = delete_dialog_of(&ui);
+    assert!(dialog.dialog.counting && !dialog.dialog.enabled);
+    assert_eq!(dialog.dialog.text, "Counting the rows.");
+    assert_eq!(dialog.notes_label, None);
+    assert!(ui.confirm_delete(&handle).is_none());
+    assert!(ui.delete.is_some() && !handle.busy());
+    // A count that fails keeps the button off and shows the error.
+    ui.history_counted(Err("disk I/O error".into()));
+    let dialog = delete_dialog_of(&ui).dialog;
+    assert_eq!(dialog.text, "disk I/O error");
+    assert!(!dialog.enabled);
+}
+
+fn note_count(path: &std::path::Path) -> i64 {
+    let db = HistoryDb::open_reader(path).unwrap().unwrap();
+    db.connection()
+        .query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
+        .unwrap()
+}
+
+/// A history with one Sample and one Note.
+fn history_with_a_note() -> History {
+    let history = History::new();
+    let mut db = HistoryDb::open(&history.path()).unwrap();
+    db.write_batch(&[sample(now_s() - 60)], &[]).unwrap();
+    db.connection()
+        .execute_batch("INSERT INTO notes (t, text) VALUES (1, 'pump')")
+        .unwrap();
+    history
+}
+
+#[test]
+fn delete_history_sends_the_request_with_the_switch() {
+    for notes in [false, true] {
+        let mut history = history_with_a_note();
+        let mut ui = default_store();
+        ui.open_delete();
+        ui.history_counted(Ok(WHOLE));
+        ui.delete.as_mut().unwrap().notes = notes;
+        let answer = ui.confirm_delete(&history.handle).expect("a request");
+        assert!(history.handle.busy() && ui.delete.is_none());
+        history.step();
+        let done = answer.try_recv().unwrap().unwrap();
+        assert_eq!((done.samples, done.notes), (1, u64::from(notes)));
+        assert_eq!(note_count(&history.path()), i64::from(!notes));
+    }
+}
+
+#[test]
+fn delete_history_cancel_sends_nothing() {
+    let mut history = history_with_a_note();
+    let mut ui = default_store();
+    ui.open_delete();
+    ui.delete = None;
+    // The count ends after "Cancel".
+    ui.history_counted(Ok(WHOLE));
+    assert_eq!(ui.delete, None);
+    assert!(ui.confirm_delete(&history.handle).is_none());
+    assert!(!history.handle.busy());
+    history.step();
+    let db = HistoryDb::open_reader(&history.path()).unwrap().unwrap();
+    assert_eq!(db.count("samples").unwrap(), 1);
 }

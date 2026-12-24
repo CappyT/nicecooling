@@ -607,6 +607,16 @@ history:
     extremes: "min %{min}, max %{max}"
   gap_not_recorded: "Aucune donnée : non enregistré"
   not_recorded: Non enregistré
+  rows:
+    samples:
+      one: "%{count} échantillon"
+      other: "%{count} échantillons"
+    minutes:
+      one: "%{count} ligne par minute"
+      other: "%{count} lignes par minute"
+    series:
+      one: "%{count} série"
+      other: "%{count} séries"
 profiles:
   list:
     title: Profils
@@ -1419,6 +1429,14 @@ settings:
     offline: Le démon est hors ligne. Les autres capteurs apparaissent quand il se connecte.
     recorded_note: Les lignes enregistrées d'un capteur restent quand son interrupteur est désactivé. Supprimez-les dans l'écran Historique.
     close: Fermer
+    delete_all: Supprimer tout l'historique
+    delete_all_text: Cela supprime chaque échantillon et chaque ligne par minute. Les Vues restent.
+    delete: Supprimer
+    delete_question: "Supprimer %{samples} et %{minutes} de %{series} ? Vous ne pouvez pas annuler cette action."
+    delete_notes:
+      one: "Supprimer aussi %{count} Note"
+      other: "Supprimer aussi les %{count} Notes"
+    delete_history: Supprimer l'historique
 first_run:
   title: Configurer nicecooling
   loop_name: Loop principal
