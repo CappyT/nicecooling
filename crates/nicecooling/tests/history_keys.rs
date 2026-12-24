@@ -301,11 +301,29 @@ fn popovers_of_the_chart_stay_in_the_window(cx: &mut TestAppContext) {
     assert!(desk.find("modal-dialog").is_some());
 }
 
-/// The number of the messages over the window.
-fn messages(desk: &mut Desk) -> usize {
-    use gpui_component::WindowExt as _;
-    desk.visual
-        .update(|window, cx| window.notifications(cx).len())
+/// Open the next window of the app, as the tray does, and count the messages that it shows.
+fn messages_of_the_next_window(rig: &Rig, cx: &mut TestAppContext) -> usize {
+    use gpui::AppContext as _;
+    use gpui_component::{Root, WindowExt as _};
+    let model = rig.desk.model.clone();
+    let (commands, _inbox) = tokio::sync::mpsc::unbounded_channel();
+    let window = cx.update(|cx| {
+        cx.open_window(gpui::WindowOptions::default(), |window, cx| {
+            let shell =
+                cx.new(|cx| nicecooling::shell_view::ShellView::new(model, commands, window, cx));
+            cx.new(|cx| Root::new(shell, window, cx))
+        })
+        .expect("a window")
+    });
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
+    for _ in 0..2 {
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.run_until_parked();
+    }
+    let count = visual.update(|window, cx| window.notifications(cx).len());
+    visual.update(|window, _| window.remove_window());
+    visual.run_until_parked();
+    count
 }
 
 #[gpui::test]
@@ -325,11 +343,14 @@ fn export_goes_on_while_the_window_is_closed(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(file.exists());
     assert_eq!(rig.desk.model.read_with(cx, |app, _| app.notices.len()), 1);
-    rig.desk.open_again(cx);
-    assert_eq!(messages(&mut rig.desk), 1);
+    assert_eq!(messages_of_the_next_window(&rig, cx), 1);
     assert_eq!(rig.desk.model.read_with(cx, |app, _| app.notices.len()), 0);
 
     // So does the message of a failure.
+    rig.desk.open_again(cx);
+    rig.desk
+        .view(|view, _| view.history_ui().selected = SENSORS.map(str::to_owned).to_vec());
+    rig.desk.draw();
     let bad = rig.dir.path().join("none/out.csv");
     start(&mut rig, cx, bad);
     rig.desk.visual.update(|window, _| window.remove_window());
@@ -340,8 +361,7 @@ fn export_goes_on_while_the_window_is_closed(cx: &mut TestAppContext) {
         .read_with(cx, |app, _| app.notices[0].clone());
     assert_eq!(notice.title, "The file cannot be written");
     assert!(notice.failure);
-    rig.desk.open_again(cx);
-    assert_eq!(messages(&mut rig.desk), 1);
+    assert_eq!(messages_of_the_next_window(&rig, cx), 1);
 }
 
 #[gpui::test]
@@ -365,10 +385,26 @@ fn new_window_shows_the_export_and_cancels_it(cx: &mut TestAppContext) {
     rig.desk
         .visual
         .update(|window, cx| window.draw(cx).clear(cx));
-    let button = rig.desk.at("history-export-stop").center();
-    rig.desk
-        .visual
-        .simulate_click(button, gpui::Modifiers::none());
+    let position = rig.desk.at("history-export-stop").center();
+    // `simulate_click` runs the waiting tasks after the press, and the export with them.
+    rig.desk.visual.update(|window, cx| {
+        use gpui::InputEvent as _;
+        let button = gpui::MouseButton::Left;
+        let press = gpui::MouseDownEvent {
+            position,
+            button,
+            click_count: 1,
+            ..Default::default()
+        };
+        let release = gpui::MouseUpEvent {
+            position,
+            button,
+            click_count: 1,
+            ..Default::default()
+        };
+        window.dispatch_event(press.to_platform_input(), cx);
+        window.dispatch_event(release.to_platform_input(), cx);
+    });
     cx.run_until_parked();
     assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
     assert!(!file.exists());
@@ -422,6 +458,8 @@ fn swatch_wins_over_a_typed_color_and_a_close_keeps_it(cx: &mut TestAppContext) 
     let mut rig = Rig::open(cx, "style-typed", Language::English);
     let desk = &mut rig.desk;
     let mark = "color-mark-nct6798_temp1";
+    // The popover has room under its mark.
+    desk.resize(1100., 1100.);
     let color = |desk: &mut Desk| {
         desk.view(|view, _| String::from(view.history_ui().color_of("nct6798_temp1")))
     };
@@ -475,11 +513,18 @@ fn chart_keys_work_after_a_view_load_and_after_show(cx: &mut TestAppContext) {
     rig.chart_has_the_keys("a View load");
 
     let t = now - 30 * 24 * 3600;
-    HistoryDb::open(&rig.dir.path().join("history.db"))
-        .unwrap()
-        .connection()
+    let mut db = HistoryDb::open(&rig.dir.path().join("history.db")).unwrap();
+    let old = [t - 60, t].map(|t| SampleRow {
+        sensor: SENSORS[0].into(),
+        unit: "degC".into(),
+        t,
+        value: Some(30.0),
+    });
+    db.write_batch(&old, &[]).unwrap();
+    db.connection()
         .execute("INSERT INTO notes (t, text) VALUES (?1, 'old')", [t])
         .unwrap();
+    drop(db);
     rig.desk.view(|view, _| view.history_ui().reset_zoom());
     rig.desk.draw();
     rig.desk.click("history-chart-menu");
@@ -539,6 +584,7 @@ fn drawn_controls_work_with_the_keyboard(cx: &mut TestAppContext) {
         .connection()
         .execute("INSERT INTO notes (t, text) VALUES (?1, 'pump')", [t])
         .unwrap();
+    rig.desk.resize(1100., 1100.);
     // A small change of the window starts a new read.
     rig.desk
         .view(|view, _| view.history_ui().zoom_to(t - 299, t + 300));
@@ -564,15 +610,15 @@ fn drawn_controls_work_with_the_keyboard(cx: &mut TestAppContext) {
         panic!("Tab does not reach {name}");
     }
     tab_to(desk, "note-0-1");
-    desk.keys("enter");
+    desk.press("enter");
     let open = desk.view(|view, _| view.tools_ui().note.take());
     assert_eq!(open.map(|note| note.text), Some("pump".to_owned()));
     desk.draw();
     tab_to(desk, mark);
-    desk.keys("space");
+    desk.press("space");
     assert!(desk.find("style-popover").is_some());
     tab_to(desk, "swatch-s4");
-    desk.keys("enter");
+    desk.press("enter");
     let color = desk.view(|view, _| view.history_ui().color_of("nct6798_temp1"));
     assert_eq!(String::from(color), "s4");
 }

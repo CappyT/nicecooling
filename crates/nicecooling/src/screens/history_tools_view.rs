@@ -5,10 +5,11 @@ use std::sync::atomic::Ordering;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Div, Focusable as _, FontWeight, SharedString, Window, deferred, div,
-    px, relative,
+    AnyElement, App, Context, Div, Entity, Focusable as _, FontWeight, SharedString, Window,
+    deferred, div, px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::InputState;
 use gpui_component::progress::Progress;
 use gpui_component::switch::Switch;
 use gpui_component::{Disableable as _, h_flex, v_flex};
@@ -229,6 +230,13 @@ impl ScreenView {
         }
     }
 
+    /// Give the focus to the input of a dialog that opens. The scrim takes the focus in this frame,
+    /// so the input gets it after the frame.
+    fn focus_after_open(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+        let focus = input.read(cx).focus_handle(cx);
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
+    }
+
     fn view_modal(
         &mut self,
         dialog: &ViewDialogModel,
@@ -242,8 +250,7 @@ impl ScreenView {
             let input = self.input(InputKey::ViewName, value, "", window, cx);
             if self.focus_input == Some(InputKey::ViewName) {
                 self.focus_input = None;
-                let focus = input.read(cx).focus_handle(cx);
-                window.focus(&focus, cx);
+                Self::focus_after_open(&input, window, cx);
             }
             body.push(
                 v_flex()
@@ -407,8 +414,7 @@ impl ScreenView {
         let input = self.input(InputKey::NoteText, &dialog.text, "", window, cx);
         if self.focus_input == Some(InputKey::NoteText) {
             self.focus_input = None;
-            let focus = input.read(cx).focus_handle(cx);
-            window.focus(&focus, cx);
+            Self::focus_after_open(&input, window, cx);
         }
         let body = vec![
             div().child(dialog.time.clone()).into_any_element(),
@@ -1224,19 +1230,13 @@ impl ScreenView {
     }
 
     /// The chart takes the focus when it first draws, and again when the last menu or dialog
-    /// closed: its keys then work with no click. A chart that still loads takes it later. An input
-    /// keeps the focus.
+    /// closed: its keys then work with no click. A chart that still loads takes it later. Every
+    /// input of the screen is in a menu or a dialog, so no input loses the focus.
     pub(crate) fn give_focus_to_chart(&mut self, chart: bool, window: &mut Window, cx: &mut App) {
         if self.history_overlay() {
             self.chart_waits_for_focus = true;
         } else if chart && std::mem::take(&mut self.chart_waits_for_focus) {
-            let typing = self
-                .inputs
-                .values()
-                .any(|input| input.read(cx).focus_handle(cx).is_focused(window));
-            if !typing {
-                self.focus_chart(window, cx);
-            }
+            self.focus_chart(window, cx);
         }
     }
 
