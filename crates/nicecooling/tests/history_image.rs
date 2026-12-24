@@ -387,3 +387,15 @@ fn image_write_error_removes_the_part_file() {
     assert!(write(&dir.join("none/out.png"), b"png").is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn svg_cuts_the_corners_of_a_series() {
+    let svg = document(&selecting(&FOUR));
+    let series = lines(&svg, "class=\"series\"");
+    assert!(!series.is_empty());
+    assert!(
+        series
+            .iter()
+            .all(|line| line.contains("stroke-linejoin=\"bevel\""))
+    );
+}

@@ -181,12 +181,17 @@ impl Svg<'_> {
                     Ink::Alarm | Ink::Warning => "marker",
                     Ink::Grid | Ink::Axis => "axis",
                 };
+                // A pointed corner of a sharp peak goes past the value, as in `paint::trace`.
+                let join = match ink {
+                    Ink::Series(_) => "bevel",
+                    _ => "miter",
+                };
                 let dash = dash.map_or_else(String::new, |(on, off)| {
                     format!(r#" stroke-dasharray="{on} {off}""#)
                 });
                 let color = ink_paint("stroke", *ink, 1.0, self.p);
                 self.line(format_args!(
-                    r#"<polyline class="{class}" points="{}" fill="none" stroke-width="{width}"{dash} {color}/>"#,
+                    r#"<polyline class="{class}" points="{}" fill="none" stroke-width="{width}" stroke-linejoin="{join}"{dash} {color}/>"#,
                     places(points)
                 ));
             }
