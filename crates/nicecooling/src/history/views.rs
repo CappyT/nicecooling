@@ -348,7 +348,11 @@ impl ViewStore {
             if self.problem.is_some() {
                 let mut copy = path.as_os_str().to_owned();
                 copy.push(".bad");
-                std::fs::copy(path, copy)?;
+                match std::fs::copy(path, copy) {
+                    // The user moved the damaged file away: nothing is lost.
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    result => drop(result?),
+                }
             }
             write_atomic(path, text.as_bytes(), 0o666)?;
         }

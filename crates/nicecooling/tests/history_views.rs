@@ -343,3 +343,15 @@ fn hue_55_with_saturation_40_is_red_or_amber() {
     assert!(!custom("#A8A148").is_red_or_amber(), "hue above 55");
     assert!(!custom("#A8A049").is_red_or_amber(), "saturation below 40%");
 }
+
+#[test]
+fn save_works_after_the_user_removed_the_damaged_file() {
+    let dir = Dir::new();
+    std::fs::write(dir.file(), DAMAGED).unwrap();
+    let mut store = dir.store();
+    std::fs::remove_file(dir.file()).unwrap();
+    store.add(view("New")).unwrap();
+    assert_eq!(store.problem(), None);
+    assert_eq!(names(&dir.store()), ["New"]);
+    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+}
