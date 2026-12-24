@@ -617,6 +617,28 @@ history:
     series:
       one: "%{count} Datenreihe"
       other: "%{count} Datenreihen"
+  chart: Diagramm
+  cancel: Abbrechen
+  from_to: "%{from} bis %{to}"
+  not_open: Die Verlaufsdatenbank ist nicht geöffnet.
+  select_to_export: Wähle Sensoren für den Export.
+  file_error: Die Datei kann nicht geschrieben werden
+  export:
+    title: Als CSV exportieren
+    range: Bereich
+    series: Datenreihen
+    data: Daten
+    samples: 1-s-Messwerte
+    minutes: Minutenzeilen
+    min_max: Minimum und Maximum
+    estimate:
+      one: "Bis zu %{count} Zeile, etwa %{size}"
+      other: "Bis zu %{count} Zeilen, etwa %{size}"
+    export: Exportieren
+    running: CSV-Export läuft
+    done:
+      one: "%{count} Zeile exportiert"
+      other: "%{count} Zeilen exportiert"
 profiles:
   list:
     title: Profile

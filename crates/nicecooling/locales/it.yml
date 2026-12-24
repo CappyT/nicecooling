@@ -617,6 +617,28 @@ history:
     series:
       one: "%{count} serie"
       other: "%{count} serie"
+  chart: Grafico
+  cancel: Annulla
+  from_to: "da %{from} a %{to}"
+  not_open: Il database della cronologia non è aperto.
+  select_to_export: Seleziona i sensori da esportare.
+  file_error: Il file non può essere scritto
+  export:
+    title: Esporta in CSV
+    range: Intervallo
+    series: Serie
+    data: Dati
+    samples: Campioni da 1 s
+    minutes: Righe al minuto
+    min_max: Minimo e massimo
+    estimate:
+      one: "Fino a %{count} riga, circa %{size}"
+      other: "Fino a %{count} righe, circa %{size}"
+    export: Esporta
+    running: Esportazione in CSV
+    done:
+      one: "Esportata %{count} riga"
+      other: "Esportate %{count} righe"
 profiles:
   list:
     title: Profili

@@ -617,6 +617,28 @@ history:
     series:
       one: "%{count} series"
       other: "%{count} series"
+  chart: Chart
+  cancel: Cancel
+  from_to: "%{from} to %{to}"
+  not_open: The history database is not open.
+  select_to_export: Select sensors to export.
+  file_error: The file cannot be written
+  export:
+    title: Export to CSV
+    range: Range
+    series: Series
+    data: Data
+    samples: 1 s samples
+    minutes: 1 minute rows
+    min_max: Minimum and maximum
+    estimate:
+      one: "Up to %{count} row, about %{size}"
+      other: "Up to %{count} rows, about %{size}"
+    export: Export
+    running: Exporting to CSV
+    done:
+      one: "Exported %{count} row"
+      other: "Exported %{count} rows"
 profiles:
   list:
     title: Profiles

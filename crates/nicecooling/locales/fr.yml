@@ -617,6 +617,28 @@ history:
     series:
       one: "%{count} série"
       other: "%{count} séries"
+  chart: Graphique
+  cancel: Annuler
+  from_to: "du %{from} au %{to}"
+  not_open: La base de données de l'historique n'est pas ouverte.
+  select_to_export: Sélectionnez des capteurs à exporter.
+  file_error: Le fichier ne peut pas être écrit
+  export:
+    title: Exporter en CSV
+    range: Plage
+    series: Séries
+    data: Données
+    samples: Échantillons de 1 s
+    minutes: Lignes par minute
+    min_max: Minimum et maximum
+    estimate:
+      one: "Jusqu'à %{count} ligne, environ %{size}"
+      other: "Jusqu'à %{count} lignes, environ %{size}"
+    export: Exporter
+    running: Export en CSV
+    done:
+      one: "%{count} ligne exportée"
+      other: "%{count} lignes exportées"
 profiles:
   list:
     title: Profils

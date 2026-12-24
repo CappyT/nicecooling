@@ -1,6 +1,6 @@
 //! The text of a CSV export. It has no setting and does not depend on a language.
 
-use chrono::{FixedOffset, TimeZone as _};
+use chrono::{FixedOffset, Local, TimeZone as _};
 
 /// One Series of an export: a column of the file, or three with the minimum and the maximum.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +64,14 @@ pub(super) fn local(t: i64, offset: &dyn Fn(i64) -> i32, pattern: &str) -> Strin
     FixedOffset::east_opt(offset(t))
         .and_then(|zone| zone.timestamp_opt(t, 0).single())
         .map_or_else(String::new, |time| time.format(pattern).to_string())
+}
+
+/// The seconds that the time zone of the system is east of UTC at a Unix time.
+pub fn system_offset(t: i64) -> i32 {
+    Local
+        .timestamp_opt(t, 0)
+        .single()
+        .map_or(0, |time| time.offset().local_minus_utc())
 }
 
 /// "2026-11-25T17:13:05+01:00".

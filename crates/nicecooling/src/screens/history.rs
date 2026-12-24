@@ -559,7 +559,7 @@ impl HistoryModel {
     }
 }
 
-fn name_of(state: &AppState, id: &str) -> String {
+pub(super) fn name_of(state: &AppState, id: &str) -> String {
     state
         .snapshot
         .sensors
@@ -569,7 +569,7 @@ fn name_of(state: &AppState, id: &str) -> String {
         .unwrap_or_else(|| id.to_owned())
 }
 
-fn unit_of(state: &AppState, id: &str) -> Option<String> {
+pub(super) fn unit_of(state: &AppState, id: &str) -> Option<String> {
     state
         .snapshot
         .sensors

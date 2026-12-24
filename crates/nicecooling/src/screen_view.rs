@@ -31,6 +31,7 @@ use crate::screens::dashboards::DashboardsUi;
 use crate::screens::first_run::FirstRunUi;
 use crate::screens::graphs::GraphsUi;
 use crate::screens::history::{ChartData, HistoryUi};
+use crate::screens::history_tools::ToolsUi;
 use crate::screens::leakshield::LeakshieldUi;
 use crate::screens::loops::LoopsUi;
 use crate::screens::profiles::ProfilesUi;
@@ -149,6 +150,8 @@ pub struct ScreenView {
     pub(crate) channels: ChannelsUi,
     pub(crate) loops: LoopsUi,
     pub(crate) history: HistoryUi,
+    /// The menu "Chart" of the History screen and its dialogs.
+    pub(crate) tools: ToolsUi,
     pub(crate) profiles: ProfilesUi,
     pub(crate) graphs: GraphsUi,
     /// The question of "Delete" or "Remove" showed in the last frame.
@@ -270,6 +273,7 @@ impl ScreenView {
             channels: ChannelsUi::default(),
             loops: LoopsUi::default(),
             history: HistoryUi::default(),
+            tools: ToolsUi::default(),
             profiles: ProfilesUi::default(),
             graphs,
             graphs_dialog_shown: false,
@@ -352,6 +356,21 @@ impl ScreenView {
     pub fn toggle_history_sensor(&mut self, sensor: &str) {
         self.history.toggle_sensor(sensor);
         self.history_cache = None;
+    }
+
+    /// What the user changed on the History screen.
+    pub fn history_ui(&mut self) -> &mut HistoryUi {
+        &mut self.history
+    }
+
+    /// The menu "Chart" and its open dialog.
+    pub fn tools_ui(&mut self) -> &mut ToolsUi {
+        &mut self.tools
+    }
+
+    /// The messages that wait for the next frame.
+    pub fn notices(&self) -> &[Notice] {
+        &self.notices
     }
 
     /// Write the hidden sensors to the settings file.
@@ -729,6 +748,8 @@ impl ScreenView {
         if self.last_page.as_ref() != Some(&page) {
             if page == Page::Settings {
                 self.settings_ui = SettingsUi::default();
+            }
+            if matches!(page, Page::Settings | Page::History) {
                 self.read_history_store(cx);
             }
             self.last_page = Some(page.clone());

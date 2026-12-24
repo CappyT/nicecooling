@@ -29,6 +29,14 @@ pub struct Request<'a> {
     pub min_max: bool,
 }
 
+impl Request<'_> {
+    /// The range, cut at the present time.
+    fn cut(&self) -> (i64, i64) {
+        let (from, to) = self.range;
+        (from, to.min(self.now).max(from))
+    }
+}
+
 /// What the export writes, and what its dialog shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -47,10 +55,19 @@ pub struct Plan {
 }
 
 pub fn plan(db: &HistoryDb, request: &Request<'_>) -> rusqlite::Result<Plan> {
-    let from = request.range.0;
-    let to = request.range.1.min(request.now).max(from);
+    Ok(plan_with(holds_samples(db, request)?, request))
+}
+
+/// Whether the store holds the Samples of the request.
+pub fn holds_samples(db: &HistoryDb, request: &Request<'_>) -> rusqlite::Result<bool> {
+    let (from, to) = request.cut();
     let sensors: Vec<String> = request.columns.iter().map(|c| c.sensor.clone()).collect();
-    let can_choose = data_kind(db, &sensors, from, to)? == Resolution::Samples;
+    Ok(data_kind(db, &sensors, from, to)? == Resolution::Samples)
+}
+
+/// `plan` with the answer of `holds_samples`.
+pub fn plan_with(can_choose: bool, request: &Request<'_>) -> Plan {
+    let (from, to) = request.cut();
     let kind = if can_choose {
         request.kind.unwrap_or(Resolution::Samples)
     } else {
@@ -63,7 +80,7 @@ pub fn plan(db: &HistoryDb, request: &Request<'_>) -> rusqlite::Result<Plan> {
     let rows = ((to - from) / step) as u64 + 1;
     let values = request.columns.len() as u64 * if min_max { 3 } else { 1 };
     let bytes = rows * (ROW_BYTES + VALUE_BYTES * values);
-    Ok(Plan {
+    Plan {
         range: (from, to),
         kind,
         can_choose,
@@ -71,7 +88,7 @@ pub fn plan(db: &HistoryDb, request: &Request<'_>) -> rusqlite::Result<Plan> {
         rows,
         bytes,
         large: bytes > LARGE_EXPORT_BYTES,
-    })
+    }
 }
 
 /// "nicecooling-history-20261124T171305-20261125T171305.csv".

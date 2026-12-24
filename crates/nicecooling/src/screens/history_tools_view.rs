@@ -1,0 +1,401 @@
+//! The window of the menu "Chart" and its dialogs.
+
+use std::fs::File;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, px};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::progress::Progress;
+use gpui_component::switch::Switch;
+use gpui_component::{Disableable as _, h_flex, v_flex};
+
+use crate::app::now_us;
+use crate::history::HistoryDb;
+use crate::history::csv::system_offset;
+use crate::history::export::{Export, ExportError, holds_samples, proposed_name};
+use crate::icons::{NcIcon, icon};
+use crate::screen_view::ScreenView;
+use crate::screens::controls::act;
+use crate::screens::history_tools::{
+    ChartCommand, ExportDialog, ExportRunning, ExportUi, chart_menu, export_dialog, export_notice,
+    export_row, shown_columns,
+};
+use crate::screens::settings::StoreState;
+use crate::screens::settings_view::read_count;
+use crate::screens::ui::{caption, label, modal, popover, seg, seg_item, with_menu};
+use crate::tokens::Palette;
+
+/// The time between two looks at the progress of an export.
+const PROGRESS_POLL: Duration = Duration::from_millis(100);
+
+/// A command of a menu. A command that is off shows its reason under its name.
+pub(crate) fn menu_item(
+    id: impl Into<SharedString>,
+    name: impl Into<SharedString>,
+    reason: Option<String>,
+    p: &Palette,
+) -> Button {
+    let name: SharedString = name.into();
+    let off = reason.is_some();
+    Button::new(id.into())
+        .accessibility_label(name.clone())
+        .ghost()
+        .w_full()
+        .h_auto()
+        .min_h(px(30.))
+        .px(px(10.))
+        .py(px(4.))
+        .disabled(off)
+        .child(
+            v_flex()
+                .w_full()
+                .items_start()
+                .child(name)
+                .children(reason.map(|text| caption(text, p))),
+        )
+}
+
+/// A line of a dialog: the name at the left, the control at the right.
+pub(crate) fn dialog_row(name: impl Into<SharedString>, control: impl IntoElement) -> Div {
+    h_flex()
+        .w_full()
+        .min_h(px(34.))
+        .gap(px(12.))
+        .child(label(name).flex_1())
+        .child(div().flex_none().child(control))
+}
+
+fn now_s() -> i64 {
+    (now_us() / 1_000_000) as i64
+}
+
+impl ScreenView {
+    /// The menu button "Chart" at the end of the toolbar.
+    pub(crate) fn chart_menu_button(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let locale = self.model.read(cx).locale;
+        let view = cx.entity();
+        let menu = self.tools.menu_open.then(|| {
+            let mut menu = popover(p).min_w(px(220.)).p(px(4.));
+            for entry in chart_menu(locale, &self.history, self.store_open()) {
+                let command = entry.command;
+                let id = format!("chart-{command:?}").to_lowercase();
+                menu = menu.child(menu_item(id, entry.label, entry.reason, p).on_click(act(
+                    &view,
+                    move |this, _, cx| {
+                        this.tools.menu_open = false;
+                        match command {
+                            ChartCommand::Export => this.open_export(cx),
+                        }
+                    },
+                )));
+            }
+            menu.into_any_element()
+        });
+        with_menu(
+            Self::small_button(
+                "history-chart-menu",
+                locale.tr("history.chart"),
+                Some(NcIcon::Menu),
+            )
+            .on_click(act(&view, |this, _, _| {
+                this.tools.menu_open = !this.tools.menu_open;
+            })),
+            menu,
+            Self::dismiss(&view),
+        )
+        .flex_none()
+        .into_any_element()
+    }
+
+    /// False when the last read did not open the history database.
+    pub(crate) fn store_open(&self) -> bool {
+        self.settings_ui.store != Some(StoreState::NotOpen)
+    }
+
+    /// The open dialog of the menu "Chart".
+    pub(crate) fn history_dialogs(
+        &mut self,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let locale = self.model.read(cx).locale;
+        let export = self
+            .tools
+            .export
+            .as_ref()
+            .map(|ui| export_dialog(locale, ui));
+        export
+            .map(|dialog| self.export_modal(&dialog, p, window, cx))
+            .into_iter()
+            .collect()
+    }
+
+    fn export_modal(
+        &mut self,
+        dialog: &ExportDialog,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let kinds = match dialog.kinds.as_slice() {
+            [(_, text, _)] => div().child(text.clone()).into_any_element(),
+            kinds => {
+                let mut group = seg("history-export-kind", p, window, cx);
+                for (kind, text, selected) in kinds {
+                    let kind = *kind;
+                    group = group.child(
+                        seg_item(
+                            SharedString::from(format!("export-{kind:?}")),
+                            text.clone(),
+                            *selected,
+                            true,
+                            p,
+                            window,
+                            cx,
+                        )
+                        .on_click(act(&view, move |this, _, _| {
+                            if let Some(export) = &mut this.tools.export {
+                                export.kind = Some(kind);
+                            }
+                        })),
+                    );
+                }
+                group.into_any_element()
+            }
+        };
+        let mut body = vec![
+            v_flex()
+                .child(caption(dialog.range_label.clone(), p))
+                .child(dialog.range.clone())
+                .into_any_element(),
+            dialog_row(dialog.series_label.clone(), dialog.series.clone()).into_any_element(),
+            dialog_row(dialog.data_label.clone(), kinds).into_any_element(),
+        ];
+        if let Some((name, on)) = &dialog.min_max {
+            let view = view.clone();
+            body.push(
+                dialog_row(
+                    name.clone(),
+                    Switch::new("history-export-min-max").checked(*on).on_click(
+                        move |on, _, cx| {
+                            let on = *on;
+                            view.update(cx, |this, cx| {
+                                if let Some(export) = &mut this.tools.export {
+                                    export.min_max = on;
+                                }
+                                cx.notify();
+                            })
+                        },
+                    ),
+                )
+                .into_any_element(),
+            );
+        }
+        body.push(
+            h_flex()
+                .min_h(px(20.))
+                .gap(px(6.))
+                .children(dialog.large.then(|| icon(NcIcon::Warn, p.warning)))
+                .child(div().min_w_0().child(dialog.estimate.clone()))
+                .into_any_element(),
+        );
+        modal(
+            dialog.title.clone(),
+            "",
+            body,
+            vec![
+                Self::button("history-export-cancel", dialog.cancel.clone())
+                    .on_click(act(&view, |this, _, _| this.tools.export = None))
+                    .into_any_element(),
+                Self::button("history-export-start", dialog.export.clone())
+                    .primary()
+                    .disabled(!dialog.enabled)
+                    .on_click(act(&view, |this, _, cx| this.start_export(cx)))
+                    .into_any_element(),
+            ],
+            p,
+        )
+        .into_any_element()
+    }
+
+    /// The row under the toolbar while an export runs.
+    pub(crate) fn export_progress(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
+        let row = export_row(self.model.read(cx).locale, self.tools.running.as_ref()?);
+        let view = cx.entity();
+        Some(
+            h_flex()
+                .w_full()
+                .gap(px(12.))
+                .child(div().flex_none().child(row.text))
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Progress::new("history-export-progress")
+                            .value(f32::from(row.percent))
+                            .color(p.accent),
+                    ),
+                )
+                .child(
+                    div()
+                        .w(px(48.))
+                        .flex_none()
+                        .text_right()
+                        .font_weight(FontWeight::BOLD)
+                        .child(row.percent_text),
+                )
+                .child(
+                    Self::small_button("history-export-stop", row.cancel, None).on_click(act(
+                        &view,
+                        |this, _, _| {
+                            if let Some(running) = &this.tools.running {
+                                running.cancel.store(true, Ordering::Relaxed);
+                            }
+                        },
+                    )),
+                ),
+        )
+    }
+
+    /// "Export to CSV": open the dialog for the shown range and the shown Series.
+    pub fn open_export(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.model.read(cx).history_path.clone() else {
+            return;
+        };
+        let now = now_s();
+        let model = self.history_model(cx);
+        let columns = shown_columns(&self.model.read(cx).state, &self.history, &model.series);
+        if columns.is_empty() {
+            return;
+        }
+        let export = ExportUi::new(columns, self.history.window(now), now);
+        self.tools.export = Some(export.clone());
+        let check = cx.background_executor().spawn({
+            let export = export.clone();
+            async move { read_count(&path, |db| holds_samples(db, &export.request())) }
+        });
+        cx.spawn(async move |this, cx| {
+            let holds = check.await;
+            let _ = this.update(cx, |this, cx| {
+                // The user can have closed this dialog and opened another one.
+                if let Some(open) = &mut this.tools.export
+                    && open.range == export.range
+                    && open.columns == export.columns
+                {
+                    open.holds_samples = Some(holds);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// "Export": ask for the file, then write it in the background.
+    pub fn start_export(&mut self, cx: &mut Context<Self>) {
+        let app = self.model.read(cx);
+        let locale = app.locale;
+        let (Some(history), Some(database)) = (app.history.clone(), app.history_path.clone())
+        else {
+            return;
+        };
+        let Some((export, plan)) = self
+            .tools
+            .export
+            .as_ref()
+            .and_then(|export| Some((export.clone(), export.plan()?)))
+        else {
+            return;
+        };
+        let Some(guard) = history.begin() else {
+            return;
+        };
+        self.tools.export = None;
+        let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        let name = proposed_name(plan.range, &system_offset, "csv");
+        let file = cx.prompt_for_new_path(&home, Some(&name));
+        cx.spawn(async move |this, cx| {
+            let path = match file.await {
+                Ok(Ok(Some(path))) => path,
+                Ok(Err(error)) => {
+                    drop(guard);
+                    let _ = this.update(cx, |this, cx| {
+                        let failed = Err(ExportError::File(std::io::Error::other(error)));
+                        this.notices.extend(export_notice(locale, &home, &failed));
+                        cx.notify();
+                    });
+                    return;
+                }
+                // The user closed the file dialog.
+                _ => {
+                    drop(guard);
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                    return;
+                }
+            };
+            let running = ExportRunning::default();
+            let percent = Arc::new(AtomicU8::new(0));
+            let _ = this.update(cx, |this, cx| {
+                this.tools.running = Some(running.clone());
+                cx.notify();
+            });
+            let mut write = cx.background_executor().spawn({
+                let (percent, path) = (percent.clone(), path.clone());
+                async move {
+                    let db = HistoryDb::open_reader(&database)
+                        .map_err(|error| ExportError::File(std::io::Error::other(error)))?;
+                    let Some(db) = db else {
+                        return Err(ExportError::Store(rusqlite::Error::QueryReturnedNoRows));
+                    };
+                    Export {
+                        db: &db,
+                        columns: &export.columns,
+                        plan: &plan,
+                        offset: &system_offset,
+                        guard,
+                    }
+                    .run(
+                        &path,
+                        |part| File::create(part),
+                        &mut |value| percent.store(value, Ordering::Relaxed),
+                        &running.cancel,
+                    )
+                }
+            });
+            let result = loop {
+                let tick = cx.background_executor().timer(PROGRESS_POLL);
+                match futures_util::future::select(&mut write, tick).await {
+                    futures_util::future::Either::Left((result, _)) => break result,
+                    futures_util::future::Either::Right(_) => {
+                        let _ = this.update(cx, |this, cx| {
+                            if let Some(running) = &mut this.tools.running {
+                                running.percent = percent.load(Ordering::Relaxed);
+                                cx.notify();
+                            }
+                        });
+                    }
+                }
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.tools.running = None;
+                this.notices.extend(export_notice(locale, &path, &result));
+                this.read_history_store(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Close the dialogs of the history: Escape. It does not stop an export.
+    pub(crate) fn close_history_dialogs(&mut self) {
+        self.tools.export = None;
+        self.settings_ui.confirm = None;
+        self.settings_ui.recorded = None;
+        self.settings_ui.delete = None;
+    }
+}

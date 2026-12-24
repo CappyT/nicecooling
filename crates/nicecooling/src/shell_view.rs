@@ -202,6 +202,7 @@ impl ShellView {
                 screens.close_popovers();
                 // The dialogs of the Display tab have no list: Escape closes them.
                 screens.leakshield_ui().display.close_dialog();
+                screens.close_history_dialogs();
                 cx.notify();
             });
             cx.notify();

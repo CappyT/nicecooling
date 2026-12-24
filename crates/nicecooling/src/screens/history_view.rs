@@ -41,11 +41,7 @@ impl ScreenView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let data = self.history_data(cx);
-        let now = (crate::app::now_us() / 1_000_000) as i64;
-        let model = self.with_input(cx, |input| {
-            HistoryModel::build(input, &self.history, &data, now, 1200)
-        });
+        let model = self.history_model(cx);
         let locale = self.model.read(cx).locale;
         let view = cx.entity();
 
@@ -161,9 +157,12 @@ impl ScreenView {
                         model.can_reset_zoom,
                         |this, _| this.history.reset_zoom(),
                     )),
-            );
+            )
+            .child(div().flex_1())
+            .child(self.chart_menu_button(p, cx));
 
         let mut content = page().child(toolbar);
+        content = content.children(self.export_progress(p, cx));
         if self.history_progress() {
             content = content.child(
                 gpui_component::progress::Progress::new("history-progress")
@@ -231,7 +230,18 @@ impl ScreenView {
                 }
             }
         }
-        content.into_any_element()
+        content
+            .children(self.history_dialogs(p, window, cx))
+            .into_any_element()
+    }
+
+    /// The model of the screen for this frame.
+    pub fn history_model(&mut self, cx: &mut Context<Self>) -> HistoryModel {
+        let data = self.history_data(cx);
+        let now = (crate::app::now_us() / 1_000_000) as i64;
+        self.with_input(cx, |input| {
+            HistoryModel::build(input, &self.history, &data, now, 1200)
+        })
     }
 
     fn legend_row(
