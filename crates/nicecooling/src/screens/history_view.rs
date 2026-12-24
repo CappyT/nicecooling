@@ -18,7 +18,7 @@ use crate::screens::history::{
     series_color,
 };
 use crate::screens::history_layout::{Ink, Shape, gap_label_place, labels, layout};
-use crate::screens::history_tools::{NoteMenu, NoteUi, note_tooltip, view_menu};
+use crate::screens::history_tools::{NoteMenu, NoteUi, note_tooltip, time_at, view_menu};
 use crate::screens::leakshield::charts::{paint_text, row_center, shape_with};
 use crate::screens::sensors_view::PickRow;
 use crate::screens::ui::{
@@ -342,6 +342,12 @@ impl ScreenView {
         let colors = p.clone();
         let (drawn, drawn_chart) = (model.clone(), chart.clone());
         let hover = self.hover;
+        // The line is at the stored time: a Note of the key N goes to the same place.
+        let cursor = self
+            .history
+            .cursor
+            .filter(|t| (from..=to).contains(t))
+            .map(|t| ((t - from) as f64 / (to - from).max(1) as f64) as f32);
         let drag_start = match self.drag {
             Some(Drag::HistoryZoom { start }) => Some(start),
             _ => None,
@@ -378,7 +384,7 @@ impl ScreenView {
                     rect(window, ground, 4.0, colors.card, None);
                     paint_text(window, cx, &label, bounds.origin, x, 22.0, 0.5);
                 }
-                if let Some(fraction) = hover {
+                if let Some(fraction) = cursor {
                     let x = fraction * w;
                     polyline(
                         window,
@@ -646,7 +652,7 @@ impl ScreenView {
             / f32::from(bounds.size.width).max(1.0))
         .clamp(0.0, 1.0);
         self.hover = Some(fraction);
-        self.history.cursor = Some(from + ((to - from) as f32 * fraction) as i64);
+        self.history.cursor = Some(time_at((from, to), fraction));
         if let Some(Drag::HistoryPan {
             start,
             from: pan_from,

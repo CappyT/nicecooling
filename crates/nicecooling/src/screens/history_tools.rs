@@ -252,11 +252,16 @@ pub struct NoteMenu {
     pub y: f32,
 }
 
+/// The time at a fraction of the width of a plot.
+pub fn time_at(window: (i64, i64), fraction: f32) -> i64 {
+    let span = (window.1 - window.0) as f64;
+    window.0 + (span * f64::from(fraction)).round() as i64
+}
+
 impl NoteMenu {
     pub fn new(window: (i64, i64), chart: usize, x: f32, y: f32) -> Self {
-        let span = (window.1 - window.0) as f64;
         Self {
-            t: window.0 + (span * f64::from(x)).round() as i64,
+            t: time_at(window, x),
             chart,
             x,
             y,

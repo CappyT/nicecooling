@@ -24,7 +24,7 @@ use nicecooling::screens::history_tools::{
     MenuEntry, NoteMenu, NoteUi, NotesWait, StyleUi, ToolsUi, ViewCommand, ViewDialog, ViewMenu,
     add_note_entry, axes_dialog, chart_menu, confirm_view_dialog, delete_data_dialog,
     export_dialog, export_notice, export_row, image_notice, note_dialog, note_tooltip,
-    notes_dialog, save_view, shown_columns, style_popover, view_dialog, view_menu,
+    notes_dialog, save_view, shown_columns, style_popover, time_at, view_dialog, view_menu,
 };
 use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::full;
@@ -1437,4 +1437,20 @@ fn double_click_on_delete_removes_one_note(cx: &mut gpui::TestAppContext) {
         NotesWait::Nothing
     );
     cx.update(|cx| cx.quit());
+}
+
+#[test]
+fn cursor_and_note_menu_have_the_same_time() {
+    // One year: the fraction has the precision of 2 s.
+    let window = (NOW - 365 * DAY, NOW);
+    assert_eq!(time_at(window, 1.0), NOW);
+    for i in 0..=1000 {
+        let fraction = i as f32 / 1000.0;
+        let exact = window.0 + 365 * DAY * i / 1000;
+        assert!((time_at(window, fraction) - exact).abs() <= 2, "{fraction}");
+        assert_eq!(
+            NoteMenu::new(window, 0, fraction, 0.0).t,
+            time_at(window, fraction)
+        );
+    }
 }
