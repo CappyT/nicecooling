@@ -94,6 +94,28 @@ Plot of a chart:
 
 The line is 2 px in `s1`. A Tile of 3x2 has a plot 66 px high, and a Tile of 6x3 has a plot 116 px high. A limit line is a dashed line of 1 px with its value as a label above its left end. The value axis covers the limit values.
 
+### Number that is too wide
+
+A number keeps the decimals that the Tile sets when it fits. When it does not fit:
+
+1. The Tile drops one decimal after the other, down to 0, and shows the rounded number at the first count that fits. A value Tile of 2 rows or more first puts the unit under the number.
+2. When the number with 0 decimals does not fit, its text gets smaller, to the largest size at which it fits. A unit on the same line gets smaller by the same factor.
+
+The Tile never cuts the number, never ends it with an ellipsis and never hides a digit before the decimal point. The tooltip and the accessible text have the number with all its decimals.
+
+| Tile | Free width of the number |
+|---|---|
+| Value of 1 row, bar | The inside width, for the number, the gap and the unit |
+| Value of 2 rows or more | The inside width, for the number alone |
+| Chart | The inside width less 25 px, for the number, the gap and the unit. The title truncates first |
+| Gauge | The inner diameter of the ring less 8 px, for the number alone: 72 px at 2x2 and 136 px at 3x3 |
+
+| Value with 3 decimals, in a value Tile of 2x1 at 1100 px | The Tile shows |
+|---|---|
+| 2840 rpm | `2 840.00 rpm` |
+| -12.345 mbar/min | `-12.3 mbar/min` |
+| 12345678 rpm | `12 345 678 rpm`, at 0.89 of the text size |
+
 ### Toolbar of Edit mode
 
 From the left: "Add Tile", then the icon buttons "Undo" and "Redo". At the right end: the menu button "Dashboard" and the suggested button "Done".
@@ -220,7 +242,7 @@ The grid is one focus stop. The tabs, "More", "New Dashboard", "Edit" and the bu
 Mouse:
 
 - Outside Edit mode a click on a Tile with a sensor opens History with that sensor. A text Tile takes no click. A drag moves nothing.
-- A hover shows the tooltip, in both modes: the full name of the sensor, the value, the Tile limits and, for a live value, its age.
+- A hover shows the tooltip, in both modes: the full name of the sensor, the value with all the decimals that the Tile sets, the Tile limits and, for a live value, its age. A gauge and a bar also show their range, and a chart shows its time span. No Tile shows its range or its time span on its face.
 - In Edit mode a click selects a Tile, a double click opens the Tile settings, a drag moves the Tile, and a drag of the handle changes its size. The place and the size change by the distance of the drag, to the nearest cell.
 - A move onto a Tile does not happen. A resize stops at a neighbor, at the minimum size, at the right edge, at 8 rows and at the last row. No other Tile moves.
 
@@ -275,6 +297,9 @@ The Italian text is a length check.
 | Tooltip | "Warning limit: above 35.0 °C" | "Limite di avviso: sopra 35,0 °C" |
 | Tooltip | "Alarm limit: above 40.0 °C" | "Limite di allarme: sopra 40,0 °C" |
 | Tooltip | "1 s ago" | "1 s fa" |
+| Tooltip of a gauge and a bar | "Range: 0 to 450 mbar" | "Intervallo: da 0 a 450 mbar" |
+| Tooltip of a chart | "Time span: 1 h" | "Periodo: 1 h" |
+| Tooltip of a chart, a number that is not a choice | "Time span: 90 min" | "Periodo: 90 min" |
 | Accessible text | "Water temperature 36.2 °C. Warning limit: above 35.0 °C." | "Temperatura acqua 36,2 °C. Limite di avviso: sopra 35,0 °C." |
 | Missing sensor | "Sensor not found" | "Sensore non trovato" |
 | Offline line | "Last values 21:40:12" | "Ultimi valori 21:40:12" |
