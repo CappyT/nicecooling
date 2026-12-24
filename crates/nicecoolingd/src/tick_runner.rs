@@ -140,8 +140,12 @@ impl ChannelIo for SysfsChannels {
         self.channels.keys().cloned().collect()
     }
 
+    /// The directory of a Channel goes when its driver unloads, and comes back with it unless the
+    /// chip gets another hwmon index.
     fn has_channel(&self, id: &str) -> bool {
-        self.channels.contains_key(id)
+        self.channels
+            .get(id)
+            .is_some_and(|(dir, n)| dir.join(format!("pwm{n}")).exists())
     }
 
     /// Without a snapshot the Channels are not told apart: the `state-fallback` Warning covers it.
@@ -341,6 +345,21 @@ mod tests {
             }
         );
         std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn a_channel_that_disappears_is_missing_until_it_is_back() {
+        let fake = FakeSysfs::reference_board();
+        let discovery = discover(&fake.sysfs(), None, &Default::default()).unwrap();
+        let io = SysfsChannels::new(&discovery.channels, Lease::new(fake.root()), "boot".into());
+        let chip = fake.root().join("devices/platform/nct6775.656");
+        let away = fake.root().join("away");
+        assert!(io.has_channel("nct6798_pwm3"));
+        std::fs::rename(&chip, &away).unwrap();
+        assert!(!io.has_channel("nct6798_pwm3"));
+        std::fs::rename(&away, &chip).unwrap();
+        assert!(io.has_channel("nct6798_pwm3"));
+        assert!(!io.has_channel("nct6799_pwm3"));
     }
 
     #[test]

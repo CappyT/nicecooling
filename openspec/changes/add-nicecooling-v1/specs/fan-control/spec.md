@@ -213,11 +213,15 @@ The daemon SHALL look for new hwmon chips every 10 seconds. When a Channel appea
 - **THEN** its sensors join the Inputs and the daemon does not restart
 
 ### Requirement: Configured Channel that the hardware does not have
-When the active Profile controls a Channel that the hardware does not have, the daemon SHALL raise the Warning `missing-channel` with the Channel as its source, and SHALL NOT write that Channel. A device error that stays the same from tick to tick SHALL give one journal line.
+When the active Profile controls a Channel that the hardware does not have, at the start or later, the daemon SHALL raise the Warning `missing-channel` with the Channel as its source, and SHALL NOT write that Channel. When the Channel is back in the hwmon directory of the start, the Warning SHALL clear and the daemon SHALL control the Channel again. A device error that stays the same from tick to tick SHALL give one journal line.
 
 #### Scenario: Driver not loaded
 - **WHEN** the active Profile has a Curve for `nct6798_pwm6` and no `nct6798` chip exists for 3 days
 - **THEN** the Warning `missing-channel` for `nct6798_pwm6` is active and the journal has one line for it
+
+#### Scenario: Driver reload
+- **WHEN** the `nct6775` driver unloads while a Curve controls `nct6798_pwm6`, and loads again with the same hwmon index
+- **THEN** `missing-channel` is active while the chip is away, and the Curve controls `nct6798_pwm6` again after it is back
 
 ### Requirement: Unreadable state
 When the daemon state file and its last-known-good copy both fail to load, the daemon SHALL start without Curves, leave every Channel on its Hardware curve, keep the unreadable files, and raise a Warning.

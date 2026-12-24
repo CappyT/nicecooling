@@ -31,7 +31,7 @@ pub trait ChannelIo: Send {
     fn channel_ids(&self) -> Vec<String> {
         Vec::new()
     }
-    /// False when the configuration names a Channel that the device does not have.
+    /// False when the configuration names a Channel that the device does not have now.
     fn has_channel(&self, channel: &str) -> bool {
         self.channel_ids().iter().any(|id| id == channel)
     }
