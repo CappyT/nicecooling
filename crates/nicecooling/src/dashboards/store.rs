@@ -52,7 +52,10 @@ pub struct DashboardStore {
     selected: usize,
     state: FileState,
     error: Option<String>,
+    /// The next tick writes the file.
     marked: bool,
+    /// The file does not hold the newest change: the write waits, or it failed.
+    unsaved: bool,
     writes: usize,
     path: Option<PathBuf>,
 }
@@ -159,6 +162,7 @@ impl DashboardStore {
         self.dashboards = dashboards;
         self.select(self.selected);
         self.marked = true;
+        self.unsaved = true;
         Ok(true)
     }
 
@@ -176,12 +180,21 @@ impl DashboardStore {
         match written {
             Ok(()) => {
                 self.writes += 1;
+                self.unsaved = false;
                 self.error = None;
                 self.state = FileState::Loaded;
             }
             Err(error) => self.error = Some(error.to_string()),
         }
         true
+    }
+
+    /// The last write before the app quits: a change that waits, and a change whose write
+    /// failed. Returns the error when the file does not hold the newest change after it.
+    pub fn write_at_quit(&mut self) -> Option<&str> {
+        self.marked = self.unsaved;
+        self.write_if_marked();
+        self.error().filter(|_| self.unsaved)
     }
 
     /// "Try again": write after a failed write, or load a file that was not valid.

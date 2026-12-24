@@ -375,7 +375,13 @@ pub fn init(cx: &mut App, mode: StartMode, backend: Backend) -> Entity<AppModel>
                             }
                         }
                         cx.update(|cx| {
-                            model.update(cx, |app, _| app.dashboards.write_if_marked());
+                            model.update(cx, |app, _| {
+                                if let Some(error) = app.dashboards.write_at_quit() {
+                                    eprintln!(
+                                        "nicecooling: the Dashboards are not stored: {error}"
+                                    );
+                                }
+                            });
                             cx.quit();
                         });
                     }

@@ -935,3 +935,39 @@ fn quit_writes_a_marked_dashboard_store(cx: &mut TestAppContext) {
     let text = std::fs::read_to_string(dir.path().join("dashboards.toml")).expect("file");
     assert!(text.contains("Main loop"), "{text}");
 }
+
+/// The end of the app after a failed write, while the disk works again.
+fn end_after_a_failed_write(cx: &mut TestAppContext, name: &str, command: Command) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = Dir::new(name);
+    let mode = |mode| {
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).expect("mode");
+    };
+    let (model, rig) = start_with_dashboards(cx, &dir);
+    mode(0o555);
+    change_dashboard(cx, &model, "Main loop");
+    tick(cx, 1000);
+    mode(0o755);
+    let failed = cx.read_entity(&model, |app, _| app.dashboards.error().is_some());
+    assert!(failed, "the write fails");
+    // A failed write waits for "Try again" or the next change: no tick writes again.
+    for _ in 0..3 {
+        tick(cx, 1000);
+    }
+    let file = dir.path().join("dashboards.toml");
+    assert!(!file.exists(), "a tick wrote again");
+    rig.commands.send(command).unwrap();
+    cx.run_until_parked();
+    let text = std::fs::read_to_string(&file).expect("the file of the Dashboards");
+    assert!(text.contains("Main loop"), "{text}");
+}
+
+#[gpui::test]
+fn quit_after_a_failed_write_writes_again(cx: &mut TestAppContext) {
+    end_after_a_failed_write(cx, "app-quit-failed", Command::Quit);
+}
+
+#[gpui::test]
+fn terminate_after_a_failed_write_writes_again(cx: &mut TestAppContext) {
+    end_after_a_failed_write(cx, "app-terminate-failed", Command::Terminate);
+}

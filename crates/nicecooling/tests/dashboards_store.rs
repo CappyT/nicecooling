@@ -353,6 +353,37 @@ fn next_change_writes_again_and_clears_the_error() {
 }
 
 #[test]
+fn quit_writes_a_change_whose_write_failed() {
+    let dir = Dir::new("db-quit");
+    let mut store = DashboardStore::at(file(&dir));
+    read_only(&dir, || {
+        assert_eq!(store.set(boards(1)), Ok(true));
+        store.write_if_marked();
+        // The disk still fails at Quit: the caller gets the error.
+        assert!(store.write_at_quit().is_some_and(|text| !text.is_empty()));
+    });
+    assert!(names(&dir).is_empty());
+    assert_eq!(store.write_at_quit(), None);
+    assert_eq!(DashboardStore::at(file(&dir)).dashboards(), boards(1));
+}
+
+#[test]
+fn quit_with_nothing_to_store_writes_nothing() {
+    let dir = Dir::new("db-quit-idle");
+    let mut store = DashboardStore::at(file(&dir));
+    assert_eq!(store.write_at_quit(), None);
+    assert!(names(&dir).is_empty());
+    assert_eq!(store.set(boards(1)), Ok(true));
+    assert!(store.write_if_marked());
+    assert_eq!(store.write_at_quit(), None);
+    assert_eq!(store.writes(), 1);
+    // A file that is not valid stays as it is.
+    let mut store = store_with(&dir, "not valid");
+    assert_eq!(store.write_at_quit(), None);
+    assert_eq!(read(&dir), "not valid");
+}
+
+#[test]
 fn try_again_writes_after_a_failed_write() {
     let dir = Dir::new("db-again");
     let mut store = DashboardStore::at(file(&dir));

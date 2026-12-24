@@ -1065,7 +1065,7 @@ The app SHALL read `schema_version` before the rest of the file. With a `schema_
 - **THEN** "Create a Dashboard from this Loop" is off in the Loops screen, and its tooltip gives the reason
 
 ### Requirement: Failed write
-When the write of the file fails, the app SHALL keep the change in memory, SHALL show the error on the Dashboards screen with the command "Try again", and SHALL write again at the next change and at "Try again".
+When the write of the file fails, the app SHALL keep the change in memory, SHALL show the error on the Dashboards screen with the command "Try again", and SHALL write again at the next change, at "Try again" and before it quits. The app SHALL NOT write again by itself while it runs. When the write before it quits fails, the app SHALL print the error and quit.
 
 #### Scenario: Directory not writable
 - **WHEN** the settings directory is read-only and the user moves a Tile
@@ -1078,6 +1078,14 @@ When the write of the file fails, the app SHALL keep the change in memory, SHALL
 #### Scenario: Try again
 - **WHEN** the directory is writable again and the user presses "Try again"
 - **THEN** the file holds the move and the error text is gone
+
+#### Scenario: Quit after a failed write
+- **WHEN** the directory is writable again and the user picks "Quit", or the app gets SIGTERM, without "Try again"
+- **THEN** the file holds the move
+
+#### Scenario: Quit while the write still fails
+- **WHEN** the directory is still read-only and the user picks "Quit"
+- **THEN** the app prints the error of the write and quits
 
 ### Requirement: The settings file does not change
 This change SHALL add no key to `settings.toml` and SHALL NOT raise its `schema_version`. A change of the app settings SHALL NOT write `dashboards.toml`. An app version without Dashboards then reads and writes `settings.toml` as before and never opens `dashboards.toml`.

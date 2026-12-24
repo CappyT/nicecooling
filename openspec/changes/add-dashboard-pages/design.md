@@ -334,7 +334,7 @@ Rejected: the app removes a Tile whose sensor is not found. A device that is unp
 "Edit" turns Edit mode on. The screen then shows the cells of the grid as outlines, a toolbar and the selection. Each command changes the Dashboards in memory and stores them. Edit mode keeps the last 50 changes of its session for "Undo" and "Redo". An entry of the undo list is the list of Dashboards and the selected Dashboard before the change. "New Dashboard" clears the undo list. "Done", Escape and a change to another screen end Edit mode and clear the undo list.
 
 - Stored at once means within 2 s (decision 10). A command marks the store. The tick of the app model, which runs once per second (`app.rs`), writes a marked store. So a held key writes once per second, not at each repeat of the key.
-- The app writes a marked store before it quits.
+- The app writes a marked store before it quits, and a change whose write failed.
 - A screen change has no single place in the code: an Alarm, the tray and the sidebar each set the screen. So the Dashboards screen ends Edit mode when it finds, at a render, that the app shows another screen.
 - An Alarm also closes an open dialog of the Dashboards screen. The dialog drops the input that the user did not save.
 - The commands of Edit mode write a file of the app. They do not use the write gate of the shell (`write_gate` in `shell.rs`), so they work while the daemon is offline.
@@ -484,7 +484,7 @@ style = "heading"         # "heading" or "note"
 - For a file that is not valid, the screen shows the path and the first fault, with "Try again" and "Start with no Dashboard". The app does not show and does not write the file. "Start with no Dashboard" renames the file to `dashboards.toml.bad`. It replaces an older file of that name.
 - For a file of a newer version, the screen says so and shows the path. It has no command that changes a Dashboard, and no "Start with no Dashboard".
 - A missing file means no Dashboard. The app creates the file at the first change.
-- A failed write keeps the change in memory and shows the error with "Try again". The next change also writes again.
+- A failed write keeps the change in memory and shows the error with "Try again". The next change also writes again, and so does Quit. No tick writes again: the user sees the error and can repair the cause. When the write at Quit fails, the app prints the error and quits.
 
 Reason for a separate file: decision 7. It has two effects that a table in `settings.toml` does not have:
 

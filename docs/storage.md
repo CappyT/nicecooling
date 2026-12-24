@@ -396,7 +396,8 @@ The minimum sizes in columns by rows are: `value` 2x1, `gauge` 2x2, `bar` 2x1, `
 - The loader puts the Tiles in reading order. It ignores a key that it does not know, and a field that the kind does not use. A file with these is valid.
 - A file that does not parse, or that breaks a rule of this section, is not valid. The app repairs nothing: it does not show the file and does not write it, and it shows the path and the first fault.
 - "Start with no Dashboard" renames a file that is not valid to `dashboards.toml.bad` in the same directory. The next use replaces an older `dashboards.toml.bad`. The app never reads that file.
-- The app writes the file at most once per second, with the newest state, and within 2 s of a change. It writes a change that waits before it quits. A write that fails keeps the change in memory.
+- The app writes the file at most once per second, with the newest state, and within 2 s of a change. A write that fails keeps the change in memory. The app writes that change again at the next change, at "Try again" and before it quits.
+- Before it quits, the app writes a change that waits. When that write fails, the app prints the error and quits.
 
 ## App history: `$XDG_DATA_HOME/nicecooling/history.db`
 
