@@ -1,7 +1,7 @@
 mod support;
 
 use nicecooling::dashboards::{Direction, Kind, TextKind, Tile, TileLimit};
-use nicecooling::i18n::{DE, EN, IT, Locale};
+use nicecooling::i18n::{DE, EN, FR, IT, Locale};
 use nicecooling::model::{AppState, FLAG_NO_VALUE, Link};
 use nicecooling::screens::dashboards::{
     LimitState, NumberStyle, TileColor, TileIcon, TileView, default_decimals, default_range,
@@ -687,4 +687,14 @@ fn sign_of_the_caption_follows_the_direction() {
     tile.warning = limit(Direction::Below, 20.0);
     let below = view_in(&at(18.0), &tile, IT);
     assert_eq!(below.caption_sign.as_deref(), Some("< 20,0 °C"));
+}
+
+#[test]
+fn missing_sensor_text_fits_in_a_tile_of_2_columns() {
+    // "Sensor not found" is 99 px wide at 12 px, and a Tile of 2 columns has 104.7 px inside.
+    let longest = EN.tr("dashboards.sensor_not_found").chars().count();
+    for locale in [IT, DE, FR] {
+        let text = locale.tr("dashboards.sensor_not_found");
+        assert!(text.chars().count() <= longest, "{text}");
+    }
 }

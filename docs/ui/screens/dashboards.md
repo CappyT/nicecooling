@@ -303,7 +303,7 @@ The Italian text is a length check.
 | Tooltip of a chart | "Time span: 1 h" | "Periodo: 1 h" |
 | Tooltip of a chart, a number that is not a choice | "Time span: 90 min" | "Periodo: 90 min" |
 | Accessible text | "Water temperature 36.2 °C. Warning limit: above 35.0 °C." | "Temperatura acqua 36,2 °C. Limite di avviso: sopra 35,0 °C." |
-| Missing sensor | "Sensor not found" | "Sensore non trovato" |
+| Missing sensor | "Sensor not found" | "Sensore assente" |
 | Offline line | "Last values 21:40:12" | "Ultimi valori 21:40:12" |
 | Chart | "No data in this time span." | "Nessun dato in questo periodo." |
 | Chart | "The history cannot be read." | "La cronologia non può essere letta." |

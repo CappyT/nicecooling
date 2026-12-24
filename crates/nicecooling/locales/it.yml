@@ -367,7 +367,7 @@ dashboards:
     m360: "6 h"
     m1440: "24 h"
     other: "%{count} min"
-  sensor_not_found: "Sensore non trovato"
+  sensor_not_found: "Sensore assente"
   last_values: "Ultimi valori %{time}"
   chart:
     no_data: "Nessun dato in questo periodo."

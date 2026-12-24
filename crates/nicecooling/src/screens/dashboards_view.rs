@@ -1947,19 +1947,23 @@ fn tile_body(
         };
     }
     if let Some((text, id)) = &tile.not_found {
-        let line = |text: &str| {
-            div()
-                .w_full()
-                .truncate()
-                .text_size(px(12.))
-                .line_height(px(14.))
-                .child(text.to_owned())
-        };
         let selector = format!("{}-not-found", tile_name(tile));
         return body
             .children(tile.title.is_some().then(|| title_line(tile, p)))
-            .child(line(text).debug_selector(move || selector))
-            .child(line(id).font_family(MONO).text_color(p.fg_dim))
+            .child(
+                h_flex()
+                    .child(fitting_text(text, 14., width, window).debug_selector(move || selector)),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .truncate()
+                    .text_size(px(12.))
+                    .line_height(px(14.))
+                    .font_family(MONO)
+                    .text_color(p.fg_dim)
+                    .child(id.clone()),
+            )
             .into_any_element();
     }
     let diameter = ring_diameter(width, height);
