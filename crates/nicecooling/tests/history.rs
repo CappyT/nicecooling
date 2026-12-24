@@ -232,6 +232,24 @@ fn scratch_dir(name: &str) -> PathBuf {
     dir
 }
 
+/// The 60 sensors of the size tests.
+fn sensors() -> Vec<String> {
+    (0..60)
+        .map(|n| format!("chip{}_temp{}", n / 6, n % 6))
+        .collect()
+}
+
+/// Pseudo-random numbers from 0 to 1.
+fn noise() -> impl FnMut() -> f64 {
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
 /// 48 h of 60 sensors at 1 Hz. It writes about 10 million rows, so it runs on request:
 /// `cargo test --release -p nicecooling --test history -- --ignored --nocapture`.
 #[test]
@@ -240,16 +258,8 @@ fn history_size_48h_60_sensors() {
     let dir = scratch_dir("size");
     let path = dir.join("history.db");
     let mut writer = HistoryWriter::new(HistoryDb::open(&path).unwrap());
-    let sensors: Vec<String> = (0..60)
-        .map(|n| format!("chip{}_temp{}", n / 6, n % 6))
-        .collect();
-    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut noise = move || {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        (state >> 11) as f64 / (1u64 << 53) as f64
-    };
+    let sensors = sensors();
+    let mut noise = noise();
     let seconds = 48 * 3600;
     for t in T0..T0 + seconds {
         for sensor in &sensors {
@@ -859,4 +869,45 @@ fn prune_statements_search_the_primary_key() {
             "{plan:?}"
         );
     }
+}
+
+/// 30 days of Minute rows of 60 sensors. It runs on request, as `history_size_48h_60_sensors`.
+#[test]
+#[ignore = "writes a 120 MB database"]
+fn history_size_30d_minute_rows_60_sensors() {
+    let dir = scratch_dir("minute-size");
+    let path = dir.join("history.db");
+    let mut db = HistoryDb::open(&path).unwrap();
+    let mut noise = noise();
+    let minutes = 30 * 24 * 60;
+    for hour in 0..minutes / 60 {
+        let mut rows = Vec::new();
+        for minute in hour * 60..(hour + 1) * 60 {
+            for sensor in sensors() {
+                let mean = 20.0 + 40.0 * noise();
+                rows.push(MinuteRow {
+                    sensor,
+                    unit: "degC".into(),
+                    t: T0 + minute * 60,
+                    mean: Some(mean),
+                    min: Some(mean - noise()),
+                    max: Some(mean + noise()),
+                    n: 60,
+                });
+            }
+        }
+        db.write_batch(&[], &rows).unwrap();
+    }
+    let rows = db.count("minutes").unwrap();
+    assert_eq!(rows, 2_592_000);
+    db.connection()
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+    let bytes = nicecooling::history::delete::disk_size(&path);
+    println!(
+        "{bytes} B for {rows} Minute rows: {:.1} B per row",
+        bytes as f64 / rows as f64
+    );
+    drop(db);
+    std::fs::remove_dir_all(dir).unwrap();
 }

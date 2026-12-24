@@ -261,6 +261,10 @@ Run it on request. The test is `#[ignore]`, and it writes the database in the te
 
 `cargo test --release -p nicecooling --test history history_size_48h_60_sensors -- --ignored --nocapture`
 
+The test `history_size_30d_minute_rows_60_sensors` writes 30 days of 1 minute rows of 60 sensors: 2 592 000 `minutes` rows. It sums the same three files. Measured size: 115 MB, which is 44.4 bytes per minute row. The app estimates 44 bytes per minute row.
+
+`cargo test --release -p nicecooling --test history history_size_30d_minute_rows_60_sensors -- --ignored --nocapture`
+
 ## Downgrade
 
 ### Dashboards
