@@ -600,6 +600,7 @@ history:
   empty: Select sensors to chart.
   no_data: No data in this range. The app records the history while it runs.
   error: The history database cannot be read.
+  newer: The history database is from a newer version of nicecooling.
   retry: Try again
   search: Search sensors
   legend:

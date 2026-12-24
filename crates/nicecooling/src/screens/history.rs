@@ -187,6 +187,10 @@ pub enum ChartData {
         path: String,
         message: String,
     },
+    /// A newer version of the app wrote the database.
+    Newer {
+        path: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -357,6 +361,12 @@ impl HistoryModel {
             ChartData::Error { path, message } => {
                 model.state = HistoryState::DatabaseError;
                 model.error_path = Some(format!("{path}: {message}"));
+                return model;
+            }
+            ChartData::Newer { path } => {
+                model.state = HistoryState::DatabaseError;
+                model.error_text = locale.tr("history.newer");
+                model.error_path = Some(path.clone());
                 return model;
             }
             ChartData::Loaded(series) => series,

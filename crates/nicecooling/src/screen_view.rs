@@ -18,7 +18,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::app::{AppModel, now_us};
 use crate::command::Command;
 use crate::dashboards::chart::{ChartEntry, ChartKey};
-use crate::history::HistoryDb;
+use crate::history::{HistoryDb, OpenError};
 use crate::model::AppState;
 use crate::screens::ScreenInput;
 use crate::screens::alarms::AlarmsUi;
@@ -535,15 +535,14 @@ impl ScreenView {
             let selected = self.history.selected.clone();
             let shown = path.clone();
             let task = cx.background_executor().spawn(async move {
-                let Some(db) = HistoryDb::open_reader(&shown).map_err(|error| error.to_string())?
-                else {
+                let Some(db) = HistoryDb::open_reader(&shown)? else {
                     return Ok(Vec::new());
                 };
                 selected
                     .iter()
                     .map(|id| crate::history::query::load_series(&db, id, from, to, now))
                     .collect::<Result<Vec<_>, _>>()
-                    .map_err(|error| error.to_string())
+                    .map_err(OpenError::from)
             });
             let started = key.clone();
             cx.spawn(async move |this, cx| {
@@ -559,9 +558,12 @@ impl ScreenView {
                         loaded_at: now,
                         data: match result {
                             Ok(series) => ChartData::Loaded(series),
-                            Err(message) => ChartData::Error {
+                            Err(OpenError::Newer { .. }) => ChartData::Newer {
                                 path: path.display().to_string(),
-                                message,
+                            },
+                            Err(error) => ChartData::Error {
+                                path: path.display().to_string(),
+                                message: error.to_string(),
                             },
                         },
                     });

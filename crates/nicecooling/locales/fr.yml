@@ -600,6 +600,7 @@ history:
   empty: Sélectionnez les capteurs à tracer.
   no_data: Aucune donnée sur cette plage. L'app enregistre l'historique pendant qu'elle tourne.
   error: La base de données de l'historique n'est pas lisible.
+  newer: La base de données de l'historique vient d'une version plus récente de nicecooling.
   retry: Réessayer
   search: Rechercher des capteurs
   legend:

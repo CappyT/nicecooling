@@ -227,3 +227,28 @@ fn service_reads_the_shared_settings_at_each_step() {
     assert_eq!(times, expected);
     assert_eq!(db.samples("pump", 0, i64::MAX).unwrap().len(), 31);
 }
+
+#[test]
+fn newer_database_records_nothing_and_answers_with_the_error() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let db = HistoryDb::open(&path).unwrap();
+    db.connection()
+        .execute_batch("UPDATE meta SET value = '3' WHERE key = 'schema_version'")
+        .unwrap();
+    drop(db);
+    let before = std::fs::read(&path).unwrap();
+    let mut rig = rig(&path);
+    for t in T0..T0 + 25 {
+        rig.service.step(StepInput::Event(&event(t)), t);
+    }
+    let answer = rig.handle.send(
+        HistoryRequest::SetSamplePeriod(SamplePeriod::Day),
+        rig.handle.begin(),
+    );
+    rig.service.step(StepInput::NoEvent, T0 + 25);
+    let text = reply(&answer).unwrap_err();
+    assert!(text.contains("version 3"), "{text}");
+    assert!(!rig.handle.busy());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}

@@ -600,6 +600,7 @@ history:
   empty: Seleziona i sensori da mostrare.
   no_data: Nessun dato in questo intervallo. L'app registra la cronologia mentre è in esecuzione.
   error: Il database della cronologia non può essere letto.
+  newer: Il database della cronologia è di una versione più recente di nicecooling.
   retry: Riprova
   search: Cerca sensori
   legend:

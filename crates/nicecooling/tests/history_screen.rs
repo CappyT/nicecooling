@@ -444,3 +444,26 @@ fn markers_from_daemon_history() {
         .is_empty()
     );
 }
+
+#[test]
+fn newer_database_shows_its_own_text_with_the_path() {
+    let state = full();
+    let feedback = Feedback::default();
+    let mut ui = HistoryUi::default();
+    ui.toggle_sensor("nct6798_temp1");
+    let path = "/home/u/.local/share/nicecooling/history.db";
+    let model = HistoryModel::build(
+        &input(&state, &feedback),
+        &ui,
+        &ChartData::Newer { path: path.into() },
+        T0,
+        800,
+    );
+    assert_eq!(model.state, HistoryState::DatabaseError);
+    assert_eq!(
+        model.error_text,
+        "The history database is from a newer version of nicecooling."
+    );
+    assert_eq!(model.error_path.as_deref(), Some(path));
+    assert!(model.charts.is_empty());
+}
