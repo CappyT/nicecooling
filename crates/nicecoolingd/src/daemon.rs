@@ -482,12 +482,13 @@ impl Daemon {
         }
     }
 
-    /// Runs the control until no Leakshield write and no save-settings command waits, at most
-    /// for `FINISH_WRITES_LIMIT`. The device gets the command 4 s after the last write. A poweroff
-    /// that an Alarm called does not wait.
+    /// Runs the control until no Leakshield write, no save-settings command and no poweroff call of
+    /// an Alarm waits, at most for `FINISH_WRITES_LIMIT`. The device gets the command 4 s after the
+    /// last write. After logind accepted a poweroff, nothing delays it.
     pub async fn finish_writes(&mut self) {
         let (fleet, hub) = (self.fleet.clone(), self.hub.clone());
-        let waits = move || fleet.writes_pending() && !hub.poweroff_called();
+        let waits =
+            move || hub.poweroff_open() || (fleet.writes_pending() && !hub.poweroff_accepted());
         if !waits() {
             return;
         }
@@ -498,7 +499,9 @@ impl Daemon {
         });
         tokio::select! {
             result = done => if result.is_err() {
-                eprintln!("nicecoolingd: the stop does not wait longer for a Leakshield write");
+                eprintln!(
+                    "nicecoolingd: the stop does not wait longer for a Leakshield write or a poweroff call"
+                );
             },
             () = self.runner.run(None) => {}
         }

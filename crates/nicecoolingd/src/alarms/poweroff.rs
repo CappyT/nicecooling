@@ -96,6 +96,8 @@ pub struct AlarmManager {
     instances: Vec<Instance>,
     next: u64,
     now: Duration,
+    /// The calls to logind without a result. Such a call outlives an instance that clears.
+    calls: usize,
     /// The start time of the manager. It is part of each instance id, so an id never repeats
     /// after a restart of the daemon.
     started_us: u64,
@@ -112,6 +114,7 @@ impl AlarmManager {
             instances: Vec::new(),
             next: 0,
             now: Duration::ZERO,
+            calls: 0,
             started_us,
         }
     }
@@ -185,6 +188,7 @@ impl AlarmManager {
             };
             if due {
                 instance.countdown = Countdown::Calling;
+                self.calls += 1;
                 effects.push(Effect::CallPoweroff(instance.row.instance.clone()));
             }
         }
@@ -193,6 +197,7 @@ impl AlarmManager {
 
     /// The result of a logind call. An instance that is gone or was cancelled ignores it.
     pub fn poweroff_result(&mut self, instance: &str, result: Result<(), String>) -> Vec<Effect> {
+        self.calls = self.calls.saturating_sub(1);
         let now = self.now;
         let Some(found) = self
             .instances
@@ -241,11 +246,20 @@ impl AlarmManager {
         Ok(Effect::PoweroffCancelled(instance.to_owned()))
     }
 
-    /// The call to logind for an Alarm is under way, or logind accepted it.
-    pub fn poweroff_called(&self) -> bool {
+    /// A call to logind has no result yet, or a failed one waits for its retry.
+    pub fn poweroff_open(&self) -> bool {
+        self.calls > 0
+            || self
+                .instances
+                .iter()
+                .any(|i| matches!(i.countdown, Countdown::Retry { .. }))
+    }
+
+    /// logind accepted the call for an active instance.
+    pub fn poweroff_accepted(&self) -> bool {
         self.instances
             .iter()
-            .any(|i| matches!(i.countdown, Countdown::Calling | Countdown::Done))
+            .any(|i| i.countdown == Countdown::Done)
     }
 
     pub fn rows(&self) -> Vec<Row> {
@@ -368,6 +382,34 @@ mod tests {
         // A call that logind accepts ends the retries.
         assert!(manager.poweroff_result(&id(1), Ok(())).is_empty());
         assert_eq!(calls(&run(&mut manager, 13..60, &pump_stop(), &table)), 0);
+    }
+
+    #[test]
+    fn manager_poweroff_is_open_until_logind_accepts_it() {
+        let mut manager = AlarmManager::new(STARTED_US);
+        let table = BTreeMap::new();
+        run(&mut manager, 0..30, &pump_stop(), &table);
+        assert!(!manager.poweroff_open(), "a countdown is no call");
+        run(&mut manager, 30..31, &pump_stop(), &table);
+        assert!(manager.poweroff_open());
+        manager.poweroff_result(&id(1), Err("blocked".into()));
+        assert!(manager.poweroff_open(), "the retry waits");
+        run(&mut manager, 31..36, &pump_stop(), &table);
+        assert!(manager.poweroff_open() && !manager.poweroff_accepted());
+        manager.poweroff_result(&id(1), Ok(()));
+        assert!(!manager.poweroff_open() && manager.poweroff_accepted());
+    }
+
+    #[test]
+    fn manager_poweroff_stays_open_when_the_alarm_clears_during_the_call() {
+        let mut manager = AlarmManager::new(STARTED_US);
+        let table = BTreeMap::new();
+        run(&mut manager, 0..31, &pump_stop(), &table);
+        run(&mut manager, 31..32, &[], &table);
+        assert!(manager.rows().is_empty());
+        assert!(manager.poweroff_open());
+        manager.poweroff_result(&id(1), Ok(()));
+        assert!(!manager.poweroff_open());
     }
 
     #[test]

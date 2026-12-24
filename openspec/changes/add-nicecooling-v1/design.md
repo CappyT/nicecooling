@@ -273,7 +273,7 @@ A write follows these steps:
 3. Change only the target fields and recompute the CRC-16/USB. The CRC bytes are expected to change.
 4. Write report 3, then read it back.
 5. Compare outside the volatile mask. An unexpected change raises an error and offers the restore.
-6. Send one output report 2 save-settings command (code name `SaveSettings`, bytes `02 00000002 00000000 34C6`) 4 s after the last report 3 write. The write worker owns the 4 s timer. More writes inside 4 s give one save-settings command. A failed save-settings command emits `WriteFailed`. A stop of the daemon waits for the command with the control running, for at most 8 s, but not when an Alarm called the poweroff.
+6. Send one output report 2 save-settings command (code name `SaveSettings`, bytes `02 00000002 00000000 34C6`) 4 s after the last report 3 write. The write worker owns the 4 s timer. More writes inside 4 s give one save-settings command. A failed save-settings command emits `WriteFailed`. A stop of the daemon waits for the command with the control running, for at most 8 s. In the same 8 s it waits until logind accepts the poweroff call of an Alarm, with the retry of a failed call. After that it waits for nothing.
 
 aquasuite X.75 and X.96 send the save-settings command this way (`docs/protocol/leakshield.md`). The secondary report 2 that the kernel driver sends after each control write is not used.
 

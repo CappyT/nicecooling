@@ -299,15 +299,19 @@ After the last report 3 or report 8 write, the daemon SHALL send one output repo
 - **THEN** the daemon emits `WriteFailed` and offers the restore of the backup
 
 ### Requirement: Stop with a pending save-settings command
-When the daemon stops while a write or the command is pending, it SHALL keep the control running until the command is sent, for at most 8 seconds. It SHALL NOT wait when an Alarm called the poweroff of the PC.
+When the daemon stops while a write or the command is pending, it SHALL keep the control running until the command is sent, for at most 8 seconds. It SHALL NOT wait for them after logind accepted the poweroff call of an Alarm. While such a call has no answer, or a failed one waits for its retry, the daemon SHALL also keep the control running, in the same 8 seconds.
 
 #### Scenario: Stop after a write
 - **WHEN** the service stops 1 second after a report 3 write
 - **THEN** the daemon sends the save-settings command 4 seconds after the write and then exits
 
-#### Scenario: Poweroff that an Alarm called
-- **WHEN** a leak Alarm calls the poweroff of the PC 1 second after a report 3 write and logind stops the service
+#### Scenario: Poweroff that logind accepted
+- **WHEN** logind accepts the poweroff call of a leak Alarm 1 second after a report 3 write and stops the service
 - **THEN** the daemon exits without the wait
+
+#### Scenario: Stop during a poweroff call
+- **WHEN** the service gets SIGTERM after the countdown of a leak Alarm ended and before logind answers
+- **THEN** the daemon exits only after logind accepted the call, or after 8 seconds
 
 ### Requirement: One write at a time
 The daemon SHALL run Leakshield setting writes in a separate worker with a queue of one.

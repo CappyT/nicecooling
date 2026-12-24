@@ -1,24 +1,31 @@
 //! A hwmon chip that loads after the daemon started (`asus_ec_sensors` can) feeds its Inputs
 //! without a restart. A chip with Channels restarts the daemon under the conditions of design D8.
 
+mod support;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use nicecooling_core::clock::{Clock, SimClock};
 use nicecooling_core::tick::percent_to_raw;
 use nicecooling_hwmon::fake::FakeSysfs;
 use nicecooling_protocol::sim::SimDevice;
+use nicecoolingd::alarms::logind::ZbusLogin1;
 use nicecoolingd::daemon::{self, Daemon, Options, Paths, RunEnd};
+use nicecoolingd::dbus::alarms::run_effects;
 use nicecoolingd::leakshield::DeviceIo;
 use nicecoolingd::leakshield::fields::FieldValue;
 use nicecoolingd::snapshot::{RestoreOutcome, read_snapshot, restore_bios};
 use nicecoolingd::state::StateStore;
 use nicecoolingd::tick_runner::TokioClock;
 use nicecoolingd::watchdog::Notifier;
+use support::PrivateBus;
+use support::logind_mock::Login1Handles;
 
 struct NoWatchdog;
 
@@ -412,6 +419,9 @@ async fn late_channel_does_not_restart_a_daemon_that_cannot_write_the_marker() {
     assert_eq!(daemon.run(Some(200)).await, RunEnd::LateChannels);
 }
 
+/// Bit 0 of the alarm bits. The tests give it the response `poweroff`.
+const EVENT: &str = "leakshield.fill-level-low-warning";
+
 fn with_leakshield(late: &mut Late) -> SimDevice {
     let sim = SimDevice::fw1022();
     let io = DeviceIo::new(Arc::new(sim.clone()), Arc::new(sim.clone()));
@@ -484,7 +494,6 @@ async fn late_channel_waits_for_the_end_of_a_pump_stop() {
 #[tokio::test]
 async fn a_hold_does_not_use_up_the_2_minutes() {
     for (seen_at, end) in [(100, RunEnd::LateChannels), (121, RunEnd::Limit)] {
-        const EVENT: &str = "leakshield.fill-level-low-warning";
         let mut late = Late::new(&format!("hold-{seen_at}"));
         let sim = with_leakshield(&mut late);
         sim.edit_report1(|r| r.alarm_bits = 1);
@@ -511,7 +520,6 @@ async fn a_hold_does_not_use_up_the_2_minutes() {
 
 #[tokio::test]
 async fn late_channel_waits_for_the_end_of_a_poweroff_countdown_of_a_warning() {
-    const EVENT: &str = "leakshield.fill-level-low-warning";
     let mut late = Late::new("countdown");
     let sim = with_leakshield(&mut late);
     sim.edit_report1(|r| r.alarm_bits = 1);
@@ -586,32 +594,102 @@ async fn a_stop_does_not_wait_for_a_leakshield_without_end() {
     assert_eq!(started.elapsed().as_secs(), 8);
 }
 
-/// logind stops the daemon for the poweroff that an Alarm called. A leak must not wait for the
-/// save-settings command.
-#[tokio::test(start_paused = true)]
-async fn a_stop_does_not_delay_a_poweroff_that_an_alarm_called() {
-    const EVENT: &str = "leakshield.fill-level-low-warning";
-    // The countdown ends before the stop, then during it.
-    for (delay_s, waits) in [(1, 0), (4, 2)] {
-        let mut late = Late::new(&format!("stop-poweroff-{delay_s}"));
-        let sim = with_leakshield(&mut late);
-        late.options.save_settings_delay = Duration::from_secs(6);
-        sim.edit_report1(|r| r.alarm_bits = 1);
-        let mut daemon = late.start().await;
-        daemon
-            .hub
-            .set_alarm_response(EVENT, "", "poweroff", delay_s)
-            .unwrap();
-        daemon.run(Some(40)).await;
-        write_field(&daemon).await;
-        let started = tokio::time::Instant::now();
-        daemon.finish_writes().await;
-        assert_eq!(
-            started.elapsed().as_secs(),
-            waits,
-            "a countdown of {delay_s} s"
-        );
+/// Runs the daemon until the countdown of an Alarm ends. The call to logind waits in the queue of
+/// the effect task, which does not run yet.
+async fn start_with_a_poweroff_call(late: &mut Late) -> Daemon {
+    let sim = with_leakshield(late);
+    late.options.save_settings_delay = Duration::from_secs(7);
+    sim.edit_report1(|r| r.alarm_bits = 1);
+    let mut daemon = late.start().await;
+    daemon
+        .hub
+        .set_alarm_response(EVENT, "", "poweroff", 1)
+        .unwrap();
+    for _ in 0..400 {
+        // The first tick of a run is immediate, so one tick would not advance a paused clock.
+        daemon.run(Some(2)).await;
+        let rows = daemon.hub.alarm_history(0, 0);
+        if rows.iter().any(|r| r.outcome == "poweroff-requested") {
+            return daemon;
+        }
     }
+    panic!("the countdown does not end");
+}
+
+/// Starts the effect task of the API with a mock of logind on a private bus.
+async fn start_logind(daemon: &Daemon) -> (PrivateBus, Login1Handles) {
+    let bus = PrivateBus::start();
+    let logind = Login1Handles::start(bus.connect().await).await;
+    let hub = daemon.hub.clone();
+    hub.set_login1(Arc::new(ZbusLogin1::new(bus.connect().await)));
+    let effects = hub.take_alarm_receiver().unwrap();
+    tokio::spawn(run_effects(bus.connect().await, hub, effects));
+    (bus, logind)
+}
+
+/// SIGTERM while the call is on its way. A leak must not lose its poweroff, and it must not wait
+/// for the save-settings command.
+#[tokio::test]
+async fn a_stop_waits_for_the_poweroff_call_and_not_for_the_leakshield() {
+    for write in [false, true] {
+        let mut late = Late::new(&format!("stop-call-{write}"));
+        let mut daemon = start_with_a_poweroff_call(&mut late).await;
+        if write {
+            write_field(&daemon).await;
+        }
+        let (_bus, logind) = start_logind(&daemon).await;
+        assert_eq!(logind.call_count(), 0);
+        let started = Instant::now();
+        assert_eq!(daemon.serve(async {}).await, RunEnd::Stopped);
+        assert_eq!(logind.call_count(), 1, "write: {write}");
+        assert!(started.elapsed() < Duration::from_secs(5), "write: {write}");
+    }
+}
+
+#[tokio::test]
+async fn a_stop_waits_for_the_retry_of_a_failed_poweroff_call() {
+    let mut late = Late::new("stop-retry");
+    let mut daemon = start_with_a_poweroff_call(&mut late).await;
+    let (_bus, logind) = start_logind(&daemon).await;
+    logind.fail.store(true, Ordering::SeqCst);
+    let (calls, fail) = (logind.calls.clone(), logind.fail.clone());
+    tokio::spawn(async move {
+        while calls.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // The answer of the first call is on its way, and the retry comes 5 s later.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        fail.store(false, Ordering::SeqCst);
+    });
+    assert_eq!(daemon.serve(async {}).await, RunEnd::Stopped);
+    assert_eq!(logind.call_count(), 2);
+}
+
+/// logind accepted the call and stops the daemon for the poweroff.
+#[tokio::test]
+async fn a_stop_does_not_delay_a_poweroff_that_logind_accepted() {
+    let mut late = Late::new("stop-accepted");
+    let mut daemon = start_with_a_poweroff_call(&mut late).await;
+    let (_bus, logind) = start_logind(&daemon).await;
+    while logind.call_count() == 0 {
+        daemon.run(Some(1)).await;
+    }
+    daemon.run(Some(10)).await;
+    write_field(&daemon).await;
+    let started = Instant::now();
+    assert_eq!(daemon.serve(async {}).await, RunEnd::Stopped);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(logind.call_count(), 1);
+}
+
+/// The D-Bus API did not start, so no call can go out.
+#[tokio::test(start_paused = true)]
+async fn a_stop_without_a_logind_client_does_not_wait_for_a_call() {
+    let mut late = Late::new("stop-no-logind");
+    let mut daemon = start_with_a_poweroff_call(&mut late).await;
+    let started = tokio::time::Instant::now();
+    assert_eq!(daemon.serve(async {}).await, RunEnd::Stopped);
+    assert_eq!(started.elapsed(), Duration::ZERO);
 }
 
 #[tokio::test]

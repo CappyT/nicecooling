@@ -1057,7 +1057,7 @@ impl Hub {
     /// boot and does not count.
     pub fn restart_hold(&self) -> Option<&'static str> {
         let rows = self.alarm_rows();
-        if rows.iter().any(|row| row.poweroff_at_us != 0) {
+        if self.poweroff_open() || rows.iter().any(|row| row.poweroff_at_us != 0) {
             Some("a poweroff is pending")
         } else if rows.iter().any(|row| row.event == PUMP_STOP) {
             Some("the Alarm pump-stop is active")
@@ -1066,9 +1066,15 @@ impl Hub {
         }
     }
 
-    /// An Alarm called the poweroff of the PC.
-    pub fn poweroff_called(&self) -> bool {
-        lock(&self.alarms).poweroff_called()
+    /// logind did not accept the poweroff of an Alarm yet. Without a logind client no call goes
+    /// out.
+    pub fn poweroff_open(&self) -> bool {
+        self.login1.get().is_some() && lock(&self.alarms).poweroff_open()
+    }
+
+    /// logind accepted the poweroff of an Alarm.
+    pub fn poweroff_accepted(&self) -> bool {
+        lock(&self.alarms).poweroff_accepted()
     }
 
     pub fn poweroff_result(&self, instance: &str, result: std::result::Result<(), String>) {
