@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use super::delete::{MIN_FREE_BYTES, has_space_to_compact, should_compact};
 use super::notes::{MAX_NOTES, note_text};
 use super::prefs::HistoryPrefs;
-use super::prune::prune;
+use super::prune::{Clock, PruneSchedule, prune};
 use super::request::{Done, HistoryReply, HistoryRequest, HistoryRequests};
 use super::{HistoryDb, HistoryWriter, OpenError};
 use crate::model::{AppState, DaemonEvent, FLAG_NO_VALUE};
@@ -71,6 +71,7 @@ pub struct HistoryService {
     state: AppState,
     /// The time of the newest Sample, in Unix seconds.
     newest: Option<i64>,
+    schedule: PruneSchedule,
     compaction: Compaction,
 }
 
@@ -88,6 +89,7 @@ impl HistoryService {
             requests,
             state: AppState::default(),
             newest: None,
+            schedule: PruneSchedule::default(),
             compaction: Compaction {
                 min_free_bytes: MIN_FREE_BYTES,
                 free_space: Box::new(free_space),
@@ -112,9 +114,10 @@ impl HistoryService {
         self
     }
 
-    /// Record the event, answer the waiting requests, and write what is due. `clock_s` is the
-    /// clock in Unix seconds.
-    pub fn step(&mut self, input: StepInput<'_>, clock_s: i64) {
+    /// Record the event, answer the waiting requests, and write what is due.
+    pub fn step(&mut self, input: StepInput<'_>, clock: impl Into<Clock>) {
+        let clock = clock.into();
+        let clock_s = clock.unix_s;
         if let Ok(writer) = &mut self.writer {
             let prefs = self.prefs.lock().unwrap_or_else(|e| e.into_inner());
             writer.set_prefs(&prefs);
@@ -135,10 +138,18 @@ impl HistoryService {
             drop(message.guard);
             let _ = message.reply.send(reply);
         }
-        if let Ok(writer) = &mut self.writer
-            && let Err(error) = writer.tick(now)
-        {
+        let Ok(writer) = &mut self.writer else {
+            return;
+        };
+        if let Err(error) = writer.tick(now) {
             eprintln!("nicecooling: history write: {error}");
+        }
+        if self.schedule.due(clock) {
+            // A Sample from before the clock was set back does not move the prune ahead.
+            match writer.prune_now(now.min(clock_s)) {
+                Ok(_) => self.schedule.done(clock),
+                Err(error) => eprintln!("nicecooling: history prune: {error}"),
+            }
         }
     }
 

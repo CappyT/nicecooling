@@ -304,7 +304,9 @@ fn scope_change_counts_again() {
         }),
     );
     let dialog = delete_dialog(&ui).dialog;
-    assert!(plain(&dialog.text).starts_with("Delete about 37 200 samples and 620 minute rows of 62"));
+    assert!(
+        plain(&dialog.text).starts_with("Delete about 37 200 samples and 620 minute rows of 62")
+    );
     assert!(dialog.enabled);
 }
 

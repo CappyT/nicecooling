@@ -29,6 +29,7 @@ use crate::graphs::values::{ActiveSession, DaemonCalls, DaemonLink, LogindSessio
 use crate::graphs::view::{SharedView, lock_view};
 use crate::history::HistoryDb;
 use crate::history::prefs::HistoryPrefs;
+use crate::history::prune::Clock;
 use crate::history::request::HistoryRequests;
 use crate::history::service::{HistoryService, StepInput};
 use crate::i18n::Locale;
@@ -205,6 +206,7 @@ pub fn spawn_history(
         }
         let runtime = small_runtime();
         let mut service = HistoryService::new(open, prefs, requests);
+        let started = Instant::now();
         loop {
             let next = next_event(&runtime, &mut events);
             let input = match &next {
@@ -213,7 +215,11 @@ pub fn spawn_history(
                 NextEvent::Lost => StepInput::Lost,
                 NextEvent::Closed => break,
             };
-            service.step(input, unix_s());
+            let clock = Clock {
+                unix_s: unix_s(),
+                monotonic_s: started.elapsed().as_secs() as i64,
+            };
+            service.step(input, clock);
         }
     });
 }

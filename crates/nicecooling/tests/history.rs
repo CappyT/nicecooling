@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use nicecooling::history::delete::{Table, count_older_than, disk_size};
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
+use nicecooling::history::prune::{Clock, PruneSchedule};
 use nicecooling::history::{
     HistoryDb, HistoryWriter, MinuteRow, OpenError, SampleRow, WAL_SIZE_LIMIT, prune,
 };
@@ -138,8 +139,7 @@ fn hourly_prune_48h_samples_365d_minutes() {
     )
     .unwrap();
     let mut writer = HistoryWriter::new(db);
-    // The prune runs on the first tick, then once per hour.
-    writer.tick(now).unwrap();
+    writer.prune_now(now).unwrap();
     let samples = writer.db().samples("s", 0, i64::MAX).unwrap();
     assert_eq!(
         samples.iter().map(|row| row.0).collect::<Vec<_>>(),
@@ -150,10 +150,7 @@ fn hourly_prune_48h_samples_365d_minutes() {
         minutes.iter().map(|row| row.t).collect::<Vec<_>>(),
         vec![now - minute_retention(), now - 3600]
     );
-    // 59 minutes later nothing prunes; at one hour the sample at the cutoff goes.
-    writer.tick(now + 59 * 60).unwrap();
-    assert_eq!(writer.db().count("samples").unwrap(), 2);
-    writer.tick(now + 3600).unwrap();
+    writer.prune_now(now + 3600).unwrap();
     assert_eq!(writer.db().count("samples").unwrap(), 1);
 }
 
@@ -839,28 +836,105 @@ fn prune_with_2y_removes_a_731d_minute_row() {
     assert_eq!(ages(&writer, T0).1, [729 * DAY]);
 }
 
+/// The seconds of the first hours of an app in which the schedule prunes. `clock` gives the clock
+/// at each second.
+fn prunes(clock: impl Fn(i64) -> Clock) -> Vec<i64> {
+    let mut schedule = PruneSchedule::default();
+    (0..9000)
+        .filter(|second| {
+            let clock = clock(*second);
+            let due = schedule.due(clock);
+            if due {
+                schedule.done(clock);
+            }
+            due
+        })
+        .collect()
+}
+
 #[test]
-fn prune_runs_at_the_first_tick_and_then_hourly() {
-    let limit = 2 * DAY;
-    // The ages at T0: too old, 30 minutes left, 90 minutes left.
-    let mut writer = writer_with_ages(T0, &[limit + 1, limit - 1800, limit - 5400], &[]);
-    writer.tick(T0).unwrap();
-    assert_eq!(ages(&writer, T0).0, [limit - 1800, limit - 5400]);
-    writer.tick(T0 + 3599).unwrap();
-    assert_eq!(ages(&writer, T0).0.len(), 2, "no prune before one hour");
-    writer.tick(T0 + 3600).unwrap();
-    assert_eq!(ages(&writer, T0).0, [limit - 5400]);
+fn prune_runs_10_minutes_after_the_start_and_then_hourly() {
+    assert_eq!(prunes(|second| (T0 + second).into()), [600, 4200, 7800]);
+}
+
+#[test]
+fn prune_waits_10_minutes_after_a_jump_of_the_clock() {
+    // The clock of `second`, with the wall clock `ahead` seconds ahead.
+    let clock = |second: i64, ahead: i64| Clock {
+        unix_s: T0 + second + ahead,
+        monotonic_s: second,
+    };
+    // The clock is 2 years ahead at the start, and the time server sets it after 5 minutes.
+    let start = prunes(|second| clock(second, if second < 300 { 730 * DAY } else { 0 }));
+    assert_eq!(start, [900, 4500, 8100]);
+    // A jump just before the prune of the hour, ahead or back.
+    for jump in [730 * DAY, -2 * DAY] {
+        let later = prunes(|second| clock(second, if second < 4190 { 0 } else { jump }));
+        assert_eq!(later, [600, 4790, 8390], "{jump}");
+    }
+    // A small correction is no jump.
+    let small = prunes(|second| clock(second, if second < 300 { 0 } else { 3600 }));
+    assert_eq!(small, [600, 4200, 7800]);
+    // Many small ones are a jump each time that their sum passes 1 hour: here at the seconds 1801,
+    // 3602, 5403, 7204. The prune of the hour then waits 10 minutes from the last of them.
+    let drift = prunes(|second| clock(second, second * 2));
+    assert_eq!(drift, [600, 4202, 7804]);
+}
+
+/// Record one Sample per second from `from` for `seconds` seconds.
+fn record_from(writer: &mut HistoryWriter, from: i64, seconds: i64, value: f64) {
+    for t in from..from + seconds {
+        writer.record(t, "s", "degC", Some(value));
+        writer.tick(t).unwrap();
+    }
+}
+
+#[test]
+fn clock_that_goes_back_keeps_the_writes_and_the_minute_rows() {
+    let mut writer = writer();
+    // The clock is a year ahead, and then the time server sets it.
+    record_from(&mut writer, T0 + 365 * DAY, 150, 1.0);
+    // A wait with no event can come first.
+    writer.tick(T0 - 1).unwrap();
+    record_from(&mut writer, T0, 150, 2.0);
+    let db = writer.db();
+    let of_today = db.samples("s", T0, T0 + DAY).unwrap();
+    assert!(of_today.len() >= 140, "{} Samples", of_today.len());
+    let minutes: Vec<_> = db.minutes("s", 0, i64::MAX).unwrap();
+    let rows: Vec<_> = minutes.iter().map(|row| (row.t - T0, row.n)).collect();
+    let ahead = 365 * DAY;
+    assert_eq!(
+        rows,
+        [
+            (0, 60),
+            (60, 60),
+            (ahead, 60),
+            (ahead + 60, 60),
+            // The minute that was open at the change of the clock.
+            (ahead + 120, 30)
+        ]
+    );
+}
+
+#[test]
+fn clock_that_goes_back_10_s_writes_no_minute_twice() {
+    let mut writer = writer();
+    record_from(&mut writer, T0, 125, 1.0);
+    record_from(&mut writer, T0 + 115, 80, 1.0);
+    let minutes = writer.db().minutes("s", 0, i64::MAX).unwrap();
+    let rows: Vec<_> = minutes.iter().map(|row| (row.t - T0, row.n)).collect();
+    assert_eq!(rows[..2], [(0, 60), (60, 60)]);
 }
 
 #[test]
 fn prune_reads_the_period_keys_before_each_run() {
     let mut writer = writer_with_ages(T0, &[36 * 3600], &[60 * DAY]);
-    writer.tick(T0).unwrap();
+    writer.prune_now(T0).unwrap();
     assert_eq!(ages(&writer, T0), (vec![36 * 3600], vec![60 * DAY]));
     // A second app process of the same user changes the keys.
     set_meta(writer.db(), "sample_period", "24h");
     set_meta(writer.db(), "minute_period", "30d");
-    writer.tick(T0 + 3600).unwrap();
+    writer.prune_now(T0 + 3600).unwrap();
     assert_eq!(ages(&writer, T0), (vec![], vec![]));
 }
 
@@ -872,7 +946,7 @@ fn sample_period_3d_prunes_no_sample_and_keeps_the_prune_of_the_minute_rows() {
         .db()
         .set_minute_period(MinutePeriod::ThreeMonths)
         .unwrap();
-    writer.tick(T0).unwrap();
+    writer.prune_now(T0).unwrap();
     assert_eq!(ages(&writer, T0), (vec![20 * DAY], vec![DAY]));
 }
 
@@ -880,7 +954,7 @@ fn sample_period_3d_prunes_no_sample_and_keeps_the_prune_of_the_minute_rows() {
 fn minute_period_that_is_not_a_choice_prunes_no_minute_row() {
     let mut writer = writer_with_ages(T0, &[3 * DAY, DAY], &[4000 * DAY]);
     set_meta(writer.db(), "minute_period", "10y");
-    writer.tick(T0).unwrap();
+    writer.prune_now(T0).unwrap();
     assert_eq!(ages(&writer, T0), (vec![DAY], vec![4000 * DAY]));
 }
 

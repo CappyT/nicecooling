@@ -314,7 +314,7 @@ Reason for 25%: a compaction writes every row that stays. With this rule, that c
 
 The rule reads the state of the file and not the size of the delete. The free pages of earlier prunes count too.
 
-A prune of the schedule, at the start and once per hour, never compacts. Reason: after a weekend without the app, the prune at the start frees most of the pages of the Samples. A compaction at each such start would write the whole store again, and the Samples of the next hours fill the free pages.
+A prune of the schedule, the first one and then one per hour, never compacts. Reason: after a weekend without the app, the first prune frees most of the pages of the Samples. A compaction at each such start would write the whole store again, and the Samples of the next hours fill the free pages.
 
 The compaction writes every row that stays, first to a copy and then through the WAL file. The SQLite that the app builds keeps this copy in a file.
 
@@ -454,6 +454,18 @@ So each prune, each count of a confirmation and each range delete runs one state
 A stop of the app in the middle leaves a delete done for some Series only. The user starts it again. The delete of the whole history has no condition and empties each table in one statement.
 
 Rejected: a second index on the time. It adds a second tree to the largest table.
+
+### H20. A wrong clock deletes nothing (sensor-history)
+
+The prune compares the times of the rows with the wall clock. A clock that is years ahead makes every row too old. This happens at the start of a system with an empty clock battery, until the time server sets the clock.
+
+- The first prune runs 10 minutes after the start and not at the start. The next ones run once per hour of the monotonic clock.
+- When the offset between the wall clock and the monotonic clock changes by more than 1 hour, the clock jumped. The next prune then waits 10 minutes again. The offset compares with the one at the start of the wait, so many small changes count as a jump too.
+- The monotonic clock stands still while the system sleeps. A sleep of more than 1 hour therefore gives the same wait, which costs nothing.
+
+A clock that stays wrong for more than 10 minutes is not detected. The confirmed deletes do not wait: the dialog names the number of their rows.
+
+A clock that is set back does not stop the writes. A present time before the last write starts a write at once. A Sample that is more than 60 s older than the last write starts the Minute rows again from its own time, and the minutes of the wrong time are written as they are.
 
 ## Storage
 
@@ -623,7 +635,7 @@ Task 1.7 tests the "back" statements with the old loader and the old schema text
 - [A second app process of the same user does not see a delete of the first, and sees a new period only at its next prune] -> H5 states the limit, and `docs/app.md` says it. The data of the range can come back for up to one minute, and the user can delete again.
 - [A settings file that is absent or that does not parse gives an empty list of not recorded sensors] -> the app records every sensor again and deletes no row. The user turns the switches off again. The two periods are not in that file (H2).
 - [A period key with a value that is not a choice stops the prune of its rows, so the store grows] -> the Settings screen shows the text of H2 until the user picks a period.
-- [A delete cannot be undone] -> every delete has a confirmation with the exact count, the destructive button and the text "You cannot undo this."
+- [A delete cannot be undone] -> every delete has a confirmation with the count, the destructive button and the text "You cannot undo this."
 - [A downgrade prunes at 48 hours and 365 days] -> the subsection "Downgrade" of `docs/app.md` says it and gives the steps.
 - [A stop of the app during an export or an image save leaves a file `<name>.part`] -> the file is next to the chosen file and has its name. The user removes it.
 - [A spreadsheet program reads a field that starts with `=`, `+`, `-` or `@` as a formula, and a sensor name can start so] -> accepted. The user gives the names, and the file is plain CSV for every reader.

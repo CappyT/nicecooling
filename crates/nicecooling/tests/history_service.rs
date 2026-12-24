@@ -9,6 +9,7 @@ use nicecooling::history::csv::Column;
 use nicecooling::history::delete::HistoryRange;
 use nicecooling::history::export::{self, Export, Outcome};
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
+use nicecooling::history::prune::Clock;
 use nicecooling::history::query::{Resolution, load_series, window_kind};
 use nicecooling::history::request::{Done, HistoryHandle, HistoryReply, HistoryRequest};
 use nicecooling::history::service::{HistoryService, StepInput};
@@ -530,4 +531,25 @@ fn chart_read_works_while_an_operation_runs() {
     let _answer = handle.send(request, handle.begin());
     service.step(StepInput::NoEvent, T0);
     assert_eq!(*points.lock().unwrap(), Some(5_000));
+}
+
+#[test]
+fn wrong_clock_at_the_start_deletes_nothing() {
+    let dir = Dir::new();
+    let path = dir.database();
+    filled(&path, 1000);
+    let mut rig = rig(&path);
+    let clock = |second: i64, ahead: i64| Clock {
+        unix_s: T0 + second + ahead,
+        monotonic_s: second,
+    };
+    // The clock is 10 years ahead for 9 minutes.
+    for second in 0..540 {
+        rig.service
+            .step(StepInput::NoEvent, clock(second, 3650 * DAY));
+    }
+    for second in 540..1200 {
+        rig.service.step(StepInput::NoEvent, clock(second, 0));
+    }
+    assert_eq!(reader(&path).count("samples").unwrap(), 1000);
 }

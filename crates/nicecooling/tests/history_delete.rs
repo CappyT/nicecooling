@@ -803,7 +803,10 @@ fn scheduled_prune_that_leaves_enough_free_pages_does_not_compact() {
     fill(&path, &["a"], 0, 50_000);
     let mut rig = Rig::compacting(&path);
     let before = pages(&path).0;
-    rig.service.step(StepInput::NoEvent, T0 + 25_000 + 2 * DAY);
+    let now = T0 + 25_000 + 2 * DAY;
+    rig.service.step(StepInput::NoEvent, now - 600);
+    assert_eq!(reader(&path).count("samples").unwrap(), 50_000);
+    rig.service.step(StepInput::NoEvent, now);
     let (file, free) = pages(&path);
     assert_eq!(reader(&path).count("samples").unwrap(), 25_000);
     assert_eq!(file, before);

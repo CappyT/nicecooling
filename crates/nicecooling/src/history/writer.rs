@@ -4,7 +4,7 @@ use super::db::{HistoryDb, MinuteRow, SampleRow};
 use super::delete::{self, HistoryRange};
 use super::prefs::HistoryPrefs;
 use super::prune::prune;
-use super::{BATCH_INTERVAL_S, PRUNE_INTERVAL_S};
+use super::{BATCH_INTERVAL_S, CLOCK_SET_BACK_S};
 
 #[derive(Default)]
 struct MinuteAcc {
@@ -54,7 +54,6 @@ pub struct HistoryWriter {
     minutes: BTreeMap<(String, i64), MinuteAcc>,
     deleted: Vec<Deleted>,
     last_flush: Option<i64>,
-    last_prune: Option<i64>,
     minute_floor: i64,
     transactions: u64,
 }
@@ -68,7 +67,6 @@ impl HistoryWriter {
             minutes: BTreeMap::new(),
             deleted: Vec::new(),
             last_flush: None,
-            last_prune: None,
             minute_floor: i64::MIN,
             transactions: 0,
         }
@@ -103,6 +101,7 @@ impl HistoryWriter {
         {
             return;
         }
+        self.follow_clock(t);
         let minute = t - t.rem_euclid(60);
         if minute >= self.minute_floor {
             self.minutes
@@ -121,21 +120,26 @@ impl HistoryWriter {
         });
     }
 
-    /// Write the batch when 10 s passed since the last one, and prune when an hour passed.
+    /// Write the batch when 10 s passed since the last one, or when the clock went back.
     pub fn tick(&mut self, now: i64) -> rusqlite::Result<()> {
+        self.follow_clock(now);
         let flush_due = self
             .last_flush
-            .is_none_or(|last| now - last >= BATCH_INTERVAL_S);
+            .is_none_or(|last| now < last || now - last >= BATCH_INTERVAL_S);
         if flush_due {
             self.flush(now)?;
         }
-        let prune_due = self
-            .last_prune
-            .is_none_or(|last| now - last >= PRUNE_INTERVAL_S);
-        if prune_due {
-            self.prune_now(now)?;
-        }
         Ok(())
+    }
+
+    /// After a clock that was set back, the minutes from here on are new ones.
+    fn follow_clock(&mut self, now: i64) {
+        if self
+            .last_flush
+            .is_some_and(|last| last - now > CLOCK_SET_BACK_S)
+        {
+            self.minute_floor = i64::MIN;
+        }
     }
 
     /// Prune at once with the two periods of the database. A stored period that is not a choice
@@ -143,13 +147,11 @@ impl HistoryWriter {
     pub fn prune_now(&mut self, now: i64) -> rusqlite::Result<(usize, usize)> {
         let samples = self.db.sample_period()?;
         let minutes = self.db.minute_period()?;
-        let removed = prune(
+        prune(
             &self.db,
             samples.map(|period| now - period.seconds() as i64),
             minutes.map(|period| now - period.seconds() as i64),
-        )?;
-        self.last_prune = Some(now);
-        Ok(removed)
+        )
     }
 
     /// Delete a range from the store and from memory, for the sensors of `scope` or for all. A
@@ -193,7 +195,8 @@ impl HistoryWriter {
         let done: Vec<(String, i64)> = self
             .minutes
             .keys()
-            .filter(|(_, minute)| minute + 60 <= now)
+            // A minute after the present one is from before the clock was set back.
+            .filter(|(_, minute)| minute + 60 <= now || *minute > now + CLOCK_SET_BACK_S)
             .cloned()
             .collect();
         let minute_rows: Vec<MinuteRow> = done

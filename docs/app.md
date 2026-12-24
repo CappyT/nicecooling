@@ -257,7 +257,7 @@ The app writes the history of the sensors while it runs, also with `--background
 The card "History" of the Settings screen has two periods. The Sample period is 24 hours, 48 hours, 7 days or 30 days, and the default is 48 hours. The Minute period is 30 days, 90 days, 1 year, 2 years or 5 years, and the default is 1 year.
 
 - The two periods are in `history.db`, with the data that they keep. `settings.toml` holds no period, so a lost or damaged settings file deletes no row.
-- The prune at the start and then once per hour deletes the rows older than their period.
+- The prune deletes the rows older than their period. It runs 10 minutes after the start, and then once per hour. After a jump of the clock of more than 1 hour it waits 10 minutes again.
 - A shorter period that deletes rows asks for a confirmation, which names the number of rows.
 - "Recorded sensors" has a switch for each sensor and each Channel. With the switch off, the app records no new row of that sensor. The stored rows stay.
 - The app records a new sensor from its first value on.

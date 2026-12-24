@@ -83,7 +83,7 @@ The app SHALL have two settings. The Sample period SHALL be 24 hours, 48 hours, 
 
 #### Scenario: Settings file removed
 - **WHEN** the Sample period is 30 days, the Minute period is 5 years, and the user removes `settings.toml` and restarts the app
-- **THEN** the periods are still 30 days and 5 years, and the prune at the start deletes no Sample that is 29 days old and no Minute row that is 4 years old
+- **THEN** the periods are still 30 days and 5 years, and the first prune deletes no Sample that is 29 days old and no Minute row that is 4 years old
 
 #### Scenario: Settings file that does not parse
 - **WHEN** the Sample period is 7 days and `settings.toml` is not valid TOML at the start of the app
@@ -127,7 +127,7 @@ When the app cannot open the history database, the two period rows of the Settin
 - **THEN** both period rows are off with the text, and both estimates read `--`
 
 ### Requirement: Prune
-At its start and then once per hour, the app SHALL delete each Sample that is older than the Sample period. It SHALL also delete each Minute row that is older than the Minute period.
+Ten minutes after its start and then once per hour, the app SHALL delete each Sample that is older than the Sample period. It SHALL also delete each Minute row that is older than the Minute period. When the wall clock moves by more than 1 hour against the monotonic clock, the app SHALL wait 10 minutes from that time before the next such prune.
 
 #### Scenario: Sample older than the period
 - **WHEN** the Sample period is 24 hours and a Sample is 25 hours old at the prune
@@ -144,6 +144,17 @@ At its start and then once per hour, the app SHALL delete each Sample that is ol
 #### Scenario: Minute period of 2 years
 - **WHEN** the Minute period is 2 years and a Minute row is 731 days old at the prune
 - **THEN** the prune deletes the Minute row
+
+#### Scenario: Clock ahead at the start
+- **WHEN** the clock of the system is 2 years ahead at the start of the app and the time server sets it after 5 minutes
+- **THEN** the app deletes no row before minute 15, and its prune then uses the right time
+
+### Requirement: Clock that is set back
+When the clock of the system goes back, the app SHALL go on with its writes at once, and it SHALL write the Minute rows of the new time.
+
+#### Scenario: Clock one year ahead
+- **WHEN** the clock is one year ahead for some minutes and the time server sets it back
+- **THEN** the store holds the Samples and the Minute rows of the time after the change with 10 s of delay at most
 
 ### Requirement: Change of a period
 A change to a shorter period that deletes one row or more SHALL show a confirmation that names the number of rows. After the confirmation, the app SHALL store the period in the database and SHALL start the delete of these rows within 2 s. Without the confirmation, the stored period SHALL keep its value. A change that deletes no row SHALL apply with no question.
@@ -405,7 +416,7 @@ The History screen SHALL delete the rows of the shown range for the shown Series
 - **THEN** the scope "Shown series" is off with the reason, and the scope "All series" works
 
 ### Requirement: Confirmation of a range delete
-Before a range delete, the app SHALL show a confirmation that names the exact number of Samples, the exact number of Minute rows, the number of Series and the range. The dialog SHALL say that the delete cannot be undone. The button SHALL be the destructive button "Delete". It SHALL be off while the app counts and when the count is 0.
+Before a range delete, the app SHALL show a confirmation that names the number of Samples, the number of Minute rows, the number of Series and the range. The dialog SHALL say "about" before the numbers, because the app records while the user reads it. The dialog SHALL say that the delete cannot be undone. The button SHALL be the destructive button "Delete". It SHALL be off while the app counts and when the count is 0.
 
 #### Scenario: Count
 - **WHEN** the range is 14:00:00 to 14:09:59 and the scope holds 1 800 Samples and 30 Minute rows of 3 Series in it
@@ -424,7 +435,7 @@ Before a range delete, the app SHALL show a confirmation that names the exact nu
 - **THEN** no row is deleted
 
 ### Requirement: Delete of the whole history
-The Settings screen SHALL delete every Sample and every Minute row of the store. The confirmation SHALL name the exact number of Samples, of Minute rows and of Series with rows, and SHALL say that the delete cannot be undone. It SHALL have the switch "Also delete the <n> Notes", with the number of Notes, off by default. The Views SHALL stay. The app SHALL keep recording.
+The Settings screen SHALL delete every Sample and every Minute row of the store. The confirmation SHALL name the number of Samples, of Minute rows and of Series with rows, and SHALL say that the delete cannot be undone. It SHALL have the switch "Also delete the <n> Notes", with the number of Notes, off by default. The Views SHALL stay. The app SHALL keep recording.
 
 #### Scenario: Confirmation text
 - **WHEN** the store holds 10 368 000 Samples and 525 600 Minute rows of 62 Series, and 12 Notes
@@ -439,7 +450,7 @@ The Settings screen SHALL delete every Sample and every Minute row of the store.
 - **THEN** the store holds no Note
 
 ### Requirement: Compaction
-After a range delete, a delete of the whole history or a change to a shorter period that the user confirmed, the app SHALL compact the database file when its free pages are 25% of the file or more and 64 MB or more. It SHALL read both sizes from `freelist_count` and `page_count` and SHALL scan no table. The file SHALL then give the free space back to the disk. The app SHALL NOT compact the file after a prune at its start or after an hourly prune.
+After a range delete, a delete of the whole history or a change to a shorter period that the user confirmed, the app SHALL compact the database file when its free pages are 25% of the file or more and 64 MB or more. It SHALL read both sizes from `freelist_count` and `page_count` and SHALL scan no table. The file SHALL then give the free space back to the disk. The app SHALL NOT compact the file after a prune of the schedule, the first or an hourly one.
 
 #### Scenario: Whole history
 - **WHEN** the user deletes a history of 10 368 000 Samples in a file of 238 MB
@@ -465,8 +476,8 @@ After a range delete, a delete of the whole history or a change to a shorter per
 - **WHEN** the hourly prune removes 216 000 Samples of 60 Series
 - **THEN** the app does not compact the file
 
-#### Scenario: Prune at the start after a weekend
-- **WHEN** the app starts after 60 hours and the prune at the start leaves 230 MB of free pages in a file of 238 MB
+#### Scenario: First prune after a weekend
+- **WHEN** the app starts after 60 hours and its first prune leaves 230 MB of free pages in a file of 238 MB
 - **THEN** the app does not compact the file
 
 ### Requirement: Compaction that does not run or fails

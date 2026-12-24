@@ -431,7 +431,7 @@ CREATE INDEX notes_t ON notes (t);
 - A period value that is not in the table above is not valid. The prune then deletes no row of that period, until the user picks a period in the Settings screen. The other period keeps its value and its prune.
 - A file with a `schema_version` above 2 is not written. The app records nothing and draws no chart from it.
 - The app inserts one transaction every 10 s. It writes the `minutes` row of each complete minute in the same transaction.
-- At the start and then once per hour, the prune deletes the `samples` older than the Sample period and the `minutes` older than the Minute period. It runs one statement per series on the range of the primary key, does not read the whole table and commits after each series.
+- Ten minutes after the start and then once per hour, the prune deletes the `samples` older than the Sample period and the `minutes` older than the Minute period. It runs one statement per series on the range of the primary key, does not read the whole table and commits after each series. A jump of the wall clock of more than 1 hour against the monotonic clock starts the 10 minutes again, so a wrong clock at the start deletes nothing.
 - Each writer open sets `journal_size_limit` to 64 MiB. After a checkpoint SQLite cuts the WAL file to this size, so a large prune does not leave a large WAL file.
 - A gap is a time with no row. The views draw it as a break.
 - The Settings screen estimates 23 bytes for each `samples` row and 44 bytes for each `minutes` row. For 60 series this is about 238 MB for 48 hours of `samples` and about 1.4 GB for 1 year of `minutes`.
