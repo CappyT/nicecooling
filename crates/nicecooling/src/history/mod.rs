@@ -3,6 +3,7 @@
 pub mod csv;
 pub mod db;
 pub mod delete;
+pub mod export;
 pub mod prefs;
 pub mod prune;
 pub mod query;
