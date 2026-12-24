@@ -18,6 +18,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::app::{AppModel, now_us};
 use crate::command::Command;
 use crate::dashboards::chart::{ChartEntry, ChartKey};
+use crate::history::query::{load_series, window_kind};
 use crate::history::{HistoryDb, OpenError};
 use crate::model::AppState;
 use crate::screens::ScreenInput;
@@ -538,9 +539,10 @@ impl ScreenView {
                 let Some(db) = HistoryDb::open_reader(&shown)? else {
                     return Ok(Vec::new());
                 };
+                let kind = window_kind(&db, &selected, from, to)?;
                 selected
                     .iter()
-                    .map(|id| crate::history::query::load_series(&db, id, from, to, now))
+                    .map(|id| load_series(&db, id, from, to, kind))
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(OpenError::from)
             });

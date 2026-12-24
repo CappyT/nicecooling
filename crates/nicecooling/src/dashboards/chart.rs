@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::Tile;
 use crate::history::db::HistoryDb;
-use crate::history::query::{load_series, time_buckets};
+use crate::history::query::{load_series, time_buckets, window_kind};
 
 /// What a chart Tile reads. Two Tiles with one key share one read and one line.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -79,8 +79,10 @@ pub fn read(path: &Path, keys: &[ChartKey], now: i64) -> Result<Vec<Runs>, Strin
     keys.iter()
         .map(|key| {
             let (from, to) = domain(key.span_min, now);
-            let series =
-                load_series(&db, &key.sensor, from, to, now).map_err(|error| error.to_string())?;
+            // One kind per chart: a sensor with no samples does not change the other charts.
+            let series = window_kind(&db, std::slice::from_ref(&key.sensor), from, to)
+                .and_then(|kind| load_series(&db, &key.sensor, from, to, kind))
+                .map_err(|error| error.to_string())?;
             Ok(time_buckets(&series, bucket_width_s(key.span_min))
                 .into_iter()
                 .map(|run| run.into_iter().map(|point| (point.t, point.mean)).collect())

@@ -1,6 +1,6 @@
 mod support;
 
-use nicecooling::history::query::{Resolution, load_series};
+use nicecooling::history::query::{Resolution, load_series, window_kind};
 use nicecooling::history::{HistoryDb, HistoryWriter};
 use nicecooling::i18n::{EN, IT};
 use nicecooling::model::{AlarmRecord, AppState, Outcome, Response, Severity};
@@ -44,10 +44,11 @@ fn loaded(ui: &HistoryUi, now: i64) -> ChartData {
     }
     writer.tick(T0 + 410).unwrap();
     let (from, to) = ui.window(now);
+    let kind = window_kind(writer.db(), &ui.selected, from, to).unwrap();
     ChartData::Loaded(
         ui.selected
             .iter()
-            .map(|id| load_series(writer.db(), id, from, to, now).unwrap())
+            .map(|id| load_series(writer.db(), id, from, to, kind).unwrap())
             .collect(),
     )
 }
@@ -210,7 +211,8 @@ fn history_states() {
     }
     let later = T0 + 3 * 24 * 3600;
     let (from, to) = old.window(later);
-    let series = load_series(writer.db(), "nct6798_temp1", from, to, later).unwrap();
+    let kind = window_kind(writer.db(), &old.selected, from, to).unwrap();
+    let series = load_series(writer.db(), "nct6798_temp1", from, to, kind).unwrap();
     assert_eq!(series.resolution, Resolution::Minutes);
     let aggregate = HistoryModel::build(
         &input(&state, &feedback),
@@ -262,7 +264,8 @@ fn gap_drawn_as_break() {
         writer.record(t, "x", "degC", if t == T0 + 30 { None } else { Some(1.0) });
         writer.tick(t).unwrap();
     }
-    let series = load_series(writer.db(), "x", T0, T0 + 60, T0 + 60).unwrap();
+    let kind = window_kind(writer.db(), &["x".to_owned()], T0, T0 + 60).unwrap();
+    let series = load_series(writer.db(), "x", T0, T0 + 60, kind).unwrap();
     assert_eq!(series.segments.len(), 2);
     assert_eq!(series.segments[0].len(), 30);
 

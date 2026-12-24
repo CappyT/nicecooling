@@ -11,7 +11,7 @@ use gpui_component::{Disableable as _, h_flex, v_flex};
 
 use crate::app::now_us;
 use crate::history::HistoryDb;
-use crate::history::query::{downsample, load_series};
+use crate::history::query::{downsample, load_series, window_kind};
 use crate::icons::{NcIcon, icon, small_icon};
 use crate::screen_view::{InputKey, ScreenView};
 use crate::screens::controls::act;
@@ -385,7 +385,7 @@ impl ScreenView {
             history.runs.clear();
             history.loaded_at = 0;
         }
-        // One hour has a sample per second. The longer ranges have one value per minute.
+        // A longer range moves slower on the screen, and its read costs more.
         let period = if range == ChartRange::Hour { 5 } else { 60 };
         if let Some(path) = path
             && !history.pending
@@ -395,7 +395,8 @@ impl ScreenView {
             let sensor = format!("{id}_pressure");
             let task = cx.background_executor().spawn(async move {
                 let db = HistoryDb::open_reader(&path).ok()??;
-                let series = load_series(&db, &sensor, from, now, now).ok()?;
+                let kind = window_kind(&db, std::slice::from_ref(&sensor), from, now).ok()?;
+                let series = load_series(&db, &sensor, from, now, kind).ok()?;
                 Some(
                     series
                         .segments

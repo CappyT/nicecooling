@@ -317,6 +317,53 @@ impl HistoryDb {
             .collect()
     }
 
+    /// The time of the first sample of a sensor in `from..=to`.
+    pub(super) fn first_sample(
+        &self,
+        sensor: &str,
+        from: i64,
+        to: i64,
+    ) -> rusqlite::Result<Option<i64>> {
+        self.first_time(
+            "SELECT t FROM samples
+             WHERE series = (SELECT id FROM series WHERE sensor = ?1) AND t BETWEEN ?2 AND ?3
+             ORDER BY t LIMIT 1",
+            sensor,
+            from,
+            to,
+        )
+    }
+
+    /// The start of the first minute row of a sensor in `from..=to`.
+    pub(super) fn first_minute(
+        &self,
+        sensor: &str,
+        from: i64,
+        to: i64,
+    ) -> rusqlite::Result<Option<i64>> {
+        self.first_time(
+            "SELECT t FROM minutes
+             WHERE series = (SELECT id FROM series WHERE sensor = ?1) AND t BETWEEN ?2 AND ?3
+             ORDER BY t LIMIT 1",
+            sensor,
+            from,
+            to,
+        )
+    }
+
+    fn first_time(
+        &self,
+        sql: &str,
+        sensor: &str,
+        from: i64,
+        to: i64,
+    ) -> rusqlite::Result<Option<i64>> {
+        self.conn
+            .prepare_cached(sql)?
+            .query_row(params![sensor, from, to], |row| row.get(0))
+            .optional()
+    }
+
     pub(super) fn series_ids(&self) -> rusqlite::Result<Vec<i64>> {
         self.conn
             .prepare_cached("SELECT id FROM series")?

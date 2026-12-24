@@ -7,6 +7,7 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::{h_flex, v_flex};
 
+use crate::history::query::{load_series, window_kind};
 use crate::icons::{NcIcon, icon};
 use crate::screen_view::{ScreenView, skeleton};
 use crate::screens::format::clock_minutes;
@@ -451,7 +452,8 @@ impl ScreenView {
         let Some(db) = &self.history_db else {
             return Vec::new();
         };
-        crate::history::query::load_series(db, sensor, from, to, to)
+        window_kind(db, &[sensor.to_owned()], from, to)
+            .and_then(|kind| load_series(db, sensor, from, to, kind))
             .map(|series| {
                 series
                     .points()

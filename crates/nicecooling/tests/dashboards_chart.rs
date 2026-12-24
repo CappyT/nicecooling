@@ -4,7 +4,7 @@ use nicecooling::dashboards::chart::{
     ChartEntry, ChartKey, Runs, bucket_width_s, domain, interval_s, is_due, read,
 };
 use nicecooling::dashboards::{Kind, Tile};
-use nicecooling::history::SampleRow;
+use nicecooling::history::{MinuteRow, SampleRow};
 use nicecooling::history::db::HistoryDb;
 use nicecooling::history::query::{ChartPoint, Resolution, SeriesData, time_buckets};
 use nicecooling::i18n::EN;
@@ -295,6 +295,32 @@ fn missing_store_gives_an_empty_line_for_each_key() {
     let lines = read(&path, &keys, T0).expect("no error");
     assert_eq!(lines, [Runs::new(), Runs::new()]);
     assert!(!path.exists(), "a read creates no file");
+}
+
+#[test]
+fn sensor_with_no_samples_does_not_change_the_other_charts() {
+    let dir = Dir::new("chart-kind");
+    let path = dir.path().join("history.db");
+    let samples: Vec<_> = (0..=300).map(|s| sample(T0 - s, Some(31.0))).collect();
+    let minutes: Vec<_> = (1..=5)
+        .map(|m| MinuteRow {
+            sensor: "old".into(),
+            unit: "degC".into(),
+            t: T0 - m * 60,
+            mean: Some(40.0),
+            min: Some(40.0),
+            max: Some(40.0),
+            n: 60,
+        })
+        .collect();
+    HistoryDb::open(&path)
+        .expect("store")
+        .write_batch(&samples, &minutes)
+        .expect("rows");
+    let keys = [SENSOR, "old"].map(|sensor| ChartKey::of(&chart(sensor, 5)));
+    let lines = read(&path, &keys, T0).expect("a read");
+    assert_eq!(points(&lines[0]), 301, "the 1 s samples");
+    assert_eq!(points(&lines[1]), 5, "the 1 minute rows");
 }
 
 /// The plot of a chart Tile of this size.

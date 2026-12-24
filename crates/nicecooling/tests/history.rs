@@ -2,8 +2,7 @@ use std::path::{Path, PathBuf};
 
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
 use nicecooling::history::{
-    HistoryDb, HistoryWriter, MINUTE_RETENTION_S, MinuteRow, OpenError, SAMPLE_RETENTION_S,
-    SampleRow, WAL_SIZE_LIMIT, prune,
+    HistoryDb, HistoryWriter, MinuteRow, OpenError, SampleRow, WAL_SIZE_LIMIT, prune,
 };
 use rusqlite::Connection;
 
@@ -15,6 +14,15 @@ const T0: i64 = 1_800_000_000;
 
 fn writer() -> HistoryWriter {
     HistoryWriter::new(HistoryDb::open_in_memory().expect("in-memory database"))
+}
+
+/// The periods of a new store.
+fn sample_retention() -> i64 {
+    SamplePeriod::default().seconds() as i64
+}
+
+fn minute_retention() -> i64 {
+    MinutePeriod::default().seconds() as i64
 }
 
 /// Run `seconds` of simulated time. Each second records `value(sensor, t)` for every sensor.
@@ -117,13 +125,13 @@ fn hourly_prune_48h_samples_365d_minutes() {
     };
     db.write_batch(
         &[
-            sample(now - SAMPLE_RETENTION_S - 1),
-            sample(now - SAMPLE_RETENTION_S),
+            sample(now - sample_retention() - 1),
+            sample(now - sample_retention()),
             sample(now - 60),
         ],
         &[
-            minute(now - MINUTE_RETENTION_S - 60),
-            minute(now - MINUTE_RETENTION_S),
+            minute(now - minute_retention() - 60),
+            minute(now - minute_retention()),
             minute(now - 3600),
         ],
     )
@@ -134,12 +142,12 @@ fn hourly_prune_48h_samples_365d_minutes() {
     let samples = writer.db().samples("s", 0, i64::MAX).unwrap();
     assert_eq!(
         samples.iter().map(|row| row.0).collect::<Vec<_>>(),
-        vec![now - SAMPLE_RETENTION_S, now - 60]
+        vec![now - sample_retention(), now - 60]
     );
     let minutes = writer.db().minutes("s", 0, i64::MAX).unwrap();
     assert_eq!(
         minutes.iter().map(|row| row.t).collect::<Vec<_>>(),
-        vec![now - MINUTE_RETENTION_S, now - 3600]
+        vec![now - minute_retention(), now - 3600]
     );
     // 59 minutes later nothing prunes; at one hour the sample at the cutoff goes.
     writer.tick(now + 59 * 60).unwrap();

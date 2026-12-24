@@ -1,9 +1,10 @@
-//! Read the history for the chart: up to 48 hours the 1 s samples, older the 1 minute
-//! aggregates. A gap is a time with no row, or a row with no value.
+//! Read the history for the chart: the 1 s samples of a window of 48 hours or less while the store
+//! holds them, else the 1 minute aggregates. A gap is a time with no row, or a row with no value.
 
-use super::SAMPLE_RETENTION_S;
 use super::db::HistoryDb;
 
+/// A chart of a longer window draws minute rows: this limits it to 172 800 points per sensor.
+const SAMPLE_WINDOW_S: i64 = 48 * 3600;
 /// Two samples that are further apart than this have a gap between them.
 pub const SAMPLE_GAP_S: i64 = 10;
 /// Two minute rows that are further apart than this have a gap between them.
@@ -18,15 +19,6 @@ pub enum Resolution {
 }
 
 impl Resolution {
-    /// The resolution of a window: samples while the window starts within the 48 hours.
-    pub fn of_window(from: i64, now: i64) -> Self {
-        if from >= now - SAMPLE_RETENTION_S {
-            Self::Samples
-        } else {
-            Self::Minutes
-        }
-    }
-
     pub fn gap_s(self) -> i64 {
         match self {
             Self::Samples => SAMPLE_GAP_S,
@@ -62,17 +54,49 @@ impl SeriesData {
     }
 }
 
-/// Load one sensor for `from..=to` (Unix seconds).
+/// Samples while the store holds the ones of `from..=to` for every sensor, else minute rows. The
+/// samples of a sensor are gone when a minute row of the range ends before the first sample.
+pub fn data_kind(
+    db: &HistoryDb,
+    sensors: &[String],
+    from: i64,
+    to: i64,
+) -> rusqlite::Result<Resolution> {
+    for sensor in sensors {
+        let Some(minute) = db.first_minute(sensor, from, to)? else {
+            continue;
+        };
+        let sample = db.first_sample(sensor, from, to)?;
+        if sample.is_none_or(|sample| minute + 60 <= sample) {
+            return Ok(Resolution::Minutes);
+        }
+    }
+    Ok(Resolution::Samples)
+}
+
+/// The rows that a chart draws for all its sensors.
+pub fn window_kind(
+    db: &HistoryDb,
+    sensors: &[String],
+    from: i64,
+    to: i64,
+) -> rusqlite::Result<Resolution> {
+    if to - from > SAMPLE_WINDOW_S {
+        return Ok(Resolution::Minutes);
+    }
+    data_kind(db, sensors, from, to)
+}
+
+/// Load one sensor for `from..=to` (Unix seconds). `kind` comes from `window_kind`.
 pub fn load_series(
     db: &HistoryDb,
     sensor: &str,
     from: i64,
     to: i64,
-    now: i64,
+    kind: Resolution,
 ) -> rusqlite::Result<SeriesData> {
-    let resolution = Resolution::of_window(from, now);
     let unit = db.series_unit(sensor)?.unwrap_or_default();
-    let rows: Vec<(i64, Option<ChartPoint>)> = match resolution {
+    let rows: Vec<(i64, Option<ChartPoint>)> = match kind {
         Resolution::Samples => db
             .samples(sensor, from, to)?
             .into_iter()
@@ -107,7 +131,7 @@ pub fn load_series(
             .collect(),
     };
 
-    let gap = resolution.gap_s();
+    let gap = kind.gap_s();
     let mut segments: Vec<Vec<ChartPoint>> = Vec::new();
     let mut last_t: Option<i64> = None;
     let mut current: Vec<ChartPoint> = Vec::new();
@@ -127,7 +151,7 @@ pub fn load_series(
     Ok(SeriesData {
         sensor: sensor.to_owned(),
         unit,
-        resolution,
+        resolution: kind,
         segments,
     })
 }
