@@ -277,7 +277,7 @@ The card "History" of the Settings screen has two periods. The Sample period is 
 - UTF-8 text with no byte order mark, a comma as the separator and a point in the numbers, in every language.
 - One header row, then one row for each time with a value. The first column is the local time with its UTC offset, for example `2026-11-25T17:13:05+01:00`. Each Series has one column.
 - The 1 s samples when the store holds them for the range, else the 1 minute rows. The time of a minute row is the start of its minute. The switch "Minimum and maximum" adds two columns per Series to the minute rows.
-- The app writes `<name>.part` and gives it the chosen name at the end. A file with the chosen name is always complete.
+- The app writes `<name>.part` and gives it the chosen name at the end. When a file with that name exists, the app keeps it and writes `<name>.2.part`. A file with the chosen name is always complete.
 
 ### Delete and compaction
 

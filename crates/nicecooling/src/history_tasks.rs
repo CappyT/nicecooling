@@ -116,7 +116,7 @@ impl AppModel {
                     }
                     .run(
                         &path,
-                        |part| File::create(part),
+                        |part| File::create_new(part),
                         &mut |value| percent.store(value, Ordering::Relaxed),
                         &running.cancel,
                     )

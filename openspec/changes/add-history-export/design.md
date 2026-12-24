@@ -254,7 +254,7 @@ The export dialog of the app shows the range, the number of Series, the data kin
 
 The kind comes from the check of H4: Samples when the store holds them for the range, else Minute rows. When the store holds the Samples, the dialog also offers Minute rows. A range of 30 days at 1 s is 2 592 001 rows, and a user who wants an overview can take 43 201 rows.
 
-After "Export" the file dialog of the system asks for the file. A background task reads one cursor per Series, merges them by time and writes through a buffer to `<name>.part` in the same directory. It renames the file at the end. A cancel or an error removes the temporary file, so a file with the chosen name is always complete. The memory of an export does not grow with its size.
+After "Export" the file dialog of the system asks for the file. A background task reads one cursor per Series, merges them by time and writes through a buffer to `<name>.part` in the same directory. The file is always a new one: when the name is in use, the task takes `<name>.2.part`, and so on. A cancel or an error removes this file only. It renames the file at the end. A cancel or an error removes the temporary file, so a file with the chosen name is always complete. The memory of an export does not grow with its size.
 
 The app sets no upper size. It shows the Warning icon above 100 MB.
 

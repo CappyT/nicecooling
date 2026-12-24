@@ -399,3 +399,18 @@ fn svg_cuts_the_corners_of_a_series() {
             .all(|line| line.contains("stroke-linejoin=\"bevel\""))
     );
 }
+
+#[test]
+fn image_keeps_a_part_file_of_the_user() {
+    let dir = std::env::temp_dir().join(format!("nicecooling-image-part-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("out.png");
+    let own = dir.join("out.png.part");
+    std::fs::write(&own, "of the user").unwrap();
+    write(&path, b"png").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"png");
+    assert_eq!(std::fs::read_to_string(&own).unwrap(), "of the user");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}

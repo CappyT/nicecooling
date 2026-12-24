@@ -154,18 +154,17 @@ pub struct Export<'a> {
 }
 
 impl Export<'_> {
-    /// Write the file `path`. `open` opens the temporary file next to it, which gets the name of
+    /// Write the file `path`. `open` creates the temporary file next to it, which gets the name of
     /// `path` at the end. A cancel or an error removes the temporary file. `progress` takes the
     /// percent each time it changes.
     pub fn run<W: Write>(
         self,
         path: &Path,
-        open: impl FnOnce(&Path) -> io::Result<W>,
+        open: impl Fn(&Path) -> io::Result<W>,
         progress: &mut dyn FnMut(u8),
         cancel: &AtomicBool,
     ) -> Result<Outcome, ExportError> {
-        let part = part_path(path);
-        let file = open(&part)?;
+        let (part, file) = create_part(path, open)?;
         let result = self
             .write(BufWriter::new(file), progress, cancel)
             .and_then(|outcome| {
@@ -249,11 +248,29 @@ impl Export<'_> {
     }
 }
 
-/// `<name>.part` in the directory of the file.
-pub(crate) fn part_path(path: &Path) -> PathBuf {
-    let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    part.into()
+/// Create the temporary file of an export or an image: `<name>.part` in the directory of the file.
+/// A name that is in use gets a number, because the file can be one of the user. `open` creates a
+/// new file and never opens an old one.
+pub(crate) fn create_part<W>(
+    path: &Path,
+    open: impl Fn(&Path) -> io::Result<W>,
+) -> io::Result<(PathBuf, W)> {
+    let mut number = 1;
+    loop {
+        let mut part = path.as_os_str().to_owned();
+        if number > 1 {
+            part.push(format!(".{number}"));
+        }
+        part.push(".part");
+        let part = PathBuf::from(part);
+        match open(&part) {
+            Ok(file) => return Ok((part, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && number < 100 => {
+                number += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 type Values = [Option<f64>; 3];

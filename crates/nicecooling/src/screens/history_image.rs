@@ -10,7 +10,7 @@ use resvg::usvg::fontdb::{Database, Family, Query};
 use resvg::{tiny_skia, usvg};
 
 use crate::history::csv::system_offset;
-use crate::history::export::{part_path, proposed_name};
+use crate::history::export::{create_part, proposed_name};
 use crate::history::views::SeriesColor;
 use crate::i18n::Locale;
 use crate::icons::NcIcon;
@@ -411,12 +411,11 @@ fn give_a_default_font(fonts: &mut Database) {
 /// Write the image to a temporary file next to `path`, then give it that name. An error removes
 /// the temporary file.
 pub fn write(path: &Path, png: &[u8]) -> io::Result<()> {
-    let part = part_path(path);
-    let written = std::fs::File::create(&part).and_then(|mut file| {
-        file.write_all(png)?;
-        file.sync_all()?;
-        std::fs::rename(&part, path)
-    });
+    let (part, mut file) = create_part(path, |part| std::fs::File::create_new(part))?;
+    let written = file
+        .write_all(png)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| std::fs::rename(&part, path));
     if written.is_err() {
         let _ = std::fs::remove_file(&part);
     }

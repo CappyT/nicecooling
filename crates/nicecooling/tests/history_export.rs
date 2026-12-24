@@ -337,7 +337,7 @@ fn export_to(
     }
     .run(
         path,
-        |part| File::create(part),
+        |part| File::create_new(part),
         &mut |_| {},
         &AtomicBool::new(false),
     )
@@ -475,7 +475,7 @@ fn export_gives_the_exact_row_count() {
     }
     .run(
         &dir.0.join("out.csv"),
-        |part| File::create(part),
+        |part| File::create_new(part),
         &mut |percent| percents.push(percent),
         &AtomicBool::new(false),
     )
@@ -502,7 +502,7 @@ fn cancel_removes_the_part_file() {
     }
     .run(
         &dir.0.join("out.csv"),
-        |part| File::create(part),
+        |part| File::create_new(part),
         &mut |percent| {
             if percent == 40 {
                 seen = dir.files();
@@ -557,7 +557,7 @@ fn write_error_after_10_000_rows_removes_the_part_file_and_keeps_an_old_file() {
         &path,
         |part| {
             Ok(FullDisk {
-                file: File::create(part)?,
+                file: File::create_new(part)?,
                 left: 10_000,
             })
         },
@@ -612,7 +612,7 @@ fn recording_goes_on_during_an_export() {
     }
     .run(
         &dir.0.join("out.csv"),
-        |part| File::create(part),
+        |part| File::create_new(part),
         &mut |_| {
             t += 1;
             writer.record(t, "s0", "degC", Some(2.0));
@@ -625,4 +625,42 @@ fn recording_goes_on_during_an_export() {
     writer.tick(t + 10).unwrap();
     assert_eq!(t, NOW + 100, "one Sample per percent");
     assert_eq!(writer.db().samples("s0", NOW + 1, t).unwrap().len(), 100);
+}
+
+#[test]
+fn part_file_of_the_user_stays() {
+    let db = seconds(10);
+    let columns = columns(1);
+    let plan = plan_of(&db, &columns, (NOW - 9, NOW), None, false);
+    let dir = Dir::new();
+    let path = dir.0.join("out.csv");
+    let own = ["out.csv.part", "out.csv.2.part"];
+    for name in own {
+        std::fs::write(dir.0.join(name), "of the user").unwrap();
+    }
+    let kept = || {
+        own.iter()
+            .all(|name| std::fs::read_to_string(dir.0.join(name)).unwrap() == "of the user")
+    };
+    export_to(&db, &columns, &plan, &path).unwrap();
+    assert_eq!(dir.files(), ["out.csv", "out.csv.2.part", "out.csv.part"]);
+    assert!(kept());
+    // A cancel removes the file of the app only.
+    let outcome = Export {
+        db: &db,
+        columns: &columns,
+        plan: &plan,
+        offset: &rome,
+        guard: guard(),
+    }
+    .run(
+        &path,
+        |part| File::create_new(part),
+        &mut |_| {},
+        &AtomicBool::new(true),
+    )
+    .unwrap();
+    assert_eq!(outcome, Outcome::Cancelled);
+    assert_eq!(dir.files(), ["out.csv", "out.csv.2.part", "out.csv.part"]);
+    assert!(kept());
 }
