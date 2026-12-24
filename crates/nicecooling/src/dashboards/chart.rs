@@ -59,8 +59,9 @@ pub fn bucket_width_s(span_min: usize) -> i64 {
     (span_min as i64 + 9) / 10
 }
 
+/// A read in the future is due too: the clock was set back.
 pub fn is_due(entry: Option<&ChartEntry>, span_min: usize, now: i64) -> bool {
-    entry.is_none_or(|entry| now - entry.read_at >= interval_s(span_min))
+    entry.is_none_or(|entry| !(entry.read_at..entry.read_at + interval_s(span_min)).contains(&now))
 }
 
 /// The time axis of a chart: the last `span_min` minutes up to `now`, in Unix seconds.

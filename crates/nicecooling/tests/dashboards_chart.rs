@@ -115,6 +115,17 @@ fn entry_is_due_after_its_interval() {
 }
 
 #[test]
+fn entry_is_due_after_the_clock_went_back() {
+    let entry = ChartEntry {
+        read_at: T0,
+        ..Default::default()
+    };
+    for back in [1, 60, 3600, 86_400] {
+        assert!(is_due(Some(&entry), 60, T0 - back), "{back} s back");
+    }
+}
+
+#[test]
 fn domain_is_the_last_60_minutes() {
     assert_eq!(domain(60, T0), (T0 - 3600, T0));
 }
