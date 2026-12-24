@@ -389,6 +389,7 @@ dashboards:
     too_small: "è sotto la dimensione minima del suo tipo"
     no_sensor: "non ha un sensore"
     covers: "copre una cella del riquadro %{tile}"
+  from_loop: "Crea una Dashboard da questo Loop"
 sensors:
   empty: Nessun sensore trovato. Controlla che i driver hwmon della Scheda siano caricati.
   search: Cerca sensori

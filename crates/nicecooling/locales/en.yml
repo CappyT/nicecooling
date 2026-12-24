@@ -389,6 +389,7 @@ dashboards:
     too_small: "it is under the minimum size of its kind"
     no_sensor: "it has no sensor"
     covers: "it covers a cell of Tile %{tile}"
+  from_loop: "Create a Dashboard from this Loop"
 sensors:
   empty: No sensor found. Check that the hwmon drivers of the Board are loaded.
   search: Search sensors

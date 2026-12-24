@@ -11,6 +11,7 @@ use gpui_component::{Disableable as _, h_flex, v_flex};
 use crate::icons::{NcIcon, icon};
 use crate::model::Severity;
 use crate::screen_view::{InputKey, ScreenView, skeleton, with_screen_input};
+use crate::screens::controls::act;
 use crate::screens::format::plain;
 use crate::screens::loops::{Choice, LoopDetail, LoopRow, LoopsModel, LoopsState, PartRow};
 use crate::screens::sensors_view::PickRow;
@@ -19,6 +20,7 @@ use crate::screens::ui::{
     TagKind, caption, card, card_header, card_row, modal, page, select_trigger, severity_icon, tag,
     with_menu, write_line,
 };
+use crate::shell::Page;
 use crate::tokens::Palette;
 use crate::widgets::calibration_editor::CalibrationEditorModel;
 use crate::widgets::loop_diagram;
@@ -38,7 +40,8 @@ impl ScreenView {
             let id = info.id.clone();
             self.loops.calibration.sync(&state, &id);
         }
-        let model = self.with_input(cx, |input| LoopsModel::build(input, &self.loops));
+        let can_add = self.model.read(cx).dashboards.can_add();
+        let model = self.with_input(cx, |input| LoopsModel::build(input, &self.loops, can_add));
         let locale = self.model.read(cx).locale;
         let view = cx.entity();
 
@@ -222,24 +225,48 @@ impl ScreenView {
         let mut preview = card(p).child(header);
         if menu_open {
             let view = view.clone();
+            // The Dashboards are a file of the app: the command needs no daemon.
+            let create = Self::small_button(
+                "loop-dashboard",
+                detail.create_dashboard.clone(),
+                Some(NcIcon::Grid),
+            )
+            .ghost()
+            .disabled(detail.create_off.is_some())
+            .tip(detail.create_off.clone().unwrap_or_default())
+            .on_click(act(&view, {
+                let id = detail.id.clone();
+                move |this, _, cx| {
+                    this.open_picker = None;
+                    if this.dashboard_from_loop(&id, cx) {
+                        this.go(Page::Dashboards, cx);
+                    }
+                }
+            }));
             preview = preview.child(
-                h_flex().justify_end().px(px(12.)).pb(px(6.)).child(
-                    Self::small_button(
-                        "loop-delete",
-                        locale.tr("loops.delete_loop"),
-                        Some(NcIcon::Trash),
-                    )
-                    .ghost()
-                    .disabled(!enabled)
-                    .tip(tooltip.clone())
-                    .on_click(move |_, _, cx| {
-                        view.update(cx, |this, cx| {
-                            this.open_picker = None;
-                            this.loops.delete_dialog = true;
-                            cx.notify();
-                        })
-                    }),
-                ),
+                h_flex()
+                    .justify_end()
+                    .gap(px(6.))
+                    .px(px(12.))
+                    .pb(px(6.))
+                    .child(create)
+                    .child(
+                        Self::small_button(
+                            "loop-delete",
+                            locale.tr("loops.delete_loop"),
+                            Some(NcIcon::Trash),
+                        )
+                        .ghost()
+                        .disabled(!enabled)
+                        .tip(tooltip.clone())
+                        .on_click(move |_, _, cx| {
+                            view.update(cx, |this, cx| {
+                                this.open_picker = None;
+                                this.loops.delete_dialog = true;
+                                cx.notify();
+                            })
+                        }),
+                    ),
             );
         }
         if let Some((_, name)) = self.loops.rename.clone() {

@@ -16,6 +16,7 @@ use nicecooling::screens::dashboards::{
 };
 use nicecooling::shell::Page;
 use support::dashboards::{Desk, FAN, WATER, board, empty_boards, live, open, text, tile, values};
+use support::fixtures::LEAKSHIELD;
 use support::graphs::Dir;
 
 fn store(dashboards: Vec<Dashboard>) -> DashboardStore {
@@ -1077,6 +1078,46 @@ fn dashboards_screen_file_labels_are_in_en_yml() {
     ];
     let missing = support::labels::missing_labels("dashboards.md", &examples);
     assert!(missing.is_empty(), "{missing:?}");
+}
+
+// The generator command of the Loops screen.
+
+/// Open the Loops screen and pick "Create a Dashboard from this Loop".
+fn create(desk: &mut Desk) {
+    desk.app(|app| app.page = Page::Loops);
+    desk.click("loop-menu");
+    desk.click("loop-dashboard");
+}
+
+#[gpui::test]
+fn create_from_a_loop_opens_the_new_dashboard(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), boards(&["Fans"]));
+    desk.click("dashboard-edit");
+    desk.go_offline();
+    create(&mut desk);
+    assert_eq!(desk.page(), Page::Dashboards);
+    assert_eq!(desk.app(|app| app.dashboards.selected()), 1);
+    let created = desk.boards().remove(1);
+    assert_eq!(
+        (created.name.as_str(), created.tiles.len()),
+        ("Main loop", 5)
+    );
+    assert_eq!(created.tiles[0].sensor, format!("{LEAKSHIELD}_pressure"));
+    assert!(!desk.ui().edit);
+    create(&mut desk);
+    assert_eq!(desk.boards()[2].name, "Main loop 2");
+}
+
+#[gpui::test]
+fn loop_rename_keeps_the_generated_dashboard(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), vec![]);
+    create(&mut desk);
+    let before = desk.boards();
+    desk.app(|app| {
+        app.state.snapshot.loops[0].name = "Other".into();
+        app.state.snapshot.loops[0].flow = None;
+    });
+    assert_eq!(desk.boards(), before);
 }
 
 #[gpui::test]

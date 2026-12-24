@@ -2,7 +2,9 @@
 //! with its diagram, its Pump floor and its Calibration table.
 
 use crate::command::Command;
+use crate::dashboards::store::CanAdd;
 use crate::model::{AppState, FeedState, Link, LoopInfo};
+use crate::screens::dashboards::add_reason;
 use crate::screens::format::{optional_value, value_text};
 use crate::screens::{FeedbackLine, ScreenInput};
 use crate::widgets::calibration_editor::{CalibrationEditorModel, CalibrationUi};
@@ -187,6 +189,9 @@ pub struct DeleteDialog {
 pub struct LoopDetail {
     pub id: String,
     pub name: String,
+    /// The command "Create a Dashboard from this Loop", and why it is off.
+    pub create_dashboard: String,
+    pub create_off: Option<String>,
     /// The red row at the top: "Pump stopped: Waterpump reads 0 rpm. Every Channel is at 100 %."
     pub alarm: Option<String>,
     pub diagram: LoopDiagram,
@@ -213,7 +218,8 @@ pub struct LoopsModel {
 }
 
 impl LoopsModel {
-    pub fn build(input: &ScreenInput<'_>, ui: &LoopsUi) -> Self {
+    /// `can_add` tells whether the Dashboard store takes one more Dashboard.
+    pub fn build(input: &ScreenInput<'_>, ui: &LoopsUi, can_add: CanAdd) -> Self {
         let locale = input.locale;
         let state = input.state;
         let current = ui.current(state);
@@ -240,7 +246,7 @@ impl LoopsModel {
             empty_title: locale.tr("overview.empty.title"),
             empty_button: locale.tr("overview.empty.button"),
             rows,
-            detail: current.map(|info| detail_of(input, ui, info)),
+            detail: current.map(|info| detail_of(input, ui, info, can_add)),
         }
     }
 }
@@ -276,7 +282,12 @@ fn write_line(input: &ScreenInput<'_>, key: String) -> Option<FeedbackLine> {
         .map(|outcome| FeedbackLine::new(outcome, locale, &locale.tr("feedback.refused"), None))
 }
 
-fn detail_of(input: &ScreenInput<'_>, ui: &LoopsUi, info: &LoopInfo) -> LoopDetail {
+fn detail_of(
+    input: &ScreenInput<'_>,
+    ui: &LoopsUi,
+    info: &LoopInfo,
+    can_add: CanAdd,
+) -> LoopDetail {
     let locale = input.locale;
     let state = input.state;
     let writes = input.writes();
@@ -470,6 +481,8 @@ fn detail_of(input: &ScreenInput<'_>, ui: &LoopsUi, info: &LoopInfo) -> LoopDeta
         confirm: locale.tr("loops.delete.confirm"),
     });
     LoopDetail {
+        create_dashboard: input.locale.tr("dashboards.from_loop"),
+        create_off: add_reason(can_add, input.locale),
         id: info.id.clone(),
         name: info.name.clone(),
         alarm,

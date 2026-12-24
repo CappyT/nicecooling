@@ -389,6 +389,7 @@ dashboards:
     too_small: "sie ist kleiner als die Mindestgröße ihrer Art"
     no_sensor: "sie hat keinen Sensor"
     covers: "sie überdeckt eine Zelle von Kachel %{tile}"
+  from_loop: "Dashboard aus diesem Loop erstellen"
 sensors:
   empty: Kein Sensor gefunden. Prüfen Sie, ob die hwmon-Treiber des Mainboards geladen sind.
   search: Sensoren suchen

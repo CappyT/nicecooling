@@ -1,6 +1,7 @@
 mod support;
 
 use nicecooling::command::Command;
+use nicecooling::dashboards::store::CanAdd;
 use nicecooling::i18n::{EN, IT};
 use nicecooling::model::{AppState, FeedState, LastFeed, Link, Response};
 use nicecooling::screens::loops::{LoopsModel, LoopsState, LoopsUi};
@@ -23,7 +24,7 @@ fn input<'a>(state: &'a AppState, feedback: &'a Feedback) -> ScreenInput<'a> {
 }
 
 fn model(state: &AppState, ui: &LoopsUi) -> LoopsModel {
-    LoopsModel::build(&input(state, &Feedback::default()), ui)
+    LoopsModel::build(&input(state, &Feedback::default()), ui, CanAdd::Yes)
 }
 
 #[test]
@@ -575,6 +576,7 @@ fn loops_labels() {
             ..input(&state, &feedback)
         },
         &LoopsUi::default(),
+        CanAdd::Yes,
     );
     let detail = italian.detail.unwrap();
     assert_eq!(
@@ -594,6 +596,7 @@ fn feed_card_at(state: &AppState, now_us: u64) -> nicecooling::screens::loops::F
             ..input(state, &Feedback::default())
         },
         &LoopsUi::default(),
+        CanAdd::Yes,
     )
     .detail
     .unwrap()
@@ -626,6 +629,7 @@ fn feed_card_from_last_feed() {
             ..input(&state, &Feedback::default())
         },
         &LoopsUi::default(),
+        CanAdd::Yes,
     )
     .detail
     .unwrap()
@@ -684,6 +688,7 @@ fn feed_card_waiting() {
             ..input(&state, &Feedback::default())
         },
         &LoopsUi::default(),
+        CanAdd::Yes,
     )
     .detail
     .unwrap()
@@ -727,4 +732,39 @@ fn review_feed_waiting_after_an_old_send() {
         flow_lph: 115.0,
     };
     assert_eq!(feed_card_at(&state, NOW_US).sent, "Not sent yet");
+}
+
+/// The label of "Create a Dashboard from this Loop", and why it is off.
+fn create(state: &AppState, can_add: CanAdd) -> (String, Option<String>) {
+    let feedback = Feedback::default();
+    let model = LoopsModel::build(&input(state, &feedback), &LoopsUi::default(), can_add);
+    let detail = model.detail.expect("a Loop");
+    (detail.create_dashboard, detail.create_off)
+}
+
+#[test]
+fn loop_menu_has_create_a_dashboard() {
+    let expected = "Create a Dashboard from this Loop".to_owned();
+    assert_eq!(create(&full(), CanAdd::Yes), (expected, None));
+}
+
+#[test]
+fn create_is_off_at_16_dashboards() {
+    let off = create(&full(), CanAdd::AtLimit).1;
+    assert_eq!(off.as_deref(), Some("A user can have 16 Dashboards."));
+}
+
+#[test]
+fn create_is_off_for_a_newer_file() {
+    let off = create(&full(), CanAdd::Newer).1.expect("a reason");
+    assert!(off.contains("comes from a newer nicecooling"), "{off}");
+    let off = create(&full(), CanAdd::NotValid).1;
+    assert_eq!(off.as_deref(), Some("The Dashboards file cannot be read."));
+}
+
+#[test]
+fn create_is_on_while_the_daemon_is_offline() {
+    let mut state = full();
+    state.link = Link::Offline;
+    assert_eq!(create(&state, CanAdd::Yes).1, None);
 }

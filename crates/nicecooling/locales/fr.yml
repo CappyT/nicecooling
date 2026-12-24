@@ -389,6 +389,7 @@ dashboards:
     too_small: "elle est sous la taille minimale de son type"
     no_sensor: "elle n'a pas de capteur"
     covers: "elle couvre une cellule de la tuile %{tile}"
+  from_loop: "Créer un Dashboard depuis ce Loop"
 sensors:
   empty: Aucun capteur trouvé. Vérifiez que les pilotes hwmon de la Carte mère sont chargés.
   search: Rechercher des capteurs
