@@ -1501,6 +1501,68 @@ fn sensor_that_disappears_keeps_its_open_settings(cx: &mut TestAppContext) {
     assert!(desk.tiles()[0].not_found.is_some());
 }
 
+// The focus ring outside Edit mode: only the keyboard shows it.
+
+fn has_ring(desk: &mut Desk) -> bool {
+    desk.find("nc-focus-ring").is_some()
+}
+
+#[gpui::test]
+fn mouse_actions_leave_no_ring_on_the_grid(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), one(values(&[(0, 0), (0, 4)])));
+    desk.click("dashboard-edit");
+    assert!(desk.is_inside("nc-focus-ring", "tile-0-0", 4.5), "selected");
+    desk.click("dashboard-done");
+    assert!(!has_ring(&mut desk), "after Done");
+    // A menu that closes gives the focus to the grid.
+    desk.click("dashboard-new");
+    desk.click("dashboard-new");
+    assert!(!has_ring(&mut desk), "after a menu");
+    // A press on the free part of the grid gives it the focus.
+    let place = desk.at("dashboard-grid").center();
+    desk.visual.simulate_click(place, gpui::Modifiers::none());
+    desk.draw();
+    assert_eq!(desk.page(), Page::Dashboards);
+    assert!(!has_ring(&mut desk), "after a press");
+    // The keys work all the same, and the first arrow shows the ring of its Tile.
+    desk.keys("right");
+    assert!(desk.is_inside("nc-focus-ring", "tile-0-0", 4.5));
+}
+
+#[gpui::test]
+fn keyboard_shows_the_ring_of_the_grid(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), one(values(&[(0, 0), (3, 0)])));
+    desk.focus_grid();
+    assert!(desk.is_inside("dashboard-grid", "nc-focus-ring", 0.));
+    // A mouse action takes it away, also when the focus was on the grid before it.
+    desk.click("dashboard-edit");
+    desk.click("dashboard-done");
+    assert!(!has_ring(&mut desk));
+    // Escape is a key: the focus that it gives back shows.
+    desk.click("dashboard-edit");
+    desk.keys("escape");
+    assert!(desk.is_inside("dashboard-grid", "nc-focus-ring", 0.));
+}
+
+#[gpui::test]
+fn ring_of_a_selected_tile_follows_the_focus_outside_edit_mode(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), one(values(&[(0, 0), (0, 4)])));
+    desk.focus_grid();
+    desk.keys("right");
+    assert!(desk.is_inside("nc-focus-ring", "tile-0-0", 4.5));
+    // The focus leaves the grid: the ring is on another control.
+    desk.keys("shift-tab");
+    assert!(!has_ring(&mut desk) || !desk.is_inside("nc-focus-ring", "tile-0-0", 4.5));
+    // The mouse gives the focus back: no ring, and the selection stays.
+    let place = desk.at("dashboard-grid").center();
+    desk.visual.simulate_click(place, gpui::Modifiers::none());
+    desk.draw();
+    assert!(!has_ring(&mut desk));
+    assert_eq!(desk.selected(), Some(0));
+    desk.keys("down");
+    assert!(desk.is_inside("nc-focus-ring", "tile-0-4", 4.5));
+}
+
 #[test]
 fn tile_file_of_the_tests_is_valid() {
     let boards = one(every_kind());

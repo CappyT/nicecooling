@@ -141,6 +141,7 @@ impl ScreenView {
     pub(crate) fn focus_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self.grid_focus(cx);
         window.focus(&focus, cx);
+        self.grid_ring = window.last_input_was_keyboard();
     }
 
     /// Open or close a menu of the screen. The row with the focus goes with its menu, so the
@@ -155,6 +156,7 @@ impl ScreenView {
     /// The Dashboards screen went away: Edit mode ends, and a dialog drops its input.
     pub(crate) fn leave_dashboards(&mut self) {
         self.dashboards.end_edit();
+        self.grid_focused = false;
         if self.drags_tile() {
             self.drag = None;
         }
@@ -893,6 +895,7 @@ impl ScreenView {
                 _ => return,
             }
         }
+        self.grid_ring = true;
         self.show_selected(cx);
         cx.stop_propagation();
         cx.notify();
@@ -964,6 +967,13 @@ impl ScreenView {
             used_rows(&stored)
         };
         let focus = self.grid_focus(cx);
+        // Tab and a press of the mouse give the focus without `focus_grid`.
+        let focused = focus.is_focused(window);
+        if focused && !self.grid_focused {
+            self.grid_ring = window.last_input_was_keyboard();
+        }
+        self.grid_focused = focused;
+        let shows_ring = focused && self.grid_ring;
         let bounds = self.grid_bounds.clone();
         let mut grid = div()
             .id("dashboard-grid")
@@ -975,6 +985,10 @@ impl ScreenView {
             .h(px(rows_height(rows)))
             .track_focus(&focus)
             .on_key_down(cx.listener(Self::grid_key))
+            .on_any_mouse_down(cx.listener(|this, _, _, cx| {
+                this.grid_ring = false;
+                cx.notify();
+            }))
             .child(
                 canvas(
                     move |area, _, _| bounds.set(area),
@@ -1003,7 +1017,7 @@ impl ScreenView {
             grid = grid.child(cell_outlines(free_cells(&stored, rows), width, p));
         }
         // With no selected Tile the ring shows that the grid has the focus.
-        if self.dashboards.selected.is_none() && focus.is_focused(window) {
+        if self.dashboards.selected.is_none() && shows_ring {
             grid = grid.child(focus_ring(12., p.accent_bg));
         }
         let target = self.drag_target(&stored, width);
@@ -1014,7 +1028,9 @@ impl ScreenView {
             order.push(index);
         }
         for index in order.into_iter().filter(|index| *index < tiles.len()) {
-            grid = grid.child(self.tile_element(index, &tiles[index], width, p, window, cx));
+            // In Edit mode the ring marks the Tile that the commands change.
+            let ring = self.dashboards.selected == Some(index) && (edit || shows_ring);
+            grid = grid.child(self.tile_element(index, &tiles[index], width, ring, p, window, cx));
         }
         if let Some(target) = target {
             grid = grid.child(target_outline(&target, width, p));
@@ -1113,11 +1129,13 @@ impl ScreenView {
         cx.notify();
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn tile_element(
         &self,
         index: usize,
         tile: &TileView,
         grid_width: f32,
+        ring: bool,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1180,9 +1198,7 @@ impl ScreenView {
                 p,
                 window,
             ))
-            .when(self.dashboards.selected == Some(index), |element| {
-                element.child(focus_ring(12., p.accent_bg))
-            })
+            .when(ring, |element| element.child(focus_ring(12., p.accent_bg)))
     }
 
     /// The question of "Delete Dashboard".

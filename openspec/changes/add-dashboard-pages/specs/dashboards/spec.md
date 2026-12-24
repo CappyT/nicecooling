@@ -776,7 +776,7 @@ In Edit mode a drag of the handle at the lower right corner of the selected Tile
 - **THEN** the Tile has 8 rows
 
 ### Requirement: Keyboard selection in the grid
-The grid SHALL be one focus stop. Left and Right SHALL select the previous and the next Tile in reading order. Up and Down SHALL select the nearest Tile above and below that shares a column with the selected Tile. Tab SHALL leave the grid. Outside Edit mode, Enter on a Tile with a sensor SHALL open History with that sensor selected. The selected Tile SHALL have the focus ring. The grid SHALL scroll so that the selected Tile shows.
+The grid SHALL be one focus stop. Left and Right SHALL select the previous and the next Tile in reading order. Up and Down SHALL select the nearest Tile above and below that shares a column with the selected Tile. Tab SHALL leave the grid. Outside Edit mode, Enter on a Tile with a sensor SHALL open History with that sensor selected. The grid SHALL scroll so that the selected Tile shows.
 
 #### Scenario: Selected Tile out of view
 - **WHEN** the window is 1100x700, the Tile at row 0 is selected and the user presses Down until a Tile at row 12 is selected
@@ -797,6 +797,21 @@ The grid SHALL be one focus stop. Left and Right SHALL select the previous and t
 #### Scenario: Tab
 - **WHEN** the grid has the focus and the user presses Tab
 - **THEN** the focus leaves the grid
+
+### Requirement: Focus ring of the grid
+In Edit mode the selected Tile SHALL have the focus ring. Outside Edit mode the ring SHALL show only while the grid has the focus and the keyboard gave it the focus or selected a Tile after that: around the selected Tile, or around the grid while no Tile is selected. A mouse action SHALL NOT show a ring outside Edit mode, also when it gives the focus to the grid.
+
+#### Scenario: Done with the mouse
+- **WHEN** the user clicks "Edit" and then "Done"
+- **THEN** no ring shows, and Right selects the first Tile and shows its ring
+
+#### Scenario: Tab to the grid
+- **WHEN** Edit mode is off, no Tile is selected and the user presses Tab until the grid has the focus
+- **THEN** the ring is around the grid
+
+#### Scenario: Focus on another control
+- **WHEN** Edit mode is off, a Tile is selected and the user presses Shift+Tab
+- **THEN** the ring is around the control before the grid and not around the Tile
 
 ### Requirement: Ends and ties of the keyboard selection
 Left at the first Tile and Right at the last Tile SHALL change nothing. Up and Down SHALL change nothing when no Tile above or below shares a column. When two Tiles above or below are at the same distance, Up and Down SHALL select the one with the lowest column. With no selected Tile, an arrow key SHALL select the first Tile.

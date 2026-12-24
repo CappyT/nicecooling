@@ -122,6 +122,11 @@ pub struct ScreenView {
     pub(crate) chart_reads: usize,
     /// The focus of the grid: it takes the keys of the Dashboards screen.
     pub(crate) dashboards_focus: Option<gpui::FocusHandle>,
+    /// The grid had the focus in the last frame.
+    pub(crate) grid_focused: bool,
+    /// The keyboard gave the grid its focus, or was the last to use it. Outside Edit mode
+    /// only then the focus ring shows.
+    pub(crate) grid_ring: bool,
     /// The scroll position of the Dashboards screen.
     pub(crate) dashboards_scroll: gpui::ScrollHandle,
     /// The size of the screen: the content area of the shell, as this frame laid it out.
@@ -236,6 +241,8 @@ impl ScreenView {
             charts_pending: false,
             chart_reads: 0,
             dashboards_focus: None,
+            grid_focused: false,
+            grid_ring: false,
             dashboards_scroll: gpui::ScrollHandle::new(),
             size: Size::default(),
             grid_bounds: Rc::default(),

@@ -197,7 +197,7 @@ The alarm limit wins when both hold. A Tile limit changes its Tile only: the sta
 | State | What the user sees |
 |---|---|
 | Edit mode on | The toolbar. The free cells as outlines of 1 px in `border` with a radius of 6 px, from row 0 to 8 rows below the last Tile. A Dashboard with no Tile shows 8 rows of cells |
-| Selected Tile | The focus ring. In Edit mode also the resize handle: a square of 12 px in `accent-bg` at the lower right corner |
+| Selected Tile | The focus ring, also after a mouse action, and the resize handle: a square of 12 px in `accent-bg` at the lower right corner |
 | Drag, target possible | A solid outline of 2 px in `accent` with a radius of 12 px around the target cells |
 | Drag, target not possible | A dashed outline of 2 px in `border-strong`. The Tile goes back at the release |
 | Daemon offline | The handle and every command stay on. The sensor picker lists the sensors of the last sensor list |
@@ -237,6 +237,7 @@ The grid is one focus stop. The tabs, "More", "New Dashboard", "Edit" and the bu
 | Tab | Leave the grid | Leave the grid |
 
 - Left and Right stop at the first and the last Tile. Two Tiles at the same distance above or below: the one with the lowest column. With no selected Tile, an arrow key selects the first Tile.
+- Outside Edit mode the focus ring shows only after a key: around the selected Tile, or around the grid with no selected Tile. A mouse action shows no ring, also when it gives the focus to the grid.
 - After each key the grid scrolls so that the selected Tile shows. A drag does not scroll the grid.
 - Alt+2 opens this screen.
 
