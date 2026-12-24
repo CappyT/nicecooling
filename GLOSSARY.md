@@ -166,3 +166,28 @@ A warning limit or an alarm limit that the user sets on a Tile. It colors the Ti
 
 **Edit mode**:
 The state of the Dashboards screen in which the user adds, removes, moves and resizes Tiles.
+
+## History
+
+**Series**:
+The recorded values of one sensor or one Channel.
+
+**Sample**:
+One value of a Series at one second.
+
+**Minute row**:
+The mean, the minimum and the maximum of the Samples of one Series in one minute.
+
+**Sample period**:
+The time that the Samples stay in the store: 24 hours, 48 hours, 7 days or 30 days.
+
+**Minute period**:
+The time that the Minute rows stay in the store: 30 days, 90 days, 1 year, 2 years or 5 years.
+
+**View**:
+A saved chart setup of the History screen: a name, the Series, the range length, the style of each Series and the axis limits per unit. It holds no data.
+_Avoid_: chart profile, preset, layout
+
+**Note**:
+A text that the user puts at a time of the history. Every chart of the History screen that shows that time draws it.
+_Avoid_: annotation, marker
