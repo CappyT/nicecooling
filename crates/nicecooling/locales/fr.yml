@@ -639,6 +639,7 @@ history:
     done:
       one: "%{count} ligne exportée"
       other: "%{count} lignes exportées"
+    not_started: L'export n'a pas commencé
   delete:
     title: Supprimer des données
     scope: Portée

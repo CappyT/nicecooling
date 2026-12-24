@@ -16,7 +16,7 @@ use crate::app::AppModel;
 use crate::history::HistoryDb;
 use crate::history::csv::system_offset;
 use crate::history::export::{Export, ExportError, Plan, proposed_name};
-use crate::history::request::{HistoryReply, NOT_RUNNING, OperationGuard};
+use crate::history::request::{HistoryReply, NOT_RUNNING};
 use crate::screens::Notice;
 use crate::screens::history::HistoryModel;
 use crate::screens::history_image;
@@ -60,13 +60,7 @@ impl AppModel {
     }
 
     /// Ask for the file of an export, then write it in the background.
-    pub fn export_history(
-        &mut self,
-        export: ExportUi,
-        plan: Plan,
-        guard: OperationGuard,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn export_history(&mut self, export: ExportUi, plan: Plan, cx: &mut Context<Self>) {
         let Some(database) = self.history_path.clone() else {
             return;
         };
@@ -76,7 +70,6 @@ impl AppModel {
             let path = match file.await {
                 Ok(Ok(Some(path))) => path,
                 Ok(Err(error)) => {
-                    drop(guard);
                     let failed = Err(ExportError::File(std::io::Error::other(error)));
                     let _ = this.update(cx, |app, cx| {
                         app.notices
@@ -86,18 +79,28 @@ impl AppModel {
                     return;
                 }
                 // The user closed the file dialog.
-                _ => {
-                    drop(guard);
-                    let _ = this.update(cx, |_, cx| cx.notify());
-                    return;
-                }
+                _ => return,
             };
             let running = ExportRunning::default();
             let percent = Arc::new(AtomicU8::new(0));
-            let _ = this.update(cx, |app, cx| {
-                app.history_export = Some(running.clone());
+            // The file dialog can be open for hours: the operation starts after it.
+            let guard = this.update(cx, |app, cx| {
+                let guard = app.history.as_ref()?.begin();
+                if guard.is_some() {
+                    app.history_export = Some(running.clone());
+                } else {
+                    app.notices.push(Notice {
+                        title: app.locale.tr("history.export.not_started"),
+                        text: app.locale.tr("history.busy"),
+                        failure: true,
+                    });
+                }
                 cx.notify();
+                guard
             });
+            let Ok(Some(guard)) = guard else {
+                return;
+            };
             let mut write = cx.background_executor().spawn({
                 let (percent, path) = (percent.clone(), path.clone());
                 async move {

@@ -639,6 +639,7 @@ history:
     done:
       one: "Esportata %{count} riga"
       other: "Esportate %{count} righe"
+    not_started: L'esportazione non è partita
   delete:
     title: Elimina dati
     scope: Ambito

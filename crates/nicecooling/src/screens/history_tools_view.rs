@@ -1006,13 +1006,9 @@ impl ScreenView {
         else {
             return;
         };
-        let history = self.model.read(cx).history.as_ref();
-        let Some(guard) = history.and_then(HistoryHandle::begin) else {
-            return;
-        };
         self.tools.export = None;
         self.model.update(cx, |app, cx| {
-            app.export_history(export, plan, guard, cx);
+            app.export_history(export, plan, cx);
         });
         cx.notify();
     }

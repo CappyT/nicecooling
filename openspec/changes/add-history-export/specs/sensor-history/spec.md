@@ -509,6 +509,10 @@ While an export, a delete, a prune after a change of a period or a compaction ru
 - **WHEN** an export runs and the user opens the menu "Chart"
 - **THEN** "Delete data" and "Export to CSV" are off with the text "A history operation is running."
 
+#### Scenario: Delete during the file dialog of an export
+- **WHEN** the file dialog of an export is open, and the user closes it with a file while a delete runs
+- **THEN** the app writes no file and shows "The export did not start" with "A history operation is running."
+
 #### Scenario: Chart during a compaction
 - **WHEN** a compaction runs and the user changes the range length to 7 days
 - **THEN** the chart draws the 7 days

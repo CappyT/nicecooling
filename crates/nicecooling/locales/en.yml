@@ -639,6 +639,7 @@ history:
     done:
       one: "Exported %{count} row"
       other: "Exported %{count} rows"
+    not_started: The export did not start
   delete:
     title: Delete data
     scope: Scope

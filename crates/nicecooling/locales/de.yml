@@ -639,6 +639,7 @@ history:
     done:
       one: "%{count} Zeile exportiert"
       other: "%{count} Zeilen exportiert"
+    not_started: Der Export wurde nicht gestartet
   delete:
     title: Daten löschen
     scope: Umfang

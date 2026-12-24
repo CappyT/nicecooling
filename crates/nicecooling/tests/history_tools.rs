@@ -574,10 +574,7 @@ fn export_writes_the_file_that_the_user_picks(cx: &mut gpui::TestAppContext) {
     let (screen, _) = Screen::open(cx);
     screen.update(cx, |view, cx| view.open_export(cx));
     screen.update(cx, |view, cx| view.start_export(cx));
-    assert!(
-        screen.handle.busy(),
-        "the file dialog is a part of the operation"
-    );
+    assert!(!screen.handle.busy(), "the file dialog blocks nothing");
     assert!(cx.did_prompt_for_new_path());
     let file = screen.dir.join("out.csv");
     let picked = file.clone();
@@ -1285,5 +1282,24 @@ fn save_as_image_writes_the_file_that_the_user_picks(cx: &mut gpui::TestAppConte
     assert!(std::fs::read(&file).unwrap().starts_with(b"\x89PNG"));
     let notices = screen.update(cx, |view, cx| view.notices(cx));
     assert_eq!(notices[0].title, "Image saved");
+    cx.update(|cx| cx.quit());
+}
+
+#[gpui::test]
+fn export_does_not_start_when_a_delete_began_during_the_file_dialog(cx: &mut gpui::TestAppContext) {
+    let (screen, _) = Screen::open(cx);
+    screen.update(cx, |view, cx| view.open_export(cx));
+    screen.update(cx, |view, cx| view.start_export(cx));
+    let guard = screen.handle.begin();
+    assert!(guard.is_some());
+    let file = screen.dir.join("out.csv");
+    let picked = file.clone();
+    cx.simulate_new_path_selection(move |_| Some(picked));
+    screen.draw(cx);
+    assert!(!file.exists());
+    let notices = screen.update(cx, |view, cx| view.notices(cx));
+    assert_eq!(notices[0].title, "The export did not start");
+    assert_eq!(notices[0].text, "A history operation is running.");
+    drop(guard);
     cx.update(|cx| cx.quit());
 }
