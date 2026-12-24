@@ -202,9 +202,13 @@ port = 587                          # absent: 587 for "starttls", 465 for "tls",
 security = "starttls"               # "starttls", "tls" or "none"
 user = ""
 sender = ""                         # the From address
+[history]
+excluded = []                       # ids of the sensors and Channels that the app does not record
 ```
 
 The tables `[mqtt]` and `[smtp]` hold no password. The passwords are in `secrets.toml`.
+
+`settings.toml` holds no period of the history. The Sample period and the Minute period are in the table `meta` of `history.db`, with the data that they keep. A settings file that is absent or that does not parse gives an empty `excluded` list, changes no period and deletes no row of the history.
 
 Known hint ids: `appindicator` (the tray hint) and `immediate_switching_warning` (the dialog of the Profiles screen).
 
@@ -401,20 +405,64 @@ The minimum sizes in columns by rows are: `value` 2x1, `gauge` 2x2, `bar` 2x1, `
 
 ## App history: `$XDG_DATA_HOME/nicecooling/history.db`
 
-SQLite in WAL mode. The app is the only writer.
+SQLite in WAL mode, schema version 2. The history service thread of the app is the only writer. Every other part of the app opens the file read-only.
 
 ```sql
-CREATE TABLE meta    (key TEXT PRIMARY KEY, value TEXT NOT NULL);          -- schema_version = 1
+CREATE TABLE meta    (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE series  (id INTEGER PRIMARY KEY, sensor TEXT NOT NULL UNIQUE, unit TEXT NOT NULL);
 CREATE TABLE samples (series INTEGER NOT NULL, t INTEGER NOT NULL, value REAL,   -- t: Unix s; NULL: no value
                       PRIMARY KEY (series, t)) WITHOUT ROWID;
 CREATE TABLE minutes (series INTEGER NOT NULL, t INTEGER NOT NULL,              -- t: start of the minute, Unix s
                       mean REAL, min REAL, max REAL, n INTEGER NOT NULL,
                       PRIMARY KEY (series, t)) WITHOUT ROWID;
+CREATE TABLE notes   (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, text TEXT NOT NULL);  -- t: Unix s
+CREATE INDEX notes_t ON notes (t);
 ```
 
+| Key of `meta` | Values | Default |
+|---|---|---|
+| `schema_version` | `2` | |
+| `sample_period` | `24h`, `48h`, `7d`, `30d` | `48h` |
+| `minute_period` | `30d`, `90d`, `1y`, `2y`, `5y` | `1y` |
+
+- A year is 365 days.
+- The writer open creates the file, or brings a version 1 file to version 2 in one transaction: it adds the table `notes` with its index and changes no stored row. A version 1 file has no table `notes` and no period key.
+- The writer open writes the default of each period key that the file does not hold. A key that the file holds keeps its value.
+- A period value that is not in the table above is not valid. The prune then deletes no row of that period, until the user picks a period in the Settings screen. The other period keeps its value and its prune.
+- A file with a `schema_version` above 2 is not written. The app records nothing and draws no chart from it.
 - The app inserts one transaction every 10 s. It writes the `minutes` row of each complete minute in the same transaction.
-- The hourly prune deletes `samples` older than 48 hours and `minutes` older than 365 days. It searches the key of each series and does not read the whole table.
-- Each open sets `journal_size_limit` to 64 MiB. After a checkpoint SQLite cuts the WAL file to this size, so a large prune does not leave a large WAL file.
+- At the start and then once per hour, the prune deletes the `samples` older than the Sample period and the `minutes` older than the Minute period. It runs one statement per series on the range of the primary key, does not read the whole table and commits after each series.
+- Each writer open sets `journal_size_limit` to 64 MiB. After a checkpoint SQLite cuts the WAL file to this size, so a large prune does not leave a large WAL file.
 - A gap is a time with no row. The views draw it as a break.
-- Estimate for 60 sensors: about 10 million `samples` rows, between 200 and 300 MB. Task 8.4 measures the real size.
+- The Settings screen estimates 23 bytes for each `samples` row and 44 bytes for each `minutes` row. For 60 series this is about 238 MB for 48 hours of `samples` and about 1.4 GB for 1 year of `minutes`.
+
+## App Views: `$XDG_CONFIG_HOME/nicecooling/history-views.toml`
+
+The saved chart setups of the History screen. The app is the only writer. It writes the file with the atomic write of the common rules, and the file has no `.lkg` copy.
+
+```toml
+schema_version = 1
+last_view = "Loop temperatures"   # the name of the last loaded View; absent when no View is loaded
+
+[[views]]
+name = "Loop temperatures"        # 1 to 48 characters, unique without case
+range = "24h"                     # "1h", "24h", "48h", "7d", "30d" or "1y"
+
+[[views.series]]
+sensor = "leakshield_1_water_temp"
+name = "Water temperature"        # the name at the time of the save
+color = "s1"                      # "s1" to "s6", or "#RRGGBB"
+width = 2                         # 1 to 4
+fill = false
+hidden = false
+
+[[views.axes]]
+unit = "degC"                     # a unit with no entry has an automatic axis
+min = 20.0
+max = 45.0
+```
+
+- The file holds at most 32 Views, and a View holds at most 32 series.
+- A missing file is the empty content.
+- A file that does not parse gives no View and stays unchanged until the user saves a View. The app then keeps the old content in `history-views.toml.bad`.
+- A file with a `schema_version` above 1 gives no View and is not written.

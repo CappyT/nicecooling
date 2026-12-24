@@ -77,3 +77,10 @@ A term that Italian keeps in English stays in English in German. A term that Ita
 | Tray icon | Icona nell'area di notifica | Symbol im Statusbereich | Icône de la zone de notification |
 | Settings | Impostazioni | Einstellungen | Paramètres |
 | Read-only | Sola lettura | Schreibgeschützt | Lecture seule |
+| Series | Serie | Datenreihe | Série |
+| Sample | Campione | Messwert | Échantillon |
+| Minute row | Riga al minuto | Minutenzeile | Ligne par minute |
+| Sample period | Periodo dei campioni | Messwert-Zeitraum | Période des échantillons |
+| Minute period | Periodo delle righe al minuto | Minutenzeilen-Zeitraum | Période des lignes par minute |
+| View | Vista | Ansicht | Vue |
+| Note | Nota | Notiz | Note |
