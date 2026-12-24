@@ -866,7 +866,10 @@ impl ScreenView {
                     }
                 }
                 "insert" if edit && !modifiers.modified() => {
-                    self.dashboards.menu = Some(Menu::AddTile);
+                    let locale = self.model.read(cx).locale;
+                    if add_tile_reason(&tiles, locale).is_none() {
+                        self.dashboards.menu = Some(Menu::AddTile);
+                    }
                 }
                 "z" if edit && modifiers.control && !modifiers.alt && !modifiers.platform => {
                     if modifiers.shift {

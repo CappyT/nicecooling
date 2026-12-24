@@ -854,7 +854,10 @@ fn add_tile_is_off_at_48_tiles(cx: &mut TestAppContext) {
     assert_eq!(desk.ui().menu, None);
     // Insert opens no menu either.
     desk.keys("insert");
-    assert_eq!(desk.find("add-0"), None);
+    assert_eq!((desk.ui().menu, desk.find("add-0")), (None, None));
+    // The next Escape ends Edit mode: no hidden menu takes it.
+    desk.keys("escape");
+    assert!(!desk.ui().edit);
 }
 
 #[gpui::test]
