@@ -145,23 +145,11 @@ pub fn count_all(db: &HistoryDb) -> rusqlite::Result<HistoryCount> {
         to: i64::MAX,
     };
     let rows = count_range(db, everything, None)?;
-    // A version 1 file has no table `notes`.
-    let conn = db.connection();
-    let has_notes: bool = conn.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'notes'",
-        [],
-        |row| row.get(0),
-    )?;
-    let notes = if has_notes {
-        conn.query_row("SELECT count(*) FROM notes", [], |row| row.get::<_, i64>(0))? as u64
-    } else {
-        0
-    };
     Ok(HistoryCount {
         samples: rows.samples,
         minutes: rows.minutes,
         series: rows.series,
-        notes,
+        notes: db.note_count()?,
     })
 }
 

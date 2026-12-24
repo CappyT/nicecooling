@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use super::delete::{MIN_FREE_BYTES, has_space_to_compact, should_compact};
+use super::notes::{MAX_NOTES, note_text};
 use super::prefs::HistoryPrefs;
 use super::request::{Done, HistoryReply, HistoryRequest, HistoryRequests};
 use super::{HistoryDb, HistoryWriter, OpenError};
@@ -166,6 +167,12 @@ impl HistoryService {
             request,
             HistoryRequest::SetSamplePeriod(_) | HistoryRequest::SetMinutePeriod(_)
         );
+        let is_note = matches!(
+            request,
+            HistoryRequest::AddNote { .. }
+                | HistoryRequest::EditNote { .. }
+                | HistoryRequest::DeleteNote { .. }
+        );
         let (samples, minutes, notes) = match request {
             HistoryRequest::SetSamplePeriod(period) => writer
                 .db()
@@ -182,6 +189,25 @@ impl HistoryService {
                 .map(|(samples, minutes)| (samples, minutes, 0)),
             // The clock, and not the time of the newest sample: older samples can still wait.
             HistoryRequest::DeleteHistory { notes } => writer.delete_all(notes, clock_s),
+            HistoryRequest::AddNote { t, text } => {
+                let text = note_text(&text).ok_or("the text of the Note is empty")?;
+                let count = writer
+                    .db()
+                    .note_count()
+                    .map_err(|error| error.to_string())?;
+                if count >= MAX_NOTES as u64 {
+                    return Err(format!("{MAX_NOTES} Notes exist"));
+                }
+                writer.db().add_note(t, &text).map(|_| (0, 0, 0))
+            }
+            HistoryRequest::EditNote { id, text } => {
+                let text = note_text(&text).ok_or("the text of the Note is empty")?;
+                writer.db().edit_note(id, &text).map(|_| (0, 0, 0))
+            }
+            HistoryRequest::DeleteNote { id } => writer
+                .db()
+                .delete_note(id)
+                .map(|notes| (0, 0, notes as u64)),
         }
         .map_err(|error| error.to_string())?;
         Ok(Done {
@@ -189,7 +215,7 @@ impl HistoryService {
             minutes,
             notes,
             // A period that removes no row had no confirmation: the file keeps its size.
-            not_compacted: (!is_period || samples + minutes > 0)
+            not_compacted: (!is_note && (!is_period || samples + minutes > 0))
                 .then(|| self.compaction.run(writer.db()))
                 .flatten(),
         })

@@ -458,6 +458,43 @@ impl HistoryDb {
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
     }
 
+    /// A version 1 file has no table `notes`.
+    pub(super) fn has_notes(&self) -> rusqlite::Result<bool> {
+        self.conn.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'notes'",
+            [],
+            |row| row.get(0),
+        )
+    }
+
+    pub(super) fn note_count(&self) -> rusqlite::Result<u64> {
+        if !self.has_notes()? {
+            return Ok(0);
+        }
+        self.conn
+            .query_row("SELECT count(*) FROM notes", [], |row| row.get::<_, i64>(0))
+            .map(|count| count as u64)
+    }
+
+    pub(super) fn add_note(&self, t: i64, text: &str) -> rusqlite::Result<usize> {
+        self.conn.execute(
+            "INSERT INTO notes (t, text) VALUES (?1, ?2)",
+            params![t, text],
+        )
+    }
+
+    /// The time of a Note does not change.
+    pub(super) fn edit_note(&self, id: i64, text: &str) -> rusqlite::Result<usize> {
+        self.conn.execute(
+            "UPDATE notes SET text = ?2 WHERE id = ?1",
+            params![id, text],
+        )
+    }
+
+    pub(super) fn delete_note(&self, id: i64) -> rusqlite::Result<usize> {
+        self.conn.execute("DELETE FROM notes WHERE id = ?1", [id])
+    }
+
     /// The unit of a sensor series, `None` for a sensor that was never recorded.
     pub fn series_unit(&self, sensor: &str) -> rusqlite::Result<Option<String>> {
         self.conn

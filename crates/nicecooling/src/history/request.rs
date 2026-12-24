@@ -23,6 +23,18 @@ pub enum HistoryRequest {
     DeleteHistory {
         notes: bool,
     },
+    /// The requests for a Note have no guard.
+    AddNote {
+        t: i64,
+        text: String,
+    },
+    EditNote {
+        id: i64,
+        text: String,
+    },
+    DeleteNote {
+        id: i64,
+    },
 }
 
 /// The error of a request that no thread answers.
