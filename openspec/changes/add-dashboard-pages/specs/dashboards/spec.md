@@ -444,7 +444,7 @@ A Tile limit SHALL change the look of its Tile only. It SHALL NOT raise an Alarm
 - **THEN** the dialog shows "A limit colors this Tile only. It raises no Alarm and runs no alarm response."
 
 ### Requirement: Limit lines of a chart
-A chart Tile SHALL draw each Tile limit that it has as a dashed horizontal line at the limit value, in the Warning or the Alarm text color, with the value as a label. The value axis SHALL cover the limit values. The state of the Tile SHALL come from the newest live value.
+A chart Tile SHALL draw each Tile limit that it has as a dashed horizontal line at the limit value, in the Warning or the Alarm text color, with the value as a label. The label SHALL stay readable where the line of the chart crosses it, and no solid grid line SHALL be at the height of a limit line. The value axis SHALL cover the limit values. The state of the Tile SHALL come from the newest live value.
 
 #### Scenario: Two lines
 - **WHEN** a chart Tile has the warning limit above 35 and the alarm limit above 40, and its values are between 30 and 33

@@ -9,7 +9,7 @@ use nicecooling::history::db::HistoryDb;
 use nicecooling::history::query::{ChartPoint, Resolution, SeriesData, time_buckets};
 use nicecooling::i18n::EN;
 use nicecooling::screens::dashboards::{Plot, TileView};
-use nicecooling::screens::leakshield::charts::{axis_place, row_center, value_axis};
+use nicecooling::screens::leakshield::charts::{axis_place, grid_values, row_center, value_axis};
 use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::{NOW_US, full};
 use support::graphs::Dir;
@@ -428,6 +428,17 @@ fn chart_line_is_on_the_center_of_a_device_pixel_row() {
             );
         }
     }
+}
+
+#[test]
+fn grid_line_gives_way_to_a_limit_line_at_its_height() {
+    let axis = value_axis(31.0, 40.0);
+    // A plot of 100 px for 30 to 40.
+    let row = |value: f64| row_center(100.0 - axis_place(value, axis) * 100.0, 1.0);
+    assert_eq!(grid_values(axis, &[], row), [30.0, 35.0, 40.0]);
+    assert_eq!(grid_values(axis, &[35.0, 40.0], row), [30.0]);
+    // A limit on the same row of pixels counts too, and one between two lines does not.
+    assert_eq!(grid_values(axis, &[34.99, 37.0], row), [30.0, 40.0]);
 }
 
 #[test]

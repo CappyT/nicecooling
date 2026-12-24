@@ -2100,5 +2100,7 @@ fn plot(tile: &TileView, height: f32, p: &Palette) -> AnyElement {
     // The labels have the text color of the Tile: `fg-dim` has not enough contrast on a tint.
     let mut colors = Palette::new(p.dark);
     colors.fg_dim = color(tile.colors.text, p);
+    // The ground of the labels of the limit lines.
+    colors.card = color(tile.colors.ground, p);
     time_chart(chart, color(tile.colors.line, p), &colors)
 }

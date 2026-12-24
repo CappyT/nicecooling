@@ -288,9 +288,23 @@ pub fn row_center(y: f32, scale: f32) -> f32 {
     ((y * scale).floor() + 0.5) / scale
 }
 
+/// The values of the solid grid lines: every step of the axis, but not one at the height of a
+/// dashed line, which would fill its gaps. `row` gives the row of pixels of a value.
+pub fn grid_values(
+    (first, step, count): (f64, f64, usize),
+    dashed: &[f64],
+    row: impl Fn(f64) -> f32,
+) -> Vec<f64> {
+    (0..=count)
+        .map(|index| first + step * index as f64)
+        .filter(|value| dashed.iter().all(|other| row(*other) != row(*value)))
+        .collect()
+}
+
 /// A line over time on a grid, with its axis and its labels.
 pub fn time_chart(chart: TimeChart, color: Hsla, p: &Palette) -> AnyElement {
     let (grid, axis, dim) = (p.border, p.border_strong, p.fg_dim);
+    let label_ground = p.card;
     let height = chart.height;
     canvas(
         |_, _, _| (),
@@ -341,15 +355,19 @@ pub fn time_chart(chart: TimeChart, color: Hsla, p: &Palette) -> AnyElement {
                 polyline(window, &[from, to], 1.0, color, dash);
             };
 
-            for index in 1..=count {
-                let value = first + step * index as f64;
-                line(window, value, grid, None);
-                if chart.y_labels && low.is_finite() {
+            let dashed: Vec<f64> = chart.references.iter().map(|r| r.value).collect();
+            let scale = window.scale_factor();
+            let row = |value| row_center(f32::from(o.y) + y(value), scale);
+            for value in grid_values((first, step, count), &dashed, row) {
+                line(window, value, if value > first { grid } else { axis }, None);
+            }
+            if chart.y_labels && low.is_finite() {
+                for index in 1..=count {
+                    let value = first + step * index as f64;
                     let text = shape(window, &tick_text(value, step), dim, false);
                     paint_text(window, cx, &text, o, 30.0, y(value) - 9.0, 1.0);
                 }
             }
-            line(window, first, axis, None);
             for reference in &chart.references {
                 line(
                     window,
@@ -357,18 +375,6 @@ pub fn time_chart(chart: TimeChart, color: Hsla, p: &Palette) -> AnyElement {
                     reference.color,
                     Some(reference.dash),
                 );
-                if let Some(label) = &reference.label {
-                    let text = shape(window, label, dim, false);
-                    paint_text(
-                        window,
-                        cx,
-                        &text,
-                        o,
-                        left + 4.0,
-                        y(reference.value) - 17.0,
-                        0.0,
-                    );
-                }
             }
             for run in &chart.runs {
                 let trace: Vec<_> = run.iter().map(|(t, v)| at(o, x(*t), y(*v))).collect();
@@ -382,6 +388,19 @@ pub fn time_chart(chart: TimeChart, color: Hsla, p: &Palette) -> AnyElement {
                     polygon(window, &shape, color.opacity(0.12));
                 }
                 polyline(window, &trace, 2.0, color, None);
+            }
+            // The labels of the dashed lines draw over the line of the chart, on a ground.
+            for reference in &chart.references {
+                if let Some(label) = &reference.label {
+                    let text = shape(window, label, dim, false);
+                    let top = y(reference.value) - 17.0;
+                    let ground = Bounds::new(
+                        at(o, left + 2.0, top + 1.0),
+                        gpui::size(text.width + px(4.0), px(14.0)),
+                    );
+                    window.paint_quad(gpui::fill(ground, label_ground).corner_radii(px(3.0)));
+                    paint_text(window, cx, &text, o, left + 4.0, top, 0.0);
+                }
             }
             if chart.runs.iter().all(Vec::is_empty)
                 && let Some(empty) = &chart.empty

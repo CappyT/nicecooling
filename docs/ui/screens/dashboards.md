@@ -92,7 +92,7 @@ Plot of a chart:
 | Under 4 columns or under 3 rows | 0 px | 0 px | 12 px | 16 px | No axis label |
 | 4x3 or larger | 36 px | 4 px | 20 px | 30 px | The values of the axis at the left |
 
-The line is 2 px in `s1`. A Tile of 3x2 has a plot 66 px high, and a Tile of 6x3 has a plot 116 px high. A limit line is a dashed line of 1 px with its value as a label above its left end. The value axis covers the limit values.
+The line is 2 px in `s1`. A Tile of 3x2 has a plot 66 px high, and a Tile of 6x3 has a plot 116 px high. A limit line is a dashed line of 1 px with its value as a label above its left end. The label draws over the line of the chart, on the ground color of the Tile. The grid has no solid line at the height of a limit line. The value axis covers the limit values.
 
 ### Number that is too wide
 
