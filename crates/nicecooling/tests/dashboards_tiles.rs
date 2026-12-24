@@ -9,6 +9,7 @@ use nicecooling::screens::dashboards::{
 };
 use nicecooling::screens::format::clock;
 use nicecooling::screens::{Feedback, ScreenInput};
+use nicecooling::widgets::ring_gauge::arc_points;
 use support::fixtures::{LEAKSHIELD, NOW_US, full, sensor};
 
 const WATER: &str = "nct6798_temp1";
@@ -621,4 +622,44 @@ fn never_online_shows_dashes_and_no_not_found() {
     let view = view(&state, &tile(Kind::Value, WATER));
     assert_eq!((view.number.as_str(), view.not_found), ("--", None));
     assert_eq!(view.icon, Some(TileIcon::Missing));
+}
+
+fn angle((x, y): (f32, f32)) -> f32 {
+    y.atan2(x).to_degrees().rem_euclid(360.0)
+}
+
+#[test]
+fn full_arc_covers_270_degrees() {
+    let points = arc_points(1.0, 50.0);
+    assert!((angle(points[0]) - 135.0).abs() < 0.01);
+    assert!((angle(points[points.len() - 1]) - 45.0).abs() < 0.01);
+    // The arc goes clockwise over the top.
+    let top = points[points.len() / 2];
+    assert!(top.0.abs() < 0.01 && (top.1 + 50.0).abs() < 0.01, "{top:?}");
+}
+
+#[test]
+fn fraction_0_has_no_arc() {
+    assert!(arc_points(0.0, 50.0).is_empty());
+}
+
+#[test]
+fn arc_of_66_percent_ends_at_its_angle() {
+    let points = arc_points(0.66, 50.0);
+    // 135 + 270 * 0.66 = 313.2 degrees.
+    let end = angle(points[points.len() - 1]);
+    assert!((end - 313.2).abs() < 0.01, "{end}");
+}
+
+#[test]
+fn full_arc_has_48_segments_or_more() {
+    assert!(arc_points(1.0, 50.0).len() > 48);
+}
+
+#[test]
+fn opening_is_at_the_bottom() {
+    for point in arc_points(1.0, 50.0) {
+        let angle = angle(point);
+        assert!(!(46.0..134.0).contains(&angle), "{angle}");
+    }
 }
