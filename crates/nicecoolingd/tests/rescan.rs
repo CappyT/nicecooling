@@ -182,6 +182,14 @@ impl Late {
             .add_hwmon(index, "nct6799", device, Some("nct6775"), &LATE_ATTRS);
     }
 
+    /// A reload of the driver: the chip keeps manual mode and the Duty `raw`.
+    fn move_chip(&self, from: u32, to: u32, raw: u8) {
+        self.unload_chip(from);
+        self.load_chip(to);
+        self.write("pwm1", &raw.to_string());
+        self.write("pwm1_enable", "1");
+    }
+
     fn write(&self, attribute: &str, value: &str) {
         fs::write(self.fake.attr_path("nct6799", attribute), value).unwrap();
     }
@@ -508,6 +516,67 @@ async fn late_chip_after_a_power_loss_restarts_the_daemon_and_keeps_its_entry() 
     assert_eq!(read_snapshot(&store).unwrap().chips, snapshot.chips);
 }
 
+/// After a power loss the snapshot holds the Channel. Another chip with the same name is still
+/// away, and that refuses only a Channel without an entry.
+#[tokio::test]
+async fn a_late_channel_with_an_entry_restarts_while_a_chip_of_the_same_name_is_away() {
+    let mut late = Late::new("entry");
+    late.load_chip(21);
+    let mut daemon = late.start().await;
+    daemon.run(Some(5)).await;
+    drop(daemon);
+    let store = StateStore::new(late.state());
+    let mut snapshot = read_snapshot(&store).unwrap();
+    let mut away = snapshot.chips.last().unwrap().clone();
+    assert_eq!(away.hwmon_name, "nct6799");
+    away.device_path = "/devices/away".into();
+    snapshot.chips.push(away);
+    store.save("bios-snapshot.json", &snapshot).unwrap();
+    late.unload_chip(21);
+
+    late.options.boot_id = "next-boot".into();
+    let mut daemon = late.start().await;
+    daemon.run(Some(5)).await;
+    late.load_chip(21);
+    assert_eq!(daemon.run(Some(200)).await, RunEnd::LateChannels);
+}
+
+/// The snapshot loaded from its copy, and the copy lacks the Channel. A restart could end the
+/// lease, and the new start would take the Duty of the daemon as the BIOS state.
+#[tokio::test]
+async fn a_late_channel_without_an_entry_in_the_copy_does_not_restart_the_daemon() {
+    let late = Late::new("copy");
+    let mut daemon = late.start().await;
+    daemon.run(Some(5)).await;
+    drop(daemon);
+    fs::write(late.state().join("bios-snapshot.json"), "broken").unwrap();
+
+    let mut daemon = late.start().await;
+    daemon.run(Some(5)).await;
+    let warnings = &daemon.runner.context().warnings;
+    assert!(warnings.is_active("state-fallback", ""));
+    late.load_chip(21);
+    late.write("pwm1", "77");
+    late.write("pwm1_enable", "1");
+    assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit);
+    assert!(!late.marker().exists());
+    assert_eq!(late.pwm("nct6799", 1), pwm(77, 1));
+}
+
+/// `main` ends the process with the restart status after `serve`.
+#[tokio::test]
+async fn serve_ends_for_a_late_channel() {
+    let late = Late::new("serve");
+    let mut daemon = late.start().await;
+    late.load_chip(21);
+    let end = tokio::time::timeout(
+        Duration::from_secs(30),
+        daemon.serve(std::future::pending()),
+    );
+    assert_eq!(end.await.unwrap(), RunEnd::LateChannels);
+    assert!(late.marker().exists());
+}
+
 /// One read of the start fails (ETIMEDOUT). The Channel has no snapshot entry until a new start.
 #[tokio::test]
 async fn a_failed_read_at_the_start_gives_the_channel_a_second_chance() {
@@ -631,6 +700,95 @@ async fn late_channel_waits_for_the_end_of_a_pump_stop() {
         }
     }
     assert_eq!(end, RunEnd::LateChannels);
+}
+
+/// The pump is on the chip that moved: its tachometer raises the Alarm and its Channel gets 100%.
+#[tokio::test]
+async fn a_pump_stop_after_a_move_drives_the_moved_pump() {
+    let late = Late::new("moved-pump");
+    let pump = PUMP_LOOP.replace("nct6798_pwm6", "nct6799_pwm1");
+    fs::write(late.state().join("state.json"), pump).unwrap();
+    late.load_chip(21);
+    let clock = SimClock::default();
+    let mut daemon = late.start_at(Arc::new(clock.clone())).await;
+    daemon
+        .hub
+        .set_alarm_response("pump-stop", "", "notify", 0)
+        .unwrap();
+    let is_stopped = |daemon: &Daemon| {
+        let rows = daemon.hub.alarm_rows();
+        rows.iter().any(|r| r.event == "pump-stop")
+    };
+    for _ in 0..3 {
+        clock.advance(Duration::from_secs(1));
+        daemon.run(Some(3)).await;
+    }
+    late.move_chip(21, 22, percent_to_raw(60.0));
+    for _ in 0..8 {
+        clock.advance(Duration::from_secs(1));
+        daemon.run(Some(3)).await;
+    }
+    assert!(!is_stopped(&daemon), "the pump turns");
+
+    late.set_mode("fan1_input", 0o644);
+    late.write("fan1_input", "0");
+    for _ in 0..8 {
+        clock.advance(Duration::from_secs(1));
+        assert_eq!(daemon.run(Some(3)).await, RunEnd::Limit);
+    }
+    assert!(is_stopped(&daemon));
+    assert_eq!(late.pwm("nct6799", 1), pwm(255, 1));
+    for n in 1..=7 {
+        assert_eq!(late.pwm("nct6798", n), pwm(255, 1), "Channel {n}");
+    }
+}
+
+/// A Channel that a scan saw in time keeps its place when a later scan misses it or cannot read
+/// it, or when the marker file is not written once.
+#[tokio::test]
+async fn a_channel_that_was_seen_in_time_stays_eligible() {
+    for case in ["gone", "unreadable", "marker"] {
+        let mut late = Late::new(&format!("eligible-{case}"));
+        let sim = with_leakshield(&mut late);
+        let clock = SimClock::default();
+        let blocked = late.state().join("late-restart.json.tmp");
+        if case == "marker" {
+            fs::create_dir(&blocked).unwrap();
+        } else {
+            sim.edit_report1(|r| r.alarm_bits = 1);
+        }
+        let mut daemon = late.start_at(Arc::new(clock.clone())).await;
+        daemon
+            .hub
+            .set_alarm_response(EVENT, "", "poweroff", 3600)
+            .unwrap();
+        daemon.run(Some(3)).await;
+        clock.advance(Duration::from_secs(100));
+        late.load_chip(21);
+        assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit, "{case}");
+
+        clock.advance(Duration::from_secs(600));
+        match case {
+            "gone" => late.unload_chip(21),
+            "unreadable" => {
+                fs::write(late.fake.attr_path("nct6799", "pwm1_enable"), [0xff, 0xfe]).unwrap();
+            }
+            _ => {}
+        }
+        assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit, "{case}");
+        match case {
+            "gone" => late.load_chip(21),
+            "unreadable" => late.write("pwm1_enable", "5"),
+            _ => fs::remove_dir(&blocked).unwrap(),
+        }
+        if case != "marker" {
+            assert_eq!(daemon.run(Some(20)).await, RunEnd::Limit, "{case}");
+            let rows = daemon.hub.alarm_rows();
+            let row = rows.iter().find(|r| r.event == EVENT).unwrap();
+            daemon.hub.cancel_poweroff(&row.instance).unwrap();
+        }
+        assert_eq!(daemon.run(Some(100)).await, RunEnd::LateChannels, "{case}");
+    }
 }
 
 /// The 2 minutes count from the first scan that saw the Channel, not from the end of the hold.

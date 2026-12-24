@@ -335,7 +335,9 @@ pub async fn start<N: Notifier + 'static>(
         clock: clock.clone(),
     });
 
-    let snapshot = snapshot::read_snapshot(&store);
+    let loaded_snapshot = snapshot::load_snapshot(&store);
+    let snapshot_is_copy = loaded_snapshot.as_ref().is_some_and(|s| s.fallback);
+    let snapshot = loaded_snapshot.map(|s| s.value);
     let io = SysfsChannels::new(&discovery.channels, lease, options.boot_id.clone())
         .with_snapshot(snapshot.clone())
         .with_dirs(dirs.clone());
@@ -354,6 +356,7 @@ pub async fn start<N: Notifier + 'static>(
         controlled,
         skipped,
         snapshot: snapshot.unwrap_or_default(),
+        snapshot_is_copy,
         lease: Lease::new(&paths.state_dir),
         chips: chips_of(&discovery),
         dirs: dirs.clone(),

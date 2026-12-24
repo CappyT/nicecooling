@@ -200,7 +200,7 @@ pub fn read_snapshot(store: &StateStore) -> Option<BiosSnapshot> {
     load_snapshot(store).map(|loaded| loaded.value)
 }
 
-fn load_snapshot(store: &StateStore) -> Option<state::Loaded<BiosSnapshot>> {
+pub(crate) fn load_snapshot(store: &StateStore) -> Option<state::Loaded<BiosSnapshot>> {
     let loaded = store.load::<BiosSnapshot>(SNAPSHOT_FILE);
     (loaded.source != Source::Defaults).then_some(loaded)
 }

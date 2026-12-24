@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use nicecooling_core::clock::Clock;
 use nicecooling_hwmon::board::BoardFile;
-use nicecooling_hwmon::discovery::{Discovery, discover_with};
+use nicecooling_hwmon::discovery::{Channel, Discovery, discover_with};
 use nicecooling_hwmon::identity::DeviceIdentity;
 use nicecooling_hwmon::sysfs::Sysfs;
 use serde::{Deserialize, Serialize};
@@ -54,8 +54,8 @@ pub struct LateChannels {
     boot_id: String,
     clock: Arc<dyn Clock>,
     started: Duration,
-    /// The Channels that a scan saw in time and whose restart waits.
-    waiting: BTreeSet<String>,
+    /// The Channels that a scan first saw in time. An id stays: a later scan can miss the Channel.
+    in_time: BTreeSet<String>,
     /// The Channels that have the journal line of a wait.
     announced: BTreeSet<String>,
     /// The Channels that have the journal line of a refusal.
@@ -70,7 +70,7 @@ impl LateChannels {
             boot_id,
             started: clock.now(),
             clock,
-            waiting: BTreeSet::new(),
+            in_time: BTreeSet::new(),
             announced: BTreeSet::new(),
             reported: BTreeSet::new(),
         }
@@ -81,9 +81,13 @@ impl LateChannels {
     /// of one scan. With a reason in `hold` the answer waits for the next scan.
     pub fn restart(&mut self, late: &[LateChannel], hold: Option<&str>) -> bool {
         const ASK: &str = "restart the daemon to control it";
-        let waiting = std::mem::take(&mut self.waiting);
+        if late.is_empty() {
+            return false;
+        }
+        if self.clock.now().saturating_sub(self.started) <= RESTART_WINDOW {
+            self.in_time.extend(late.iter().map(|c| c.id.clone()));
+        }
         let again = self.restarted_in_this_boot();
-        let in_time = self.clock.now().saturating_sub(self.started) <= RESTART_WINDOW;
         let mut wanted = BTreeSet::new();
         for channel in late {
             let id = &channel.id;
@@ -94,7 +98,7 @@ impl LateChannels {
                     id,
                     &format!("{ASK}: the daemon restarted for a late Channel in this boot"),
                 );
-            } else if !in_time && !waiting.contains(id) {
+            } else if !self.in_time.contains(id) {
                 self.report(
                     id,
                     &format!("{ASK}: it appeared more than 2 minutes after the start"),
@@ -114,7 +118,6 @@ impl LateChannels {
                     );
                 }
             }
-            self.waiting = wanted;
             return false;
         }
         if let Err(e) = self.note_restart() {
@@ -171,6 +174,8 @@ pub struct Rescan {
     pub skipped: BTreeSet<String>,
     /// The BIOS snapshot of the start.
     pub snapshot: BiosSnapshot,
+    /// The snapshot loaded from its last-known-good copy.
+    pub snapshot_is_copy: bool,
     pub lease: Lease,
     /// Each chip of a source or a Channel, by the directory where it was found first.
     pub chips: BTreeMap<PathBuf, DeviceIdentity>,
@@ -219,6 +224,27 @@ impl Rescan {
         }
     }
 
+    /// Why a new start would not control a Channel.
+    fn refusal(&self, channel: &Channel, found: &Discovery) -> Option<String> {
+        if self
+            .snapshot
+            .channel(&channel.device, channel.number)
+            .is_some()
+        {
+            return None;
+        }
+        if self.snapshot_is_copy {
+            // A restart can end the lease, and the new start would take this Channel as it is now.
+            return Some(
+                "the BIOS snapshot loaded from its copy, and the copy does not hold it".to_owned(),
+            );
+        }
+        self.snapshot
+            .new_entry(channel, &found.channels, &self.lease)
+            .err()
+            .map(|e| format!("the BIOS snapshot cannot hold it: {e}"))
+    }
+
     /// The Channels of a scan that the start did not take over.
     fn late_channels(&self, found: &Discovery) -> Vec<LateChannel> {
         found
@@ -227,11 +253,7 @@ impl Rescan {
             .filter(|c| !self.controlled.contains(&c.id))
             .map(|c| LateChannel {
                 id: c.id.clone(),
-                refused: self
-                    .snapshot
-                    .new_entry(c, &found.channels, &self.lease)
-                    .err()
-                    .map(|e| format!("the BIOS snapshot cannot hold it: {e}")),
+                refused: self.refusal(c, found),
             })
             .filter(|late| late.refused.is_none() || !self.skipped.contains(&late.id))
             .collect()

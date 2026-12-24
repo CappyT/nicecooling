@@ -218,11 +218,19 @@ The daemon SHALL look for new hwmon chips every 10 seconds. A late Channel is on
 - **THEN** its sensors join the Inputs and the daemon does not restart
 
 ### Requirement: Conditions of the restart for a late Channel
-The daemon SHALL restart for a late Channel only when a scan first saw it at most 2 minutes after the start, no such restart happened in this boot, and the BIOS snapshot can hold it. It SHALL write the boot id to `late-restart.json` before it ends, and SHALL NOT end without that file.
+The daemon SHALL restart for a late Channel only when a scan first saw it at most 2 minutes after the start, no such restart happened in this boot, and the BIOS snapshot holds it or can add it. A snapshot that loaded from its last-known-good copy SHALL add none. It SHALL write the boot id to `late-restart.json` before it ends, and SHALL NOT end without that file.
 
 #### Scenario: Read that fails at the start
 - **WHEN** one read of `nct6798_pwm1_enable` fails at the start and the first scan can read it
 - **THEN** the daemon restarts, and the new start controls the Channel
+
+#### Scenario: Channel with an entry
+- **WHEN** a lease exists, the snapshot holds `nct6799_pwm1`, another chip with the hwmon name `nct6799` of the snapshot is not present, and `nct6799_pwm1` appears 10 seconds after the start
+- **THEN** the daemon restarts, and the new start controls the Channel
+
+#### Scenario: Snapshot from its copy
+- **WHEN** the snapshot loaded from its last-known-good copy and a Channel without an entry appears 10 seconds after the start
+- **THEN** the daemon keeps running, does not write that Channel, and writes one journal line for it
 
 ### Requirement: Late Channel without a restart
 When a condition of the restart fails, the daemon SHALL keep running without control of the late Channel. It SHALL write one journal line for it that names the reason. The line SHALL ask for a restart, except when the snapshot cannot hold the Channel. A Channel whose snapshot already failed at the start SHALL get no second line for it.
@@ -244,11 +252,15 @@ When a condition of the restart fails, the daemon SHALL keep running without con
 - **THEN** the daemon keeps running and writes one journal line for the Channel
 
 ### Requirement: Restart for a late Channel waits
-While a poweroff is pending or called, the Alarm `pump-stop` is active, or a Leakshield write or save-settings command is pending, the daemon SHALL NOT restart for a late Channel, and SHALL check again at the next scan. It SHALL write one journal line for the Channel that names what it waits for. A Channel that a scan saw in the first 2 minutes SHALL stay eligible until the wait ends. Any other Alarm SHALL NOT hold the restart.
+While a poweroff is pending or called, the Alarm `pump-stop` is active, or a Leakshield write or save-settings command is pending, the daemon SHALL NOT restart for a late Channel, and SHALL check again at the next scan. It SHALL write one journal line for the Channel that names what it waits for. A Channel that a scan saw in the first 2 minutes SHALL stay eligible, also when a later scan misses it. Any other Alarm SHALL NOT hold the restart.
 
 #### Scenario: Late Channel during a poweroff countdown
 - **WHEN** a Channel appears 10 seconds after the start while a countdown of 300 seconds runs, and the user cancels the poweroff 200 seconds after the start
 - **THEN** the countdown runs without a restart, and the daemon ends with exit status 75 at the first scan after the cancel, also when the Alarm stays active
+
+#### Scenario: Late Channel that a scan misses during the wait
+- **WHEN** a scan sees a Channel 100 seconds after the start during a countdown, the next scans miss it, it comes back 700 seconds after the start, and the user then cancels the poweroff
+- **THEN** the daemon ends with exit status 75 at the next scan
 
 #### Scenario: Leakshield Alarm that stays
 - **WHEN** the Alarm `leakshield.system-alarm` with the response `notify` is active for the whole boot and a Channel appears 10 seconds after the start
