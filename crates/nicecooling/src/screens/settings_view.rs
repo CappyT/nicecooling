@@ -27,8 +27,8 @@ use crate::screens::settings::{
     RecordedDialog, SettingsModel, SwitchRow, set_recorded, stored_text,
 };
 use crate::screens::ui::{
-    caption, card, card_header, card_row, field_row, heading, label, modal, modal_of, notice_row,
-    page,
+    caption, card, card_header, card_row, field_row, heading, label, modal, modal_of, notice_of,
+    notice_row, page,
 };
 use crate::smtp::settings::SmtpSecurity;
 use crate::tokens::Palette;
@@ -314,13 +314,13 @@ impl ScreenView {
         card(p)
             .child(card_header(model.title.clone(), p))
             .children(model.not_recording.clone().map(|(text, reason)| {
-                notice_row("", true, p).child(
+                notice_of(
                     v_flex()
-                        .flex_1()
-                        .min_w_0()
                         .debug_selector(|| "settings-not-recording".to_owned())
                         .child(text)
                         .child(caption(reason, p)),
+                    true,
+                    p,
                 )
             }))
             .child(self.period_row("settings-sample-period", &model.sample, p, cx))

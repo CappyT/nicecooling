@@ -22,7 +22,7 @@ use crate::screens::history_tools::{NoteMenu, NoteUi, note_tooltip, view_menu};
 use crate::screens::leakshield::charts::row_center;
 use crate::screens::sensors_view::PickRow;
 use crate::screens::ui::{
-    TagKind, Tip as _, caption, card, heading, notice_row, page, seg, seg_item, select_trigger,
+    TagKind, Tip as _, caption, card, heading, notice_of, page, seg, seg_item, select_trigger,
     severity_icon, tag, with_popover,
 };
 use crate::tokens::Palette;
@@ -176,13 +176,12 @@ impl ScreenView {
         let mut content = page().child(toolbar);
         if let Some((text, path)) = &view_menu.error {
             content = content.child(
-                notice_row("", true, p).rounded(px(12.)).child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(text.clone())
-                        .child(caption(path.clone(), p)),
-                ),
+                notice_of(
+                    v_flex().child(text.clone()).child(caption(path.clone(), p)),
+                    true,
+                    p,
+                )
+                .rounded(px(12.)),
             );
         }
         content = content.children(self.export_progress(p, cx));

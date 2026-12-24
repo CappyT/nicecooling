@@ -1209,6 +1209,12 @@ impl RenderOnce for Scrim {
 /// A row with a warning or an information line: the icon and the text on the tint of its
 /// kind.
 pub fn notice_row(text: impl Into<SharedString>, warning: bool, p: &Palette) -> Div {
+    let text: SharedString = text.into();
+    notice_of(div().child(text), warning, p)
+}
+
+/// `notice_row` with another content than one text.
+pub fn notice_of(content: Div, warning: bool, p: &Palette) -> Div {
     card_row(p)
         .bg(if warning {
             p.warning_tint
@@ -1220,5 +1226,5 @@ pub fn notice_row(text: impl Into<SharedString>, warning: bool, p: &Palette) -> 
         } else {
             icon(NcIcon::Info, p.accent)
         })
-        .child(div().flex_1().min_w_0().child(text.into()))
+        .child(content.flex_1().min_w_0())
 }
