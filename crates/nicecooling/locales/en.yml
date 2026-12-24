@@ -651,6 +651,8 @@ history:
     delete: Delete
   busy: A history operation is running.
   not_compacted: The file was not compacted
+  not_found: Sensor not found
+  outside_limits: Values outside the axis limits
 profiles:
   list:
     title: Profiles

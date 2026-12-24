@@ -7,6 +7,7 @@ use std::sync::Arc;
 use gpui::{App, FontFeatures, Hsla, SharedString, rgb};
 use gpui_component::{Theme, ThemeConfig, ThemeMode};
 
+#[derive(Clone)]
 pub struct Palette {
     /// The dark theme: a card has no shadow there.
     pub dark: bool,

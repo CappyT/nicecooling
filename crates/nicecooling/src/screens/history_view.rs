@@ -16,7 +16,8 @@ use crate::screen_view::{Drag, ScreenView};
 use crate::screens::controls::{HISTORY_PICKER, act};
 use crate::screens::format::clock;
 use crate::screens::history::{
-    ChartModel, HistoryModel, HistoryState, SeriesModel, Side, picker_rows_with,
+    ChartModel, HistoryModel, HistoryState, SeriesModel, Side, missing_rows, picker_rows_with,
+    series_color,
 };
 use crate::screens::sensors_view::PickRow;
 use crate::screens::ui::{
@@ -50,6 +51,7 @@ impl ScreenView {
             let rows: Vec<PickRow> = self.with_input(cx, |input| {
                 picker_rows_with(input, &self.history.excluded)
                     .into_iter()
+                    .chain(missing_rows(input, &self.history))
                     .map(|row| PickRow {
                         selected: self.history.selected.contains(&row.id),
                         id: row.id,
@@ -253,7 +255,7 @@ impl ScreenView {
     ) -> AnyElement {
         let view = cx.entity();
         let sensor = series.sensor.clone();
-        let color = p.series[series.color];
+        let color = series_color(series.color, p);
         h_flex()
             .id(("legend", index))
             .w_full()
@@ -313,7 +315,7 @@ impl ScreenView {
         let view = cx.entity();
         let (from, to) = model.window;
         let span = (to - from).max(1) as f32;
-        let colors = p.series;
+        let colors = p.clone();
         let (grid, axis_color, dash_color, hatch_color, alarm, warning, cursor_color) = (
             p.border,
             p.border_strong,
@@ -400,7 +402,7 @@ impl ScreenView {
                         continue;
                     };
                     let y_of = |v: f64| h - (((v - axis.min) / (axis.max - axis.min)) as f32 * h);
-                    let color = colors[model_series.color];
+                    let color = series_color(model_series.color, &colors);
                     for segment in &model_series.segments {
                         if model_series.resolution == Resolution::Minutes && segment.len() > 1 {
                             // The band from the minimum to the maximum, at 20 % opacity.

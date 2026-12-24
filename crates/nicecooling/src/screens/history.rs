@@ -1,14 +1,17 @@
 //! The History screen (`docs/ui/screens/history.md`): charts of any set of sensors over time.
 //! The app records the history, so a gap means that no session ran the app.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use gpui::{Hsla, rgb};
 use serde::{Deserialize, Serialize};
 
 use crate::history::query::{ChartPoint, Resolution, SeriesData, downsample};
-use crate::model::{AppState, Severity};
+use crate::history::views::{AxisLimits, SeriesColor, View, ViewSeries};
+use crate::model::{AppState, Link, Severity};
 use crate::screens::ScreenInput;
 use crate::screens::format::{number, unit_text, value_text};
+use crate::tokens::Palette;
 
 /// The ranges of the toolbar. The names are those of the Views file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +63,29 @@ impl Range {
     }
 }
 
+/// What the user set for one Series of the chart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeriesSetup {
+    /// `None` is the series color of the position.
+    pub color: Option<SeriesColor>,
+    /// 1 to 4 px.
+    pub width: u8,
+    pub fill: bool,
+    /// The name that the loaded View holds, for a sensor that the daemon does not report.
+    pub name: Option<String>,
+}
+
+impl Default for SeriesSetup {
+    fn default() -> Self {
+        Self {
+            color: None,
+            width: 2,
+            fill: false,
+            name: None,
+        }
+    }
+}
+
 /// What the user changes on the screen.
 #[derive(Clone, Debug)]
 pub struct HistoryUi {
@@ -76,6 +102,14 @@ pub struct HistoryUi {
     pub picker_open: bool,
     /// The sensors and the Channels that the app does not record.
     pub excluded: BTreeSet<String>,
+    /// By sensor. A Series with no entry has the defaults.
+    pub setups: BTreeMap<String, SeriesSetup>,
+    /// The fixed limits by unit. A unit with no entry has an automatic axis.
+    pub limits: BTreeMap<String, (f64, f64)>,
+    /// The loaded View, as it was loaded or saved.
+    pub view: Option<View>,
+    /// The screen opened since the start of the app.
+    pub opened: bool,
 }
 
 impl Default for HistoryUi {
@@ -89,6 +123,10 @@ impl Default for HistoryUi {
             cursor: None,
             picker_open: false,
             excluded: BTreeSet::new(),
+            setups: BTreeMap::new(),
+            limits: BTreeMap::new(),
+            view: None,
+            opened: false,
         }
     }
 }
@@ -169,6 +207,8 @@ impl HistoryUi {
         match self.selected.iter().position(|id| id == sensor) {
             Some(index) => {
                 self.selected.remove(index);
+                self.setups.remove(sensor);
+                self.hidden.remove(sensor);
             }
             None => self.selected.push(sensor.to_owned()),
         }
@@ -178,6 +218,130 @@ impl HistoryUi {
         if !self.hidden.remove(sensor) {
             self.hidden.insert(sensor.to_owned());
         }
+    }
+}
+
+impl HistoryUi {
+    /// The screen opens. The first open from the sidebar loads the last loaded View. An open with
+    /// one sensor from another screen shows that sensor only and loads no View.
+    pub fn open(&mut self, sensor: Option<&str>, last: Option<&View>) {
+        let first = !std::mem::replace(&mut self.opened, true);
+        if let Some(sensor) = sensor {
+            self.selected = vec![sensor.to_owned()];
+            self.hidden.clear();
+            self.setups.clear();
+            self.limits.clear();
+            self.view = None;
+        } else if first && let Some(view) = last {
+            self.load(view);
+        }
+    }
+
+    /// Load a View. The window then follows the present time with no zoom.
+    pub fn load(&mut self, view: &View) {
+        self.selected = view.series.iter().map(|s| s.sensor.clone()).collect();
+        self.hidden = view
+            .series
+            .iter()
+            .filter(|s| s.hidden)
+            .map(|s| s.sensor.clone())
+            .collect();
+        self.setups = view
+            .series
+            .iter()
+            .map(|s| {
+                let setup = SeriesSetup {
+                    color: Some(s.color),
+                    width: s.width,
+                    fill: s.fill,
+                    name: Some(s.name.clone()),
+                };
+                (s.sensor.clone(), setup)
+            })
+            .collect();
+        self.limits = view
+            .axes
+            .iter()
+            .map(|axis| (axis.unit.clone(), (axis.min, axis.max)))
+            .collect();
+        self.set_range(view.range);
+        self.go_now();
+        self.view = Some(view.clone());
+    }
+
+    /// The setup of the chart as a View with this name.
+    pub fn as_view(&self, name: &str, state: &AppState) -> View {
+        View {
+            name: name.to_owned(),
+            range: self.range,
+            series: self
+                .selected
+                .iter()
+                .enumerate()
+                .map(|(index, id)| {
+                    let setup = self.setup(id);
+                    ViewSeries {
+                        sensor: id.clone(),
+                        name: self.series_name(state, id),
+                        color: setup.color.unwrap_or(position_color(index)),
+                        width: setup.width,
+                        fill: setup.fill,
+                        hidden: self.hidden.contains(id),
+                    }
+                })
+                .collect(),
+            axes: self
+                .limits
+                .iter()
+                .map(|(unit, (min, max))| AxisLimits {
+                    unit: unit.clone(),
+                    min: *min,
+                    max: *max,
+                })
+                .collect(),
+        }
+    }
+
+    /// The setup differs from the loaded View. A new name of a sensor is no change of the setup.
+    pub fn changed(&self, state: &AppState) -> bool {
+        let Some(view) = &self.view else {
+            return false;
+        };
+        let without_names = |mut view: View| {
+            for series in &mut view.series {
+                series.name.clear();
+            }
+            view.axes.sort_by(|a, b| a.unit.cmp(&b.unit));
+            view
+        };
+        without_names(self.as_view(&view.name, state)) != without_names(view.clone())
+    }
+
+    pub fn setup(&self, sensor: &str) -> SeriesSetup {
+        self.setups.get(sensor).cloned().unwrap_or_default()
+    }
+
+    /// The name that the daemon reports, else the name that the View holds, else the id.
+    pub(super) fn series_name(&self, state: &AppState, id: &str) -> String {
+        if !is_reported(state, id)
+            && let Some(name) = self.setups.get(id).and_then(|setup| setup.name.clone())
+        {
+            return name;
+        }
+        name_of(state, id)
+    }
+}
+
+/// The color of the Series at a position of the legend.
+fn position_color(index: usize) -> SeriesColor {
+    SeriesColor::Series((index % 6) as u8)
+}
+
+/// The color of a Series in a theme. A custom color is the same in every theme.
+pub fn series_color(color: SeriesColor, p: &Palette) -> Hsla {
+    match color {
+        SeriesColor::Series(index) => p.series[usize::from(index) % p.series.len()],
+        SeriesColor::Custom(value) => rgb(value).into(),
     }
 }
 
@@ -234,8 +398,10 @@ pub struct LegendRow {
     /// "Water temperature 31.4 °C, min 30.9, max 31.8".
     pub text: String,
     pub name: String,
-    /// "Not recorded".
+    /// "Not recorded", "Sensor not found".
     pub tags: Vec<String>,
+    /// "Values outside the axis limits".
+    pub caption: Option<String>,
     pub value: String,
     pub extremes: String,
 }
@@ -245,9 +411,12 @@ pub struct SeriesModel {
     pub sensor: String,
     pub name: String,
     pub unit: String,
-    /// 0 to 5: the colors `s1` to `s6`.
-    pub color: usize,
-    /// A seventh series repeats the colors with a dashed line.
+    pub color: SeriesColor,
+    /// 1 to 4 px.
+    pub width: u8,
+    /// The area under the line has the color of the line.
+    pub fill: bool,
+    /// The Series at the positions from the seventh on have a dashed line.
     pub dashed: bool,
     pub hidden: bool,
     pub resolution: Resolution,
@@ -385,7 +554,7 @@ impl HistoryModel {
             ChartData::Loaded(series) => series,
         };
 
-        let name_of = |id: &str| name_of(input.state, id);
+        let online = input.state.link == Link::Online;
         for (index, id) in ui.selected.iter().enumerate() {
             let Some(data) = loaded.iter().find(|d| &d.sensor == id) else {
                 continue;
@@ -405,7 +574,19 @@ impl HistoryModel {
                 .iter()
                 .map(|p| p.max)
                 .fold(f64::NEG_INFINITY, f64::max);
-            let name = name_of(id);
+            let name = ui.series_name(input.state, id);
+            let setup = ui.setup(id);
+            let outside = ui
+                .limits
+                .get(&unit)
+                .is_some_and(|(min, max)| low < *min || high > *max);
+            let mut tags = Vec::new();
+            if online && !is_reported(input.state, id) {
+                tags.push(locale.tr("history.not_found"));
+            }
+            if ui.excluded.contains(id) {
+                tags.push(locale.tr("history.not_recorded"));
+            }
             let value =
                 at_cursor.map_or_else(|| "--".to_owned(), |p| value_text(locale, p.mean, &unit));
             let extremes = if visible.is_empty() {
@@ -431,18 +612,16 @@ impl HistoryModel {
                         }
                     ),
                     name: name.clone(),
-                    tags: ui
-                        .excluded
-                        .contains(id)
-                        .then(|| locale.tr("history.not_recorded"))
-                        .into_iter()
-                        .collect(),
+                    tags,
+                    caption: outside.then(|| locale.tr("history.outside_limits")),
                     value,
                     extremes,
                 },
                 name,
                 unit,
-                color: index % 6,
+                color: setup.color.unwrap_or(position_color(index)),
+                width: setup.width,
+                fill: setup.fill,
                 dashed: index >= 6,
                 hidden: ui.hidden.contains(id),
                 resolution: data.resolution,
@@ -471,7 +650,8 @@ impl HistoryModel {
             let (min, max) = points.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
                 (lo.min(p.min), hi.max(p.max))
             });
-            let (min, max) = nice_range(min, max);
+            let limits = ui.limits.get(unit).copied();
+            let (min, max) = limits.unwrap_or_else(|| nice_range(min, max));
             Axis {
                 unit: unit.to_owned(),
                 unit_text: unit_text(unit).to_owned(),
@@ -567,7 +747,7 @@ impl HistoryModel {
     }
 }
 
-pub(super) fn name_of(state: &AppState, id: &str) -> String {
+fn name_of(state: &AppState, id: &str) -> String {
     state
         .snapshot
         .sensors
@@ -575,6 +755,26 @@ pub(super) fn name_of(state: &AppState, id: &str) -> String {
         .map(|sensor| sensor.name.clone())
         .or_else(|| state.snapshot.channels.get(id).map(|c| c.name.clone()))
         .unwrap_or_else(|| id.to_owned())
+}
+
+fn is_reported(state: &AppState, id: &str) -> bool {
+    state.snapshot.sensors.contains_key(id) || state.snapshot.channels.contains_key(id)
+}
+
+/// The rows of the picker for the selected sensors that the daemon does not report: a click takes
+/// the Series out of the chart.
+pub fn missing_rows(input: &ScreenInput<'_>, ui: &HistoryUi) -> Vec<PickerRow> {
+    ui.selected
+        .iter()
+        .filter(|id| !is_reported(input.state, id))
+        .map(|id| PickerRow {
+            id: id.clone(),
+            name: ui.series_name(input.state, id),
+            device: String::new(),
+            tag: (input.state.link == Link::Online).then(|| input.locale.tr("history.not_found")),
+            value: "--".to_owned(),
+        })
+        .collect()
 }
 
 pub(super) fn unit_of(state: &AppState, id: &str) -> Option<String> {

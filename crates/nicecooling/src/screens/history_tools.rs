@@ -16,7 +16,7 @@ use crate::screens::Notice;
 use crate::screens::format::{
     clock, date_time, date_time_seconds, rows_text, size_text, unit_text,
 };
-use crate::screens::history::{HistoryUi, SeriesModel, name_of, unit_of};
+use crate::screens::history::{HistoryUi, SeriesModel, unit_of};
 use crate::screens::settings::{DeleteDialog, RowCount, send};
 
 /// The menu "Chart" and its open dialog.
@@ -52,7 +52,12 @@ pub fn shown_columns(state: &AppState, ui: &HistoryUi, series: &[SeriesModel]) -
         .map(|id| {
             let loaded = series.iter().find(|series| series.sensor == *id);
             let (name, unit) = loaded.map_or_else(
-                || (name_of(state, id), unit_of(state, id).unwrap_or_default()),
+                || {
+                    (
+                        ui.series_name(state, id),
+                        unit_of(state, id).unwrap_or_default(),
+                    )
+                },
                 |series| (series.name.clone(), series.unit.clone()),
             );
             Column {

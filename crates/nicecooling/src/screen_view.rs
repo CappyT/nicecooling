@@ -319,7 +319,7 @@ impl ScreenView {
 
     /// Open History with one sensor selected: Enter on a row of the Sensors screen.
     pub fn open_history_for(&mut self, sensor: &str, cx: &mut Context<Self>) {
-        self.history.selected = vec![sensor.to_owned()];
+        self.history.open(Some(sensor), None);
         self.history.picker_open = false;
         self.history_cache = None;
         self.go(Page::History, cx);

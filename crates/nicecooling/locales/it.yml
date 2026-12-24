@@ -651,6 +651,8 @@ history:
     delete: Elimina
   busy: È in corso un'operazione sulla cronologia.
   not_compacted: Il file non è stato compattato
+  not_found: Sensore non trovato
+  outside_limits: Valori fuori dai limiti dell'asse
 profiles:
   list:
     title: Profili

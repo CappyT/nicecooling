@@ -651,6 +651,8 @@ history:
     delete: Löschen
   busy: Ein Vorgang am Verlauf läuft.
   not_compacted: Die Datei wurde nicht verkleinert
+  not_found: Sensor nicht gefunden
+  outside_limits: Werte außerhalb der Achsengrenzen
 profiles:
   list:
     title: Profile

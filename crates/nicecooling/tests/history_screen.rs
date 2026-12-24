@@ -1,13 +1,16 @@
 mod support;
 
-use nicecooling::history::query::{Resolution, load_series, window_kind};
+use nicecooling::history::query::{ChartPoint, Resolution, SeriesData, load_series, window_kind};
+use nicecooling::history::views::{AxisLimits, SeriesColor, View, ViewSeries};
 use nicecooling::history::{HistoryDb, HistoryWriter};
 use nicecooling::i18n::{EN, IT};
-use nicecooling::model::{AlarmRecord, AppState, Outcome, Response, Severity};
+use nicecooling::model::{AlarmRecord, AppState, Link, Outcome, Response, Severity};
 use nicecooling::screens::history::{
-    ChartData, HistoryModel, HistoryState, HistoryUi, Range, Side, picker_rows, picker_rows_with,
+    ChartData, HistoryModel, HistoryState, HistoryUi, Range, SeriesSetup, Side, missing_rows,
+    picker_rows, picker_rows_with, series_color,
 };
 use nicecooling::screens::{Feedback, ScreenInput};
+use nicecooling::tokens::Palette;
 use support::fixtures::{LEAKSHIELD, alarm, full};
 use support::labels;
 
@@ -92,8 +95,8 @@ fn history_states() {
     let axes = &ready.charts[0].axes;
     assert_eq!((axes[0].unit.as_str(), axes[0].side), ("degC", Side::Left));
     assert_eq!((axes[1].unit.as_str(), axes[1].side), ("%", Side::Right));
-    assert_eq!(ready.series[0].color, 0);
-    assert_eq!(ready.series[1].color, 1);
+    assert_eq!(ready.series[0].color, SeriesColor::Series(0));
+    assert_eq!(ready.series[1].color, SeriesColor::Series(1));
     assert!(!ready.series[0].dashed);
     assert_eq!(ready.series[0].name, "Water temperature");
     assert_eq!(ready.series[1].name, "Waterpump");
@@ -169,7 +172,7 @@ fn history_states() {
     let many = HistoryModel::build(&input(&state, &feedback), &wide, &data, now, 800);
     assert_eq!(many.charts.len(), 2);
     assert_eq!(many.charts[1].axes[0].unit, "l/h");
-    assert_eq!(many.series[6].color, 0);
+    assert_eq!(many.series[6].color, SeriesColor::Series(0));
     assert!(many.series[6].dashed && !many.series[5].dashed);
 
     // Hiding a legend row keeps the series, flagged.
@@ -564,4 +567,340 @@ fn gap_label_is_app_did_not_run_with_a_recorded_series() {
     assert_eq!(gap_label(&[], &[]), "No data: the app did not run");
     assert_eq!(gap_label(&both[..1], &[]), "No data: the app did not run");
     assert_eq!(gap_label(&both, &both), "No data: the app did not run");
+}
+
+fn view_series(sensor: &str, name: &str, color: SeriesColor) -> ViewSeries {
+    ViewSeries {
+        sensor: sensor.into(),
+        name: name.into(),
+        color,
+        width: 2,
+        fill: false,
+        hidden: false,
+    }
+}
+
+/// "Loop temperatures": four Series over 24 hours, with 20 to 45 for degC.
+fn loop_view() -> View {
+    View {
+        name: "Loop temperatures".into(),
+        range: Range::Day,
+        series: vec![
+            view_series(
+                "nct6798_temp1",
+                "Water temperature",
+                SeriesColor::Custom(0x21_90A4),
+            ),
+            ViewSeries {
+                width: 4,
+                fill: true,
+                ..view_series("k10temp_tctl", "CPU temperature", SeriesColor::Series(0))
+            },
+            ViewSeries {
+                hidden: true,
+                ..view_series("nct6798_pwm6", "Waterpump", SeriesColor::Series(2))
+            },
+            view_series("gpu_temp", "GPU temperature", SeriesColor::Series(3)),
+        ],
+        axes: vec![AxisLimits {
+            unit: "degC".into(),
+            min: 20.0,
+            max: 45.0,
+        }],
+    }
+}
+
+/// The chart of `ui` with `segments` of values for each selected sensor, one value per second.
+fn model_with(ui: &HistoryUi, state: &AppState, values: &[f64]) -> HistoryModel {
+    let feedback = Feedback::default();
+    let data = ChartData::Loaded(
+        ui.selected
+            .iter()
+            .map(|id| SeriesData {
+                sensor: id.clone(),
+                unit: if id == "nct6798_pwm6" { "%" } else { "degC" }.into(),
+                resolution: Resolution::Samples,
+                segments: vec![
+                    values
+                        .iter()
+                        .enumerate()
+                        .map(|(i, value)| ChartPoint {
+                            t: T0 - 100 + i as i64,
+                            mean: *value,
+                            min: *value,
+                            max: *value,
+                        })
+                        .collect(),
+                ],
+            })
+            .collect(),
+    );
+    HistoryModel::build(&input(state, &feedback), ui, &data, T0, 800)
+}
+
+#[test]
+fn load_view_sets_series_range_styles_and_limits() {
+    let mut ui = HistoryUi::default();
+    ui.toggle_sensor("fan1");
+    ui.load(&loop_view());
+    assert_eq!(
+        ui.selected,
+        ["nct6798_temp1", "k10temp_tctl", "nct6798_pwm6", "gpu_temp"]
+    );
+    assert_eq!(ui.range, Range::Day);
+    assert_eq!(ui.hidden, ["nct6798_pwm6".to_owned()].into());
+    let model = model_with(&ui, &full(), &[30.0, 31.0]);
+    assert_eq!(model.series[0].color, SeriesColor::Custom(0x21_90A4));
+    assert_eq!((model.series[1].width, model.series[1].fill), (4, true));
+    let axis = &model.charts[0].axes[0];
+    assert_eq!((axis.min, axis.max), (20.0, 45.0));
+}
+
+#[test]
+fn load_view_follows_now_with_no_zoom() {
+    let mut ui = HistoryUi::default();
+    ui.zoom_to(T0 - 700_000, T0 - 600_000);
+    ui.end = Some(T0 - 5000);
+    ui.load(&loop_view());
+    assert!(ui.follows_now());
+    assert_eq!(ui.window(T0), (T0 - 86_400, T0));
+}
+
+#[test]
+fn fifth_series_marks_the_view_as_changed() {
+    let state = full();
+    let mut ui = HistoryUi::default();
+    assert!(!ui.changed(&state), "no View is loaded");
+    ui.load(&loop_view());
+    assert!(!ui.changed(&state));
+    // A zoom and a new time are no part of a View.
+    ui.zoom_to(T0 - 700, T0 - 100);
+    assert!(!ui.changed(&state));
+    ui.toggle_sensor("loop_1_flow");
+    assert!(ui.changed(&state));
+    ui.toggle_sensor("loop_1_flow");
+    assert!(!ui.changed(&state));
+    ui.setups.get_mut("gpu_temp").unwrap().width = 3;
+    assert!(ui.changed(&state));
+}
+
+#[test]
+fn save_view_clears_the_mark() {
+    let state = full();
+    let mut ui = HistoryUi::default();
+    ui.load(&loop_view());
+    ui.toggle_sensor("loop_1_flow");
+    let saved = ui.as_view("Loop temperatures", &state);
+    assert_eq!(saved.series.len(), 5);
+    assert_eq!(saved.series[4].color, SeriesColor::Series(4));
+    assert_eq!(saved.axes, loop_view().axes);
+    ui.view = Some(saved);
+    assert!(!ui.changed(&state));
+}
+
+#[test]
+fn save_keeps_a_series_that_is_not_found() {
+    let mut ui = HistoryUi::default();
+    ui.load(&loop_view());
+    let saved = ui.as_view("Copy", &full());
+    assert_eq!(saved.series[3].sensor, "gpu_temp");
+    assert_eq!(saved.series[3].name, "GPU temperature");
+}
+
+#[test]
+fn default_style_is_the_position_color_2_px_and_no_fill() {
+    let mut ui = HistoryUi::default();
+    for sensor in ["nct6798_temp1", "k10temp_tctl", "nct6798_pwm6"] {
+        ui.toggle_sensor(sensor);
+    }
+    let model = model_with(&ui, &full(), &[30.0, 31.0]);
+    let third = &model.series[2];
+    assert_eq!(third.color, SeriesColor::Series(2));
+    assert_eq!((third.width, third.fill, third.dashed), (2, false, false));
+}
+
+#[test]
+fn seventh_series_is_dashed_with_any_color() {
+    let mut ui = HistoryUi::default();
+    for i in 0..8 {
+        ui.toggle_sensor(&format!("s{i}"));
+    }
+    ui.setups.insert(
+        "s7".into(),
+        SeriesSetup {
+            color: Some(SeriesColor::Custom(0x3A_944A)),
+            ..SeriesSetup::default()
+        },
+    );
+    let model = model_with(&ui, &full(), &[1.0, 2.0]);
+    let dashed: Vec<bool> = model.series.iter().map(|s| s.dashed).collect();
+    assert_eq!(
+        dashed,
+        [false, false, false, false, false, false, true, true]
+    );
+    assert_eq!(model.series[6].color, SeriesColor::Series(0));
+    assert_eq!(model.series[7].color, SeriesColor::Custom(0x3A_944A));
+}
+
+#[test]
+fn series_color_follows_the_palette() {
+    let (light, dark) = (Palette::new(false), Palette::new(true));
+    let second = SeriesColor::Series(1);
+    assert_eq!(series_color(second, &light), light.series[1]);
+    assert_eq!(series_color(second, &dark), dark.series[1]);
+    assert_ne!(light.series[1], dark.series[1]);
+}
+
+#[test]
+fn custom_color_is_the_same_in_both_palettes() {
+    let green = SeriesColor::Custom(0x3A_944A);
+    let color = series_color(green, &Palette::new(false));
+    assert_eq!(color, series_color(green, &Palette::new(true)));
+    assert_eq!(color, gpui::rgb(0x3A_944A).into());
+}
+
+/// A chart of `sensors` with the limits 20 to 45 for degC.
+fn limited(sensors: &[&str]) -> HistoryUi {
+    let mut ui = HistoryUi::default();
+    for sensor in sensors {
+        ui.toggle_sensor(sensor);
+    }
+    ui.limits.insert("degC".into(), (20.0, 45.0));
+    ui
+}
+
+#[test]
+fn fixed_limits_20_to_45_set_the_axis() {
+    let mut ui = limited(&["nct6798_temp1", "nct6798_pwm6"]);
+    let state = full();
+    let axes = |ui: &HistoryUi| -> Vec<(String, f64, f64)> {
+        let model = model_with(ui, &state, &[30.0, 31.0]);
+        let axes = model.charts[0].axes.iter();
+        axes.map(|a| (a.unit.clone(), a.min, a.max)).collect()
+    };
+    let fixed = axes(&ui);
+    assert_eq!(fixed[0], ("degC".into(), 20.0, 45.0));
+    ui.limits.clear();
+    let automatic = axes(&ui);
+    assert_ne!(automatic[0], fixed[0]);
+    assert_eq!(automatic[1], fixed[1], "the other unit is automatic");
+}
+
+#[test]
+fn fixed_limits_apply_to_every_chart_of_the_unit() {
+    // The third unit has a chart of its own: its limits come from the same place.
+    let mut ui = HistoryUi::default();
+    for sensor in ["nct6798_temp1", "nct6798_pwm6", "loop_1_flow"] {
+        ui.toggle_sensor(sensor);
+    }
+    for unit in ["degC", "%", "l/h"] {
+        ui.limits.insert(unit.into(), (20.0, 45.0));
+    }
+    let model = model_with(&ui, &full(), &[30.0, 31.0]);
+    assert_eq!(model.charts.len(), 2);
+    for axis in model.charts.iter().flat_map(|chart| &chart.axes) {
+        assert_eq!((axis.min, axis.max), (20.0, 45.0), "{}", axis.unit);
+    }
+}
+
+#[test]
+fn value_47_2_sets_the_caption_and_keeps_the_legend_maximum() {
+    let ui = limited(&["nct6798_temp1", "nct6798_pwm6"]);
+    let model = model_with(&ui, &full(), &[30.0, 47.2, 31.0]);
+    let legend = &model.series[0].legend;
+    assert_eq!(
+        legend.caption.as_deref(),
+        Some("Values outside the axis limits")
+    );
+    assert_eq!(legend.extremes, "min 30.0, max 47.2");
+    assert_eq!(model.series[1].legend.caption, None, "another unit");
+}
+
+#[test]
+fn values_inside_the_limits_show_no_caption() {
+    let ui = limited(&["nct6798_temp1"]);
+    let model = model_with(&ui, &full(), &[20.0, 45.0]);
+    assert_eq!(model.series[0].legend.caption, None);
+}
+
+/// The View of `loop_view` in a daemon state.
+fn gpu_legend(state: &AppState) -> (String, Vec<String>) {
+    let mut ui = HistoryUi::default();
+    ui.load(&loop_view());
+    let model = model_with(&ui, state, &[30.0, 31.0]);
+    let gpu = &model.series[3];
+    assert!(!gpu.segments.is_empty(), "the stored rows show");
+    (gpu.legend.name.clone(), gpu.legend.tags.clone())
+}
+
+#[test]
+fn sensor_not_found_keeps_the_stored_name_and_the_tag() {
+    assert_eq!(
+        gpu_legend(&full()),
+        ("GPU temperature".into(), vec!["Sensor not found".into()])
+    );
+    // The picker has a row that takes the Series out of the chart.
+    let (state, feedback) = (full(), Feedback::default());
+    let mut ui = HistoryUi::default();
+    ui.load(&loop_view());
+    let rows = missing_rows(&input(&state, &feedback), &ui);
+    let rows: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(rows, ["GPU temperature"]);
+}
+
+#[test]
+fn returned_sensor_has_no_tag() {
+    let mut state = full();
+    let mut gpu = state.snapshot.sensors["nct6798_temp1"].clone();
+    gpu.id = "gpu_temp".into();
+    gpu.name = "GPU edge".into();
+    state.snapshot.sensors.insert("gpu_temp".into(), gpu);
+    assert_eq!(gpu_legend(&state), ("GPU edge".into(), Vec::new()));
+}
+
+#[test]
+fn no_not_found_tag_while_the_daemon_is_offline() {
+    let mut state = full();
+    state.link = Link::Offline;
+    assert_eq!(gpu_legend(&state).1, Vec::<String>::new());
+    let never = AppState {
+        link: Link::Offline,
+        ..AppState::default()
+    };
+    assert_eq!(gpu_legend(&never), ("GPU temperature".into(), Vec::new()));
+}
+
+#[test]
+fn first_open_from_the_sidebar_loads_the_last_view() {
+    let view = loop_view();
+    let mut ui = HistoryUi::default();
+    ui.open(None, Some(&view));
+    assert_eq!(ui.view.as_ref(), Some(&view));
+    assert_eq!(ui.selected.len(), 4);
+    // A later open keeps the chart that the user changed.
+    ui.toggle_sensor("gpu_temp");
+    ui.open(None, Some(&view));
+    assert_eq!(ui.selected.len(), 3);
+    let mut empty = HistoryUi::default();
+    empty.open(None, None);
+    assert!(empty.selected.is_empty() && empty.view.is_none());
+}
+
+#[test]
+fn open_from_the_sensors_screen_loads_no_view() {
+    let mut ui = HistoryUi::default();
+    ui.load(&loop_view());
+    ui.open(Some("nct6798_temp1"), Some(&loop_view()));
+    assert_eq!(ui.selected, ["nct6798_temp1"]);
+    assert_eq!(ui.view, None);
+    assert!(ui.setups.is_empty() && ui.limits.is_empty() && ui.hidden.is_empty());
+}
+
+#[test]
+fn open_from_the_sidebar_after_a_sensor_open_keeps_the_chart() {
+    let mut ui = HistoryUi::default();
+    ui.open(Some("nct6798_temp1"), Some(&loop_view()));
+    ui.open(None, Some(&loop_view()));
+    assert_eq!(ui.selected, ["nct6798_temp1"]);
+    assert_eq!(ui.view, None);
 }

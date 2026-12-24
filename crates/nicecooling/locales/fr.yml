@@ -651,6 +651,8 @@ history:
     delete: Supprimer
   busy: Une opération sur l'historique est en cours.
   not_compacted: Le fichier n'a pas été compacté
+  not_found: Capteur introuvable
+  outside_limits: Valeurs hors des limites de l'axe
 profiles:
   list:
     title: Profils
