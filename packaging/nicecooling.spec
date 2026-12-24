@@ -5,7 +5,7 @@
 %global debug_package %{nil}
 
 Name:           nicecooling
-Version:        0.2.0~beta.2
+Version:        0.2.0~beta.3
 Release:        1%{?dist}
 Summary:        Fan, pump and Leakshield control for a water-cooled desktop
 License:        GPL-3.0-or-later
@@ -127,6 +127,11 @@ install -d -m 0700 %{buildroot}%{_sharedstatedir}/nicecooling
 %dir %attr(0700,root,root) %{_sharedstatedir}/nicecooling
 
 %changelog
+* Thu Dec 24 2026 NiceCooling <nicecooling@localhost.invalid> - 0.2.0~beta.3-1
+- Dashboards: pages with value, gauge, bar, chart and text Tiles
+- Do not set the Channels to 100% at a stop when the BIOS restore is right
+- Give the Channels of an earlier run back to the board at the start
+
 * Thu Dec 24 2026 NiceCooling <nicecooling@localhost.invalid> - 0.2.0~beta.2-1
 - Control the Channels of a chip whose driver loads after the start of the daemon
 - Scan the processes only while a rule needs them
