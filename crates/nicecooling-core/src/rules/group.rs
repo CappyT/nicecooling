@@ -52,7 +52,8 @@ pub struct Inputs<'a> {
     pub now: Duration,
     /// Sensor values that are not stale.
     pub values: &'a BTreeMap<String, f64>,
-    pub processes: &'a ProcessList,
+    /// `None` when no scan ran: a process rule then does not hold, whatever its match mode.
+    pub processes: Option<&'a ProcessList>,
     pub local: DayTime,
 }
 
@@ -119,7 +120,9 @@ impl Group {
                     let reading = inputs.values.get(&rule.sensor).copied();
                     state.holds(rule, reading, inputs.now)
                 }
-                (RuleDef::Process(rule), _) => rule.holds(inputs.processes),
+                (RuleDef::Process(rule), _) => {
+                    inputs.processes.is_some_and(|list| rule.holds(list))
+                }
                 (RuleDef::Time(rule), _) => rule.holds(inputs.local),
                 (RuleDef::Interval(rule), RuleState::Interval(state)) => {
                     state.holds(rule, inputs.now)
@@ -246,7 +249,7 @@ mod tests {
         group.holds(&Inputs {
             now: Duration::ZERO,
             values: &values,
-            processes: &processes,
+            processes: Some(&processes),
             local: DayTime {
                 weekday: day,
                 minute: 600,
@@ -261,6 +264,34 @@ mod tests {
         // A process rule that holds and a time rule that does not hold.
         assert!(!holds(&mut group, true, 4));
         assert!(!holds(&mut group, false, 3));
+    }
+
+    /// `none` holds on an empty list, so a missing scan must not look like one.
+    #[test]
+    fn process_rule_does_not_hold_before_the_first_scan() {
+        let mut group = group(
+            true,
+            vec![RuleDef::Process(ProcessRule {
+                names: vec!["game".to_owned()],
+                match_mode: MatchMode::None,
+                match_on: MatchOn::Name,
+            })],
+        );
+        let values = BTreeMap::new();
+        let mut eval = |processes: Option<&ProcessList>| {
+            group.holds(&Inputs {
+                now: Duration::ZERO,
+                values: &values,
+                processes,
+                local: DayTime {
+                    weekday: 1,
+                    minute: 0,
+                },
+            })
+        };
+        assert!(!eval(None));
+        assert!(eval(Some(&game_list(false))));
+        assert!(!eval(Some(&game_list(true))));
     }
 
     #[test]
@@ -303,7 +334,7 @@ mod tests {
             group.holds(&Inputs {
                 now: SECOND * second,
                 values: &values,
-                processes: &processes,
+                processes: Some(&processes),
                 local,
             })
         };
@@ -329,12 +360,12 @@ mod tests {
             },
             Duration::from_secs(100),
         );
-        let (values, processes) = (BTreeMap::new(), ProcessList::default());
+        let values = BTreeMap::new();
         let mut at = |t: u64| {
             group.holds(&Inputs {
                 now: Duration::from_secs(t),
                 values: &values,
-                processes: &processes,
+                processes: None,
                 local: DayTime {
                     weekday: 1,
                     minute: 0,

@@ -231,6 +231,10 @@ The daemon SHALL evaluate four rule kinds as `docs/api.md` defines them, in sect
 - **WHEN** a process rule lists two names, and only one of them runs
 - **THEN** the match `any` holds, the match `all` does not hold and the match `none` does not hold
 
+#### Scenario: Process rule before the first scan
+- **WHEN** the user adds the first process rule with the match `none`, and the daemon has not read the process list yet
+- **THEN** the rule does not hold until the daemon has read the list, at most 1 s later
+
 #### Scenario: Time range across midnight
 - **WHEN** a time rule has the days Friday to Saturday, start 22:00 and end 02:00
 - **THEN** the rule holds on Saturday at 01:00, because the range belongs to Friday

@@ -382,6 +382,10 @@ pub async fn start<N: Notifier + 'static>(
             Arc::new(ProcFs::new(root)),
             values.clone(),
             proc_scan::SCAN_PERIOD,
+            {
+                let hub = hub.clone();
+                move || hub.needs_processes()
+            },
         ));
     }
     leakshield_tasks.extend(

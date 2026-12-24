@@ -17,7 +17,7 @@ pub struct ValueTable {
     from_app: Arc<Mutex<BTreeSet<String>>>,
     published: Arc<Notify>,
     leakshields: Arc<Mutex<BTreeMap<String, LeakshieldStatus>>>,
-    processes: Arc<Mutex<ProcessList>>,
+    processes: Arc<Mutex<Option<ProcessList>>>,
 }
 
 impl ValueTable {
@@ -74,8 +74,8 @@ impl ValueTable {
         let _ = tokio::time::timeout(limit, wait).await;
     }
 
-    /// The result of a scan of the process list.
-    pub fn publish_processes(&self, list: ProcessList) {
+    /// The result of a scan of the process list, or `None` when no scan runs.
+    pub fn publish_processes(&self, list: Option<ProcessList>) {
         *self.processes.lock().unwrap() = list;
     }
 
@@ -132,7 +132,7 @@ impl ValueSource for ValueTable {
         self.leakshields.lock().unwrap().clone()
     }
 
-    fn processes(&self) -> ProcessList {
+    fn processes(&self) -> Option<ProcessList> {
         self.processes.lock().unwrap().clone()
     }
 }

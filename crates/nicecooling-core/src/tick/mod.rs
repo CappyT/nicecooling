@@ -66,9 +66,9 @@ pub trait ValueSource: Send {
         BTreeMap::new()
     }
 
-    /// The running processes, as the last scan of `/proc` saw them.
-    fn processes(&self) -> ProcessList {
-        ProcessList::default()
+    /// The running processes, as the last scan of `/proc` saw them. `None` when no scan ran.
+    fn processes(&self) -> Option<ProcessList> {
+        None
     }
 }
 
@@ -131,8 +131,8 @@ pub struct TickContext {
     pub alarms: ActiveAlarms,
     /// The Leakshields as the sources last saw them. Stage 1.
     pub leakshields: BTreeMap<String, LeakshieldStatus>,
-    /// The running processes. Stage 1.
-    pub processes: ProcessList,
+    /// The running processes, `None` without a scan. Stage 1.
+    pub processes: Option<ProcessList>,
     /// Device errors of this tick, as text.
     pub errors: Vec<String>,
     /// The time of the previous tick.

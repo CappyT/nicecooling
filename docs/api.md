@@ -280,7 +280,7 @@ A Rule group has an identifier, a target Profile, an `enabled` flag and an order
 | interval | `delay_s` | `u` | The start delay inside each period. |
 | interval | `duration_s` | `u` | The time that the rule holds, at least 1. |
 
-- With `match_on` `name`, a process name matches when it equals, without case, the `comm` or the basename of `/proc/<pid>/exe` of a running process. With `match_on` `cmdline`, it matches when it is a substring, without case, of `/proc/<pid>/cmdline`. The daemon reads the process list once per second.
+- With `match_on` `name`, a process name matches when it equals, without case, the `comm` or the basename of `/proc/<pid>/exe` of a running process. With `match_on` `cmdline`, it matches when it is a substring, without case, of `/proc/<pid>/cmdline`. The daemon reads the process list once per second while an enabled group has a process rule. Before the first read a process rule does not hold, also with the match `none`.
 - The interval rule holds from `delay_s` to `delay_s + duration_s` after the start of each period of `interval_s`. A window that ends after the period is cut at the period end. The first period starts when the daemon starts or when `SetRuleGroups` saves a new or changed rule.
 - A window that is shorter than the Rule delay never activates its Profile, unless Immediate switching is on.
 

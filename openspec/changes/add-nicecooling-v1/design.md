@@ -314,7 +314,7 @@ Rejected: the plain logind `PowerOff` call. Since systemd 257, logind obeys bloc
 - A group activates its Profile only when it becomes the winner. It does not write again on later ticks.
 - Rule kinds (`docs/api.md`, section Rule groups):
   - A sensor rule compares a sensor value with `lt`, `le`, `eq`, `ge`, `gt`, `ne` or `in_range`, and the comparison must hold for a hold time. A sensor without a value makes the rule false.
-  - A process rule lists names and matches `any`, `all` or `none`. A name equals, without case, `comm` or the basename of `/proc/<pid>/exe`. The daemon scans `/proc` every second.
+  - A process rule lists names and matches `any`, `all` or `none`. A name equals, without case, `comm` or the basename of `/proc/<pid>/exe`. The daemon scans `/proc` every second while an enabled group has a process rule. Before the first scan a process rule does not hold.
   - A time rule has ISO weekdays and a range in minutes after midnight, in system local time. A range that ends before it starts crosses midnight and belongs to the day of its start.
   - An interval rule has an interval, a start delay and a duration. It holds from the start delay to the start delay plus the duration, in each period.
   - There is no hotkey rule: Wayland has no standard global shortcut. aquasuite also switches at service start. nicecooling does not: the daemon start writes no setting and no report 3 to the Leakshield. It sets the device clock.

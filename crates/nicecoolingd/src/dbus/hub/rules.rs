@@ -65,6 +65,15 @@ impl Hub {
         self.inner().state.rule_groups.clone()
     }
 
+    /// Whether an enabled Rule group has a process rule.
+    pub fn needs_processes(&self) -> bool {
+        self.inner()
+            .state
+            .rule_groups
+            .iter()
+            .any(|g| g.enabled && g.rules.iter().any(|r| matches!(r, RuleDef::Process(_))))
+    }
+
     /// (group id, holds, since in microseconds or 0), in list order.
     pub fn rule_group_states(&self) -> Vec<(String, bool, u64)> {
         self.inner().rule_states.clone()

@@ -149,7 +149,7 @@ This `state.json` has one group of each rule kind. Group 1 holds while the proce
 }
 ```
 
-The `sensor` rule with the comparison `in_range` has the key `value_max`. The key `match_on` of a process rule is `name` or `cmdline`. With `name`, the name must equal the `comm` or the executable name of a process, without case. With `cmdline`, the name must be a part of the command line, without case. A game under Proton needs `cmdline`, because its executable is the Wine loader. The daemon reads the process list once per second.
+The `sensor` rule with the comparison `in_range` has the key `value_max`. The key `match_on` of a process rule is `name` or `cmdline`. With `name`, the name must equal the `comm` or the executable name of a process, without case. With `cmdline`, the name must be a part of the command line, without case. A game under Proton needs `cmdline`, because its executable is the Wine loader. The daemon reads the process list once per second while an enabled group has a process rule.
 
 A time range that ends before it starts crosses midnight and belongs to the day of its start. In group 2, Saturday 01:00 belongs to Friday.
 

@@ -139,7 +139,7 @@ impl Stage for RulesStage {
         let inputs = Inputs {
             now: ctx.now,
             values: &ctx.values,
-            processes: &ctx.processes,
+            processes: ctx.processes.as_ref(),
             local: input.local,
         };
         let views: Vec<GroupView> = self
@@ -422,7 +422,6 @@ mod tests {
     fn an_edit_keeps_the_interval_phase_of_a_rule_that_did_not_change() {
         use crate::rules::group::Inputs;
         use crate::rules::interval::IntervalRule;
-        use crate::rules::process::ProcessList;
         let interval = |delay_s| {
             RuleDef::Interval(IntervalRule {
                 interval_s: 100,
@@ -443,11 +442,11 @@ mod tests {
         }]);
         run(&mut stage, &log, 0, 1);
         let holds = |stage: &mut RulesStage, t: u64| {
-            let (values, processes) = (Default::default(), ProcessList::default());
+            let values = Default::default();
             stage.groups[0].holds(&Inputs {
                 now: Duration::from_secs(t),
                 values: &values,
-                processes: &processes,
+                processes: None,
                 local: DayTime {
                     weekday: 1,
                     minute: 0,

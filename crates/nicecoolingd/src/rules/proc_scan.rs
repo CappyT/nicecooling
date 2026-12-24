@@ -1,5 +1,6 @@
-//! The process list for the process rules. The daemon scans `/proc` once per second with the
-//! scan of `nicecooling-core`. The root of the tree is a parameter: tests point it at a fake tree.
+//! The process list for the process rules. While a rule needs it, the daemon scans `/proc` once
+//! per second with the scan of `nicecooling-core`: a scan costs about 25 ms of CPU for 1200
+//! processes. The root of the tree is a parameter: tests point it at a fake tree.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,18 +14,20 @@ use crate::value_table::ValueTable;
 
 pub const SCAN_PERIOD: Duration = Duration::from_secs(1);
 
-/// Scans every `period` and publishes the list to the value table, where the tick reads it.
+/// Scans every `period` while `needed` is true and publishes the list to the value table, where
+/// the tick reads it. While `needed` is false the table has no list.
 pub fn spawn(
     source: Arc<dyn ProcessSource>,
     table: ValueTable,
     period: Duration,
+    needed: impl Fn() -> bool + Send + 'static,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(period);
         interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
-            table.publish_processes(blocking(|| source.scan()));
+            table.publish_processes(needed().then(|| blocking(|| source.scan())));
         }
     })
 }
@@ -33,7 +36,7 @@ pub fn spawn(
 mod tests {
     use std::fs;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use nicecooling_core::rules::process::{MatchMode, MatchOn, ProcessList, ProcessRule};
     use nicecooling_core::tick::ValueSource;
@@ -196,19 +199,25 @@ mod tests {
     async fn process_start_true_within_2s() {
         let root = temp("start");
         let table = ValueTable::default();
-        let task = spawn(Arc::new(ProcFs::new(&root)), table.clone(), SCAN_PERIOD);
+        let task = spawn(
+            Arc::new(ProcFs::new(&root)),
+            table.clone(),
+            SCAN_PERIOD,
+            || true,
+        );
+        let holds = || rule("game").holds(&table.processes().unwrap());
         tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(!rule("game").holds(&table.processes()));
+        assert!(!holds());
 
         // The process starts. The rule holds within 2 s, as the scan runs once per second.
         add_process(&root, 321, "game", "/opt/x/game", &["/opt/x/game"]);
         tokio::time::sleep(Duration::from_secs(2)).await;
-        assert!(rule("game").holds(&table.processes()));
+        assert!(holds());
 
         // And it stops again.
         fs::remove_dir_all(root.join("321")).unwrap();
         tokio::time::sleep(Duration::from_secs(2)).await;
-        assert!(!rule("game").holds(&table.processes()));
+        assert!(!holds());
         task.abort();
         fs::remove_dir_all(root).unwrap();
     }
@@ -229,12 +238,44 @@ mod tests {
             Arc::new(Counting(scans.clone())),
             ValueTable::default(),
             SCAN_PERIOD,
+            || true,
         );
         // One scan at the start, then one for each second.
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(scans.load(Ordering::SeqCst), 1);
         tokio::time::sleep(Duration::from_secs(10)).await;
         assert_eq!(scans.load(Ordering::SeqCst), 11);
+        task.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn no_scan_while_no_rule_needs_the_list() {
+        let scans = Arc::new(AtomicUsize::new(0));
+        let needed = Arc::new(AtomicBool::new(false));
+        let table = ValueTable::default();
+        let task = spawn(
+            Arc::new(Counting(scans.clone())),
+            table.clone(),
+            SCAN_PERIOD,
+            {
+                let needed = needed.clone();
+                move || needed.load(Ordering::SeqCst)
+            },
+        );
+        tokio::time::sleep(Duration::from_millis(5500)).await;
+        assert_eq!(scans.load(Ordering::SeqCst), 0);
+        assert_eq!(table.processes(), None);
+
+        needed.store(true, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(scans.load(Ordering::SeqCst), 1);
+        assert!(table.processes().is_some());
+
+        // The old list goes away with the last rule.
+        needed.store(false, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(scans.load(Ordering::SeqCst), 1);
+        assert_eq!(table.processes(), None);
         task.abort();
     }
 }
