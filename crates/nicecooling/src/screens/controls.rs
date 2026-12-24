@@ -48,6 +48,11 @@ impl ScreenView {
                 // The popover sees the press before its input does: commit the text before it closes.
                 this.leave_input(window, cx);
                 this.closing_press = Some((event.position, renamed));
+                if this.dashboards.menu.is_some() || this.dashboards.rename.is_some() {
+                    this.focus_grid(window, cx);
+                    // The press would give the focus to the shell under the pointer.
+                    window.prevent_default();
+                }
                 this.close_popovers();
                 cx.notify();
             });

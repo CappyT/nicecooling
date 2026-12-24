@@ -49,7 +49,7 @@ Comps: `comps/dashboards.html`, `comps/dashboards-edit.html`. Sizes, states and 
 
 Draws the Tiles of one Dashboard on a grid of 12 columns, with rows of 60 px and gaps of 12 px.
 
-- One focus stop. The selected Tile has the focus ring. Left and Right select in reading order: by row, then by column. Up and Down select the nearest Tile that shares a column. Tab leaves the grid.
+- One focus stop. The selected Tile has the focus ring. Left and Right select in reading order: by row, then by column. Up and Down select the nearest Tile that shares a column. Tab leaves the grid. A menu or a dialog that closes gives the focus to the grid.
 - Outside Edit mode Enter opens History with the sensor of the Tile. A drag moves nothing.
 - Edit mode: the free cells show as 1 px `border` outlines, and the selected Tile has a resize handle, a square of 12 px in `accent-bg` at its lower right corner.
 - Keys of Edit mode: Alt with an arrow moves the Tile to the next free place, Shift with an arrow changes its size by one cell, Enter opens the Tile settings, Delete removes the Tile, Insert opens "Add Tile", Ctrl+Z and Ctrl+Shift+Z undo and redo. Escape puts a dragged Tile back, else it ends Edit mode.

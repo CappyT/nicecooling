@@ -140,9 +140,18 @@ impl ScreenView {
             .clone()
     }
 
-    fn focus_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self.grid_focus(cx);
         window.focus(&focus, cx);
+    }
+
+    /// Open or close a menu of the screen. The row with the focus goes with its menu, so the
+    /// grid takes the focus.
+    fn toggle_dashboards_menu(&mut self, menu: Menu, window: &mut Window, cx: &mut Context<Self>) {
+        self.dashboards.toggle_menu(menu);
+        if self.dashboards.menu.is_none() {
+            self.focus_grid(window, cx);
+        }
     }
 
     /// The Dashboards screen went away: Edit mode ends, and a dialog drops its input.
@@ -159,7 +168,11 @@ impl ScreenView {
     /// Escape on the Dashboards screen: it puts a dragged Tile back, else closes a menu or a
     /// dialog, else ends Edit mode.
     pub(crate) fn escape_dashboards(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.model.read(cx).page != Page::Dashboards || self.dashboards.take_escape() {
+        if self.model.read(cx).page != Page::Dashboards {
+            return;
+        }
+        if self.dashboards.take_escape() {
+            self.focus_grid(window, cx);
             return;
         }
         if self.drag.take().is_some() || self.open_picker.is_some() {
@@ -351,8 +364,8 @@ impl ScreenView {
         )
         .disabled(reason.is_some())
         .tip(reason.clone().unwrap_or_default())
-        .on_click(act(&view, |this, _, _| {
-            this.dashboards.toggle_menu(Menu::New);
+        .on_click(act(&view, |this, window, cx| {
+            this.toggle_dashboards_menu(Menu::New, window, cx);
         }));
         let open = self.dashboards.menu == Some(Menu::New) && reason.is_none();
         let menu = open.then(|| {
@@ -421,8 +434,8 @@ impl ScreenView {
         )
         .disabled(add_off.is_some())
         .tip(add_off.clone().unwrap_or_default())
-        .on_click(act(&view, |this, _, _| {
-            this.dashboards.toggle_menu(Menu::AddTile);
+        .on_click(act(&view, |this, window, cx| {
+            this.toggle_dashboards_menu(Menu::AddTile, window, cx);
         }));
         let add_open = self.dashboards.menu == Some(Menu::AddTile) && add_off.is_none();
         let add_menu = add_open.then(|| {
@@ -474,9 +487,9 @@ impl ScreenView {
                     gpui_component::Icon::new(NcIcon::Down),
                     px(16.),
                 ))
-                .on_click(act(&view, |this, _, _| {
+                .on_click(act(&view, |this, window, cx| {
                     this.dashboards.rename = None;
-                    this.dashboards.toggle_menu(Menu::Dashboard);
+                    this.toggle_dashboards_menu(Menu::Dashboard, window, cx);
                 }));
         let popup = if let Some(text) = self.dashboards.rename.clone() {
             let input = self.input(InputKey::DashboardRename, &text, &name, window, cx);
@@ -624,15 +637,19 @@ impl ScreenView {
         let (pick, toggle) = (cx.entity(), cx.entity());
         tab_strip(
             strip,
-            move |index, _, cx| {
+            move |index, window, cx| {
                 pick.update(cx, |this, cx| {
+                    // A tab keeps the focus. A row of "More" goes away.
+                    if this.dashboards.menu.is_some() {
+                        this.focus_grid(window, cx);
+                    }
                     this.select_dashboard(index, cx);
                     cx.notify();
                 });
             },
-            move |_, cx| {
+            move |window, cx| {
                 toggle.update(cx, |this, cx| {
-                    this.dashboards.toggle_menu(Menu::More);
+                    this.toggle_dashboards_menu(Menu::More, window, cx);
                     cx.notify();
                 });
             },

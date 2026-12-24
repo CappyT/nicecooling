@@ -115,6 +115,17 @@ impl ShellView {
             gpui_component::Theme::sync_system_appearance(Some(window), cx);
         })
         .detach();
+        // GPUI sends a key along the path of the focus. When the element with the focus goes
+        // away, the shell takes the focus: without it no key works until a mouse press.
+        cx.on_focus_lost(window, |this, window, cx| {
+            let focus = if this.countdown_open {
+                &this.countdown_scope
+            } else {
+                &this.focus
+            };
+            window.focus(focus, cx);
+        })
+        .detach();
         let screens = cx.new(|cx| ScreenView::new(model.clone(), commands.clone(), cx));
         Self {
             model,

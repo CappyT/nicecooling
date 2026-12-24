@@ -1222,6 +1222,98 @@ fn every_command_works_with_the_keyboard_only(cx: &mut TestAppContext) {
     assert!(!desk.ui().edit);
 }
 
+// The focus after its element is gone: a key must still work.
+
+/// `count` Dashboards with one value Tile each.
+fn many(count: usize) -> Vec<Dashboard> {
+    (0..count)
+        .map(|n| board(&format!("Dashboard {n:02}"), values(&[(0, 0)])))
+        .collect()
+}
+
+/// The grid gets the keys: an arrow selects the first Tile.
+fn grid_has_the_keys(desk: &mut Desk, after: &str) {
+    desk.view(|view, _| view.dashboards_ui().selected = None);
+    desk.keys("right");
+    assert_eq!(desk.selected(), Some(0), "after {after}");
+}
+
+#[gpui::test]
+fn keys_work_after_a_pick_in_more(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), many(15));
+    desk.click("tab-more");
+    desk.press("enter");
+    assert!(desk.app(|app| app.dashboards.selected()) > 0);
+    assert_eq!(desk.ui().menu, None);
+    grid_has_the_keys(&mut desk, "a pick in More");
+}
+
+#[gpui::test]
+fn keys_work_after_a_second_click_on_a_menu_button(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), many(15));
+    for name in ["tab-more", "dashboard-new", "tile-add", "dashboard-menu"] {
+        if name == "tile-add" {
+            desk.click("dashboard-edit");
+        }
+        desk.click(name);
+        assert!(desk.ui().menu.is_some(), "{name}");
+        desk.click(name);
+        assert_eq!(desk.ui().menu, None, "{name}");
+        grid_has_the_keys(&mut desk, name);
+    }
+}
+
+#[gpui::test]
+fn keys_work_after_a_press_outside_a_menu(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), many(3));
+    desk.click("dashboard-new");
+    assert!(desk.ui().menu.is_some());
+    let view = desk.at("screen-scroll");
+    let place = gpui::point(view.center().x, view.bottom() - gpui::px(20.));
+    desk.visual.simulate_click(place, gpui::Modifiers::none());
+    desk.draw();
+    assert_eq!(desk.ui().menu, None);
+    grid_has_the_keys(&mut desk, "a press outside");
+}
+
+#[gpui::test]
+fn keys_work_after_escape_in_a_rename_with_text(cx: &mut TestAppContext) {
+    let mut desk = edit(cx, values(&[(0, 0)]));
+    desk.click("dashboard-menu");
+    desk.click("menu-rename");
+    desk.visual.simulate_input("GPU");
+    desk.draw();
+    desk.keys("escape");
+    assert_eq!((desk.ui().rename, desk.ui().edit), (None, true));
+    assert_eq!(desk.boards()[0].name, "Main loop");
+    desk.keys("alt-right");
+    assert_eq!(desk.places(), [(1, 0)]);
+}
+
+#[gpui::test]
+fn keys_work_after_enter_on_a_tile(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), one(values(&[(0, 0)])));
+    desk.focus_grid();
+    desk.keys("right enter");
+    assert_eq!(desk.page(), Page::History);
+    desk.keys("alt-3");
+    assert_eq!(desk.page(), Page::Loops);
+    desk.keys("alt-2");
+    assert_eq!(desk.page(), Page::Dashboards);
+    desk.focus_grid();
+    grid_has_the_keys(&mut desk, "the way back");
+}
+
+#[gpui::test]
+fn keys_work_after_a_page_change_from_the_grid(cx: &mut TestAppContext) {
+    let mut desk = open(cx, &live(), one(values(&[(0, 0)])));
+    desk.focus_grid();
+    desk.keys("alt-3");
+    assert_eq!(desk.page(), Page::Loops);
+    desk.keys("alt-4");
+    assert_eq!(desk.page(), Page::Channels);
+}
+
 #[test]
 fn tile_file_of_the_tests_is_valid() {
     let boards = one(every_kind());

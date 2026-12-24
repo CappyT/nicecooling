@@ -769,7 +769,15 @@ In Edit mode a drag of the handle at the lower right corner of the selected Tile
 - **THEN** the Tile has 8 rows
 
 ### Requirement: Keyboard selection in the grid
-The grid SHALL be one focus stop. Left and Right SHALL select the previous and the next Tile in reading order. Up and Down SHALL select the nearest Tile above and below that shares a column with the selected Tile. Tab SHALL leave the grid. Outside Edit mode, Enter on a Tile with a sensor SHALL open History with that sensor selected. The selected Tile SHALL have the focus ring. The grid SHALL scroll so that the selected Tile shows.
+The grid SHALL be one focus stop. Left and Right SHALL select the previous and the next Tile in reading order. Up and Down SHALL select the nearest Tile above and below that shares a column with the selected Tile. Tab SHALL leave the grid. The grid SHALL take the focus when a menu or a dialog of the screen closes, and the shell SHALL take it when the element with the focus is no longer on the page, so a key always works. Outside Edit mode, Enter on a Tile with a sensor SHALL open History with that sensor selected. The selected Tile SHALL have the focus ring. The grid SHALL scroll so that the selected Tile shows.
+
+#### Scenario: Key after a menu closed
+- **WHEN** the user picks a Dashboard in the menu "More" with Enter and then presses Right
+- **THEN** the first Tile of that Dashboard is selected
+
+#### Scenario: Key after the screen changed
+- **WHEN** the grid has the focus and the user presses Alt+3 and then Alt+4
+- **THEN** the fourth screen shows
 
 #### Scenario: Selected Tile out of view
 - **WHEN** the window is 1100x700, the Tile at row 0 is selected and the user presses Down until a Tile at row 12 is selected
