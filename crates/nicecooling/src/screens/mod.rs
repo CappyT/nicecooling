@@ -155,3 +155,12 @@ impl Feedback {
         self.0.get(key)
     }
 }
+
+/// A message over the window: the result of a task that has no row of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notice {
+    pub title: String,
+    pub text: String,
+    /// The task failed: the message stays until the user closes it.
+    pub failure: bool,
+}

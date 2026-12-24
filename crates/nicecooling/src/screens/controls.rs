@@ -13,7 +13,7 @@ use gpui_component::input::{Input, InputState};
 
 use crate::icons::{NcIcon, icon, text_icon};
 use crate::screen_view::{InputKey, ScreenView};
-use crate::screens::ui::{Tip as _, card_row, popover, select_trigger_with, with_popover};
+use crate::screens::ui::{Tip as _, caption, card_row, popover, select_trigger_with, with_popover};
 use crate::tokens::Palette;
 
 pub(crate) type Pick = Rc<dyn Fn(&mut ScreenView, String, &mut Window, &mut Context<ScreenView>)>;
@@ -184,6 +184,9 @@ impl ScreenView {
 /// One choice of a select: identifier, text and whether it is the current one.
 pub(crate) type Choice = (String, String, bool);
 
+/// The text at the right of a choice, and whether it has the Warning icon.
+pub(crate) type ChoiceValue = (String, bool);
+
 /// What an input takes: a value, nothing because it does not apply now, or nothing because
 /// its field is read-only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,6 +238,28 @@ impl ScreenView {
         key: &str,
         shown: &str,
         choices: Vec<Choice>,
+        enabled: bool,
+        small: bool,
+        ground: Hsla,
+        pick: Pick,
+        off: Option<(String, String)>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let values = Vec::new();
+        self.select_field_with(
+            key, shown, choices, values, enabled, small, ground, pick, off, p, cx,
+        )
+    }
+
+    /// `select_field_off` with a value at the right of each choice.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn select_field_with(
+        &mut self,
+        key: &str,
+        shown: &str,
+        choices: Vec<Choice>,
+        values: Vec<ChoiceValue>,
         enabled: bool,
         small: bool,
         ground: Hsla,
@@ -323,7 +348,17 @@ impl ScreenView {
                 .min_w(px(180.))
                 .p(px(4.))
                 .debug_selector(move || list_name);
+            let mut values = values.into_iter();
             for (index, (id, text, selected)) in choices.into_iter().enumerate() {
+                let value = values.next().map(|(value, warns)| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(6.))
+                        .children(warns.then(|| icon(NcIcon::Warn, p.warning)))
+                        .child(caption(value, p))
+                });
                 let pick = pick.clone();
                 let view = view.clone();
                 let hover = p.hover;
@@ -365,7 +400,13 @@ impl ScreenView {
                                 });
                             })
                         })
-                        .child(text),
+                        .map(|row| match value {
+                            Some(value) => row
+                                .gap(px(18.))
+                                .child(div().flex_1().child(text))
+                                .child(value),
+                            None => row.child(text),
+                        }),
                 );
             }
             list.into_any_element()

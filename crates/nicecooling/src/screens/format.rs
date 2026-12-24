@@ -92,6 +92,27 @@ pub fn optional_value(locale: Locale, value: Option<f64>, unit: &str) -> String 
     value.map_or_else(|| "--".to_owned(), |v| value_text(locale, v, unit))
 }
 
+/// A size with the base 1000: "238 MB", "1.4 GB".
+pub fn size_text(locale: Locale, bytes: u64) -> String {
+    let (value, unit) = if bytes < 1_000_000_000 {
+        (bytes as f64 / 1e6, "MB")
+    } else {
+        (bytes as f64 / 1e9, "GB")
+    };
+    // 9.96 shows as "10", not as "10.0".
+    let digits = usize::from((value * 10.0).round() < 100.0);
+    format!("{} {unit}", locale.decimal(value, digits))
+}
+
+/// `Locale::plural` for a number of rows: a space groups the thousands.
+pub fn rows_text(locale: Locale, key: &str, count: u64, args: &[(&str, &str)]) -> String {
+    let form = if count == 1 { "one" } else { "other" };
+    let number = locale.decimal(count as f64, 0);
+    let mut all = vec![("count", number.as_str())];
+    all.extend(args);
+    locale.fmt(&format!("{key}.{form}"), &all)
+}
+
 /// A Unix time in microseconds, formatted in the local time zone.
 fn local_text(us: u64, pattern: &str) -> String {
     Local

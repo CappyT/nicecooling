@@ -25,6 +25,9 @@ pub enum HistoryRequest {
     },
 }
 
+/// The error of a request that no thread answers.
+pub const NOT_RUNNING: &str = "the history service does not run";
+
 /// The rows that a request removed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Done {
@@ -103,9 +106,7 @@ impl HistoryHandle {
         };
         if let Err(mpsc::SendError(message)) = self.requests.send(message) {
             drop(message.guard);
-            let _ = message
-                .reply
-                .send(Err("the history service does not run".to_owned()));
+            let _ = message.reply.send(Err(NOT_RUNNING.to_owned()));
         }
         answer
     }

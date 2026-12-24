@@ -4,6 +4,8 @@
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
@@ -11,17 +13,18 @@ use gpui::{
     SharedString, Size, Window, container_query, div, px,
 };
 use gpui_component::input::{InputEvent, InputState};
+use gpui_component::notification::{Notification, NotificationType};
 use gpui_component::slider::{SliderEvent, SliderState};
-use gpui_component::{ActiveTheme as _, Theme, v_flex};
+use gpui_component::{ActiveTheme as _, Root, Theme, WindowExt as _, v_flex};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::app::{AppModel, now_us};
 use crate::command::Command;
 use crate::dashboards::chart::{ChartEntry, ChartKey};
 use crate::history::query::{load_series, window_kind};
+use crate::history::request::{HistoryReply, NOT_RUNNING};
 use crate::history::{HistoryDb, OpenError};
 use crate::model::AppState;
-use crate::screens::ScreenInput;
 use crate::screens::alarms::AlarmsUi;
 use crate::screens::channels::ChannelsUi;
 use crate::screens::dashboards::DashboardsUi;
@@ -32,6 +35,8 @@ use crate::screens::leakshield::LeakshieldUi;
 use crate::screens::loops::LoopsUi;
 use crate::screens::profiles::ProfilesUi;
 use crate::screens::sensors::SensorsUi;
+use crate::screens::settings::{SettingsUi, read_store};
+use crate::screens::{Notice, ScreenInput};
 use crate::shell::Page;
 use crate::tokens::Palette;
 
@@ -73,6 +78,9 @@ pub enum InputKey {
 }
 
 use crate::screens::history::{PROGRESS_DELAY, progress_due};
+
+/// The time between two looks for the reply of the history service thread.
+const REPLY_POLL: Duration = Duration::from_millis(100);
 
 type HistoryKey = (Vec<String>, crate::screens::history::Range, i64, i64);
 
@@ -149,6 +157,15 @@ pub struct ScreenView {
     pub(crate) first_run: FirstRunUi,
     pub(crate) leakshield: LeakshieldUi,
     pub(crate) network: crate::screens::settings::NetworkUi,
+    /// The card "History" of the Settings screen and its dialogs.
+    pub(crate) settings_ui: SettingsUi,
+    /// The number of the last read of the size and the periods: an older read that ends later
+    /// does not replace it.
+    store_reads: u64,
+    /// The page of the last frame.
+    last_page: Option<Page>,
+    /// The messages that the next frame shows over the window.
+    pub(crate) notices: Vec<Notice>,
     /// The dim text that each password input of the group "Network" shows now.
     pub(crate) password_hints: HashMap<crate::screens::settings::NetworkField, String>,
     /// The focus of the Fields table of the Leakshield page: Up and Down move the selection.
@@ -259,6 +276,10 @@ impl ScreenView {
             first_run: FirstRunUi::default(),
             leakshield: LeakshieldUi::default(),
             network: Default::default(),
+            settings_ui: SettingsUi::default(),
+            store_reads: 0,
+            last_page: None,
+            notices: Vec::new(),
             password_hints: HashMap::new(),
             ls_focus: Some(cx.focus_handle()),
             groups_focus: Some(cx.focus_handle()),
@@ -588,6 +609,81 @@ impl ScreenView {
         }
     }
 
+    /// Read the size on disk and the two periods again, in the background.
+    pub(crate) fn read_history_store(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.model.read(cx).history_path.clone() else {
+            return;
+        };
+        self.store_reads += 1;
+        let number = self.store_reads;
+        let read = cx
+            .background_executor()
+            .spawn(async move { read_store(&path) });
+        cx.spawn(async move |this, cx| {
+            let (size, store) = read.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.store_reads == number {
+                    this.settings_ui.size = Some(size);
+                    this.settings_ui.store = Some(store);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Wait for the reply of the history service thread, then show the state after it.
+    pub(crate) fn await_history(&mut self, answer: Receiver<HistoryReply>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let reply = loop {
+                match answer.try_recv() {
+                    Ok(reply) => break reply,
+                    Err(TryRecvError::Disconnected) => break Err(NOT_RUNNING.to_owned()),
+                    Err(TryRecvError::Empty) => {
+                        cx.background_executor().timer(REPLY_POLL).await;
+                    }
+                }
+            };
+            let _ = this.update(cx, |this, cx| {
+                if let Err(error) = reply {
+                    this.notices.push(Notice {
+                        title: this.model.read(cx).locale.tr("settings.history.title"),
+                        text: error,
+                        failure: true,
+                    });
+                }
+                this.history_changed(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// A history operation ended: read the store again.
+    pub(crate) fn history_changed(&mut self, cx: &mut Context<Self>) {
+        self.history_cache = None;
+        self.read_history_store(cx);
+        cx.notify();
+    }
+
+    /// Show the messages that wait for a frame.
+    fn show_notices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for notice in std::mem::take(&mut self.notices) {
+            let kind = if notice.failure {
+                NotificationType::Error
+            } else {
+                NotificationType::Success
+            };
+            window.push_notification(
+                Notification::new()
+                    .title(notice.title)
+                    .message(notice.text)
+                    .with_type(kind)
+                    .autohide(!notice.failure),
+                cx,
+            );
+        }
+    }
+
     /// A query that runs for 300 ms or more shows a thin progress bar under the toolbar.
     pub(crate) fn history_progress(&self) -> bool {
         self.history_pending
@@ -628,6 +724,17 @@ impl ScreenView {
     fn render_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.model.read(cx).page.clone();
         let p = Self::palette(cx);
+        if self.last_page.as_ref() != Some(&page) {
+            if page == Page::Settings {
+                self.settings_ui = SettingsUi::default();
+                self.read_history_store(cx);
+            }
+            self.last_page = Some(page.clone());
+        }
+        // The messages draw in the layer of the root view. The window of a test can have none.
+        if !self.notices.is_empty() && window.root::<Root>().flatten().is_some() {
+            cx.defer_in(window, Self::show_notices);
+        }
         crate::screens::ui::dialog_frame(window, cx);
         self.return_picker_focus(window, cx);
         self.focused = window.focused(cx);

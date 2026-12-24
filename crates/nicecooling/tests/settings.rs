@@ -10,13 +10,19 @@ use nicecooling::app_settings::{
 };
 use nicecooling::autostart;
 use nicecooling::graphs::secrets::Secrets;
+use nicecooling::history::prefs::{MinutePeriod, SamplePeriod};
+use nicecooling::history::request::HistoryHandle;
+use nicecooling::history::service::{HistoryService, StepInput};
+use nicecooling::history::{HistoryDb, SampleRow};
 use nicecooling::i18n::{DE, EN, IT, Language, Locale};
 use nicecooling::model::{AppState, BoardInfo, Link};
 use nicecooling::mqtt::client::{FailureClass, MqttFailure, MqttHandle, MqttStatus};
+use nicecooling::screens::format::size_text;
 use nicecooling::screens::settings::{
-    APP_VERSION, BrokerState, Change, ConnectionKind, NetworkCard, NetworkChange, NetworkError,
-    NetworkField, NetworkRow, NetworkUi, PASSWORD_DOTS, STATE_DIRECTORY, SettingsModel, SwitchKey,
-    apply, broker_config, change_network,
+    APP_VERSION, BrokerState, Change, ConnectionKind, HistoryCard, NetworkCard, NetworkChange,
+    NetworkError, NetworkField, NetworkRow, NetworkUi, PASSWORD_DOTS, PeriodChange, PeriodStep,
+    RowCount, STATE_DIRECTORY, SettingsModel, SettingsUi, StoreState, SwitchKey, apply,
+    broker_config, change_network, read_store,
 };
 use nicecooling::screens::{Feedback, ScreenInput};
 use nicecooling::smtp::settings::SmtpSecurity;
@@ -58,6 +64,7 @@ fn model_of(state: &AppState, store: &SettingsStore) -> SettingsModel {
             feedback: &feedback,
         },
         store,
+        &SettingsUi::default(),
     )
 }
 
@@ -486,6 +493,16 @@ fn settings_labels() {
             "Come attivarla",
         ),
         (
+            "settings.history.not_valid",
+            "The stored period is not valid. Choose a period.",
+            "Il periodo salvato non è valido. Scegli un periodo.",
+        ),
+        (
+            "settings.history.not_open",
+            "The history database is not open.",
+            "Il database della cronologia non è aperto.",
+        ),
+        (
             "settings.about.note",
             "nicecooling is not a product of Aqua Computer. LEAKSHIELD and aquasuite are names of Aqua Computer GmbH & Co. KG.",
             "nicecooling non è un prodotto di Aqua Computer. LEAKSHIELD e aquasuite sono nomi di Aqua Computer GmbH & Co. KG.",
@@ -520,6 +537,7 @@ fn settings_labels() {
             feedback: &feedback,
         },
         &SettingsStore::default(),
+        &SettingsUi::default(),
     );
     assert_eq!(italian.language.label, "Lingua");
     assert_eq!(italian.daemon.connection.value, "Connesso");
@@ -532,6 +550,7 @@ fn settings_labels() {
             feedback: &feedback,
         },
         &SettingsStore::default(),
+        &SettingsUi::default(),
     );
     assert_eq!(german.language.label, "Sprache");
     assert_eq!(german.daemon.connection.value, "Verbunden");
@@ -558,6 +577,7 @@ fn network_in(
         store,
         status,
         ui,
+        &SettingsUi::default(),
     )
     .network
 }
@@ -1084,4 +1104,527 @@ async fn network_fields_work_while_the_daemon_is_offline() {
     .await
     .expect("the client stops in time")
     .expect("the status channel is open");
+}
+
+#[test]
+fn size_text_uses_mb_and_gb_with_the_base_1000() {
+    assert_eq!(size_text(EN, 238_464_000), "238 MB");
+    assert_eq!(size_text(EN, 1_387_584_000), "1.4 GB");
+    assert_eq!(size_text(EN, 999_000_000), "999 MB");
+    assert_eq!(size_text(EN, 1_000_000_000), "1.0 GB");
+    assert_eq!(size_text(EN, 0), "0.0 MB");
+}
+
+#[test]
+fn size_text_has_one_decimal_below_10() {
+    assert_eq!(size_text(EN, 5_356_862), "5.4 MB");
+    assert_eq!(size_text(EN, 9_940_000), "9.9 MB");
+    assert_eq!(size_text(EN, 9_960_000), "10 MB");
+    assert_eq!(size_text(EN, 10_400_000), "10 MB");
+}
+
+#[test]
+fn size_text_has_the_decimal_comma_in_italian() {
+    assert_eq!(size_text(IT, 5_356_862), "5,4 MB");
+}
+
+/// A snapshot with `count` sensors and no Channel.
+fn with_series(count: usize) -> AppState {
+    let mut state = full();
+    let sensor = state.snapshot.sensors.values().next().unwrap().clone();
+    state.snapshot.channels.clear();
+    state.snapshot.sensors = (0..count)
+        .map(|i| {
+            let mut sensor = sensor.clone();
+            sensor.id = format!("s{i}");
+            sensor.name = format!("Sensor {i}");
+            (sensor.id.clone(), sensor)
+        })
+        .collect();
+    state
+}
+
+fn open_store(sample: Option<SamplePeriod>, minute: Option<MinutePeriod>) -> SettingsUi {
+    SettingsUi {
+        store: Some(StoreState::Open { sample, minute }),
+        ..SettingsUi::default()
+    }
+}
+
+/// The state of a new store: 48 hours and 1 year.
+fn default_store() -> SettingsUi {
+    open_store(Some(SamplePeriod::default()), Some(MinutePeriod::default()))
+}
+
+fn history_of(state: &AppState, store: &SettingsStore, ui: &SettingsUi) -> HistoryCard {
+    let feedback = Feedback::default();
+    let input = ScreenInput {
+        state,
+        now_us: NOW_US,
+        locale: EN,
+        down_since_us: None,
+        feedback: &feedback,
+    };
+    SettingsModel::build(&input, store, ui).history
+}
+
+/// The card of a snapshot with 60 sensors.
+fn card_of(ui: &SettingsUi) -> HistoryCard {
+    history_of(&with_series(60), &SettingsStore::default(), ui)
+}
+
+/// `text` with the no-break spaces of its numbers as plain spaces.
+fn plain(text: &str) -> String {
+    text.replace('\u{a0}', " ")
+}
+
+#[test]
+fn history_card_shows_periods_and_estimates() {
+    let card = card_of(&default_store());
+    assert_eq!(card.title, "History");
+    assert_eq!(card.sample.label, "Sample period");
+    assert_eq!(card.sample.shown, "48 hours");
+    assert_eq!(card.sample.estimate, "about 238 MB");
+    assert_eq!(card.minute.label, "Minute period");
+    assert_eq!(card.minute.shown, "1 year");
+    assert_eq!(card.minute.estimate, "about 1.4 GB");
+    assert!(!card.sample.large && !card.minute.large);
+    let names: Vec<&str> = card
+        .sample
+        .options
+        .iter()
+        .chain(&card.minute.options)
+        .map(|option| option.text.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "24 hours", "48 hours", "7 days", "30 days", "30 days", "90 days", "1 year", "2 years",
+            "5 years"
+        ]
+    );
+    assert_eq!(card.sample.options[0].estimate, "about 119 MB");
+    // A sensor that the app does not record has no part in the estimate.
+    let mut store = SettingsStore::default();
+    store.update(|s| s.history.excluded = (0..30).map(|i| format!("s{i}")).collect());
+    let card = history_of(&with_series(60), &store, &default_store());
+    assert_eq!(card.sample.estimate, "about 119 MB");
+}
+
+#[test]
+fn estimate_above_2_gb_has_the_warning_icon() {
+    let card = card_of(&open_store(
+        Some(SamplePeriod::Month),
+        Some(MinutePeriod::Year),
+    ));
+    assert_eq!(card.sample.estimate, "about 3.6 GB");
+    assert!(card.sample.large && card.sample.enabled);
+    let large: Vec<bool> = card.sample.options.iter().map(|o| o.large).collect();
+    assert_eq!(large, [false, false, false, true]);
+}
+
+#[test]
+fn estimate_shows_dashes_without_a_snapshot() {
+    let state = AppState {
+        link: Link::Offline,
+        ..AppState::default()
+    };
+    let card = history_of(&state, &SettingsStore::default(), &default_store());
+    assert_eq!(card.sample.estimate, "--");
+    assert_eq!(card.minute.estimate, "--");
+    assert_eq!(card.sample.shown, "48 hours");
+    assert!(card.sample.enabled);
+}
+
+#[test]
+fn period_rows_show_the_periods_of_the_database() {
+    let dir = Dir::new("history");
+    let path = dir.0.join("history.db");
+    let db = HistoryDb::open(&path).unwrap();
+    db.set_sample_period(SamplePeriod::Week).unwrap();
+    db.set_minute_period(MinutePeriod::TwoYears).unwrap();
+    let ui = SettingsUi {
+        store: Some(read_store(&path).1),
+        ..SettingsUi::default()
+    };
+    let card = card_of(&ui);
+    assert_eq!(card.sample.shown, "7 days");
+    assert_eq!(card.minute.shown, "2 years");
+    let selected = card.sample.options.iter().find(|o| o.selected).unwrap();
+    assert_eq!(selected.change, PeriodChange::Sample(SamplePeriod::Week));
+}
+
+/// A history service with a database in a test directory. The test runs its steps.
+struct History {
+    dir: Dir,
+    handle: HistoryHandle,
+    service: HistoryService,
+}
+
+impl History {
+    fn new() -> Self {
+        let dir = Dir::new("history");
+        let (handle, requests) = HistoryHandle::channel();
+        let open = HistoryDb::open(&dir.0.join("history.db"));
+        Self {
+            dir,
+            handle,
+            service: HistoryService::new(open, Default::default(), requests),
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.dir.0.join("history.db")
+    }
+
+    fn step(&mut self) {
+        self.service.step(StepInput::NoEvent, now_s());
+    }
+
+    fn sample_period(&self) -> Option<SamplePeriod> {
+        let db = HistoryDb::open_reader(&self.path()).unwrap().unwrap();
+        db.sample_period().unwrap()
+    }
+}
+
+fn now_s() -> i64 {
+    (nicecooling::app::now_us() / 1_000_000) as i64
+}
+
+const DAY: PeriodChange = PeriodChange::Sample(SamplePeriod::Day);
+
+#[test]
+fn shorter_period_asks_with_5_184_000_samples() {
+    let handle = HistoryHandle::channel().0;
+    let mut ui = default_store();
+    assert!(matches!(
+        ui.pick_period(DAY, &handle),
+        PeriodStep::Count(DAY)
+    ));
+    let dialog = card_of(&ui).confirm.expect("a dialog");
+    assert!(dialog.counting && !dialog.enabled);
+    assert_eq!(dialog.text, "Counting the rows.");
+    assert!(ui.confirm_period(&handle).is_none(), "still counting");
+    assert!(ui.counted(DAY, Ok(5_184_000), &handle).is_none());
+    let dialog = card_of(&ui).confirm.expect("a dialog");
+    assert_eq!(
+        plain(&dialog.text),
+        "This deletes 5 184 000 samples older than 24 hours."
+    );
+    assert_eq!(dialog.cancel, "Cancel");
+    assert_eq!(dialog.confirm, "Delete samples");
+    assert!(dialog.enabled && !dialog.counting);
+    let quarter = PeriodChange::Minute(MinutePeriod::ThreeMonths);
+    ui.pick_period(quarter, &handle);
+    ui.counted(quarter, Ok(1_576_800), &handle);
+    let dialog = card_of(&ui).confirm.expect("a dialog");
+    assert_eq!(
+        plain(&dialog.text),
+        "This deletes 1 576 800 minute rows older than 90 days."
+    );
+    assert_eq!(dialog.confirm, "Delete minute rows");
+    assert!(!handle.busy(), "no request before the confirmation");
+}
+
+#[test]
+fn cancel_sends_no_request_and_keeps_the_period() {
+    let mut history = History::new();
+    let mut ui = default_store();
+    ui.pick_period(DAY, &history.handle);
+    // "Cancel" while the app counts: the count that ends later applies nothing.
+    ui.confirm = None;
+    assert!(ui.counted(DAY, Ok(0), &history.handle).is_none());
+    assert_eq!(ui.confirm, None);
+    ui.pick_period(DAY, &history.handle);
+    ui.counted(DAY, Ok(3), &history.handle);
+    ui.confirm = None;
+    assert!(!history.handle.busy());
+    history.step();
+    assert_eq!(history.sample_period(), Some(SamplePeriod::TwoDays));
+}
+
+#[test]
+fn confirm_sends_the_period_request() {
+    let mut history = History::new();
+    let mut ui = default_store();
+    ui.pick_period(DAY, &history.handle);
+    ui.counted(DAY, Ok(3), &history.handle);
+    let answer = ui.confirm_period(&history.handle).expect("a request");
+    assert!(history.handle.busy());
+    assert_eq!(ui.confirm, None);
+    history.step();
+    assert!(answer.try_recv().unwrap().is_ok());
+    assert_eq!(history.sample_period(), Some(SamplePeriod::Day));
+}
+
+#[test]
+fn longer_period_sends_the_period_request_with_no_question() {
+    let mut history = History::new();
+    let mut ui = default_store();
+    let week = PeriodChange::Sample(SamplePeriod::Week);
+    let step = ui.pick_period(week, &history.handle);
+    assert!(matches!(step, PeriodStep::Sent(_)));
+    assert_eq!(ui.confirm, None);
+    history.step();
+    assert_eq!(history.sample_period(), Some(SamplePeriod::Week));
+    // A pick of the stored period is no change.
+    let same = PeriodChange::Minute(MinutePeriod::Year);
+    let step = ui.pick_period(same, &history.handle);
+    assert!(matches!(step, PeriodStep::Nothing));
+}
+
+#[test]
+fn period_change_with_no_old_rows_sends_the_period_request_with_no_question() {
+    let mut history = History::new();
+    let mut ui = default_store();
+    ui.pick_period(DAY, &history.handle);
+    assert!(ui.counted(DAY, Ok(0), &history.handle).is_some());
+    assert_eq!(ui.confirm, None);
+    history.step();
+    assert_eq!(history.sample_period(), Some(SamplePeriod::Day));
+}
+
+#[test]
+fn period_that_is_not_valid_shows_the_default_and_the_text() {
+    let card = card_of(&open_store(None, Some(MinutePeriod::ThreeMonths)));
+    assert_eq!(card.sample.shown, "48 hours");
+    assert!(card.sample.not_valid && card.sample.enabled);
+    assert_eq!(
+        card.sample.note.as_deref(),
+        Some("The stored period is not valid. Choose a period.")
+    );
+    assert_eq!(card.minute.shown, "90 days");
+    assert!(!card.minute.not_valid);
+    assert_eq!(card.minute.note, None);
+}
+
+#[test]
+fn pick_of_the_default_for_a_period_that_is_not_valid_asks_and_sends_the_request() {
+    let mut history = History::new();
+    HistoryDb::open(&history.path())
+        .unwrap()
+        .connection()
+        .execute_batch("UPDATE meta SET value = '3d' WHERE key = 'sample_period'")
+        .unwrap();
+    assert_eq!(history.sample_period(), None);
+    let mut ui = open_store(None, Some(MinutePeriod::Year));
+    let default = PeriodChange::Sample(SamplePeriod::default());
+    let step = ui.pick_period(default, &history.handle);
+    assert!(matches!(step, PeriodStep::Count(_)));
+    ui.counted(default, Ok(5_184_000), &history.handle);
+    assert_eq!(
+        ui.confirm.as_ref().map(|confirm| confirm.rows.clone()),
+        Some(RowCount::Rows(5_184_000))
+    );
+    assert_eq!(
+        plain(&card_of(&ui).confirm.unwrap().text),
+        "This deletes 5 184 000 samples older than 48 hours."
+    );
+    assert!(ui.confirm_period(&history.handle).is_some());
+    history.step();
+    assert_eq!(history.sample_period(), Some(SamplePeriod::TwoDays));
+}
+
+fn not_open() -> SettingsUi {
+    SettingsUi {
+        store: Some(StoreState::NotOpen),
+        ..SettingsUi::default()
+    }
+}
+
+#[test]
+fn period_rows_are_off_when_the_store_is_not_open() {
+    let dir = Dir::new("history");
+    let path = dir.0.join("history.db");
+    let db = HistoryDb::open(&path).unwrap();
+    db.connection()
+        .execute_batch("UPDATE meta SET value = '3' WHERE key = 'schema_version'")
+        .unwrap();
+    drop(db);
+    assert_eq!(read_store(&path).1, StoreState::NotOpen);
+    assert_eq!(
+        read_store(&dir.0.join("none.db")).1,
+        StoreState::NotOpen,
+        "a reader open that gives no database"
+    );
+    let card = card_of(&not_open());
+    for row in [&card.sample, &card.minute] {
+        assert!(!row.enabled && !row.not_valid);
+        assert_eq!(
+            row.note.as_deref(),
+            Some("The history database is not open.")
+        );
+    }
+    let step = not_open().pick_period(DAY, &HistoryHandle::channel().0);
+    assert!(matches!(step, PeriodStep::Nothing));
+}
+
+#[test]
+fn estimates_show_dashes_when_the_store_is_not_open() {
+    let card = card_of(&not_open());
+    assert_eq!(card.sample.estimate, "--");
+    assert_eq!(card.minute.estimate, "--");
+}
+
+#[test]
+fn size_on_disk_row_reads_238_mb() {
+    let dir = Dir::new("history");
+    for (name, bytes) in [
+        ("history.db", 230_000_000),
+        ("history.db-wal", 8_000_000),
+        ("history.db-shm", 32_000),
+    ] {
+        // The files are sparse: they take no space.
+        let file = std::fs::File::create(dir.0.join(name)).unwrap();
+        file.set_len(bytes).unwrap();
+    }
+    let ui = SettingsUi {
+        size: Some(read_store(&dir.0.join("history.db")).0),
+        ..SettingsUi::default()
+    };
+    let card = card_of(&ui);
+    assert_eq!(card.size_label, "Size on disk");
+    assert_eq!(card.size, "238 MB");
+}
+
+/// The Settings screen in a window, with a history service that the test steps.
+struct Screen {
+    history: History,
+    window: gpui::WindowHandle<nicecooling::screen_view::ScreenView>,
+    _runtime: tokio::runtime::Runtime,
+}
+
+impl Screen {
+    fn open(cx: &mut gpui::TestAppContext, history: History) -> Self {
+        use gpui::AppContext as _;
+        use nicecooling::app::{self, Backend, StartMode};
+        use nicecooling::screen_view::ScreenView;
+        use tokio::sync::{broadcast, mpsc};
+
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let (_events, events_rx) = broadcast::channel(64);
+        let (commands, inbox) = mpsc::unbounded_channel();
+        let backend = Backend {
+            events: events_rx,
+            commands: commands.clone(),
+            inbox,
+            client: None,
+            graphs: None,
+            history: Some(history.handle.clone()),
+            runtime: runtime.handle().clone(),
+            language: Language::English,
+            settings: Default::default(),
+            dashboards: Default::default(),
+        };
+        let model = cx.update(|cx| app::init(cx, StartMode::Normal, backend));
+        cx.update(|cx| {
+            model.update(cx, |app, cx| {
+                app.history_path = Some(history.path());
+                app.page = nicecooling::shell::Page::Settings;
+                cx.notify();
+            });
+        });
+        let window = cx.update(|cx| {
+            cx.open_window(gpui::WindowOptions::default(), |_, cx| {
+                cx.new(|cx| ScreenView::new(model, commands, cx))
+            })
+            .expect("a window")
+        });
+        let screen = Self {
+            history,
+            window,
+            _runtime: runtime,
+        };
+        screen.draw(cx);
+        screen
+    }
+
+    fn draw(&self, cx: &mut gpui::TestAppContext) {
+        for _ in 0..2 {
+            cx.run_until_parked();
+            let mut visual = gpui::VisualTestContext::from_window(self.window.into(), cx);
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    }
+
+    fn card(&self, cx: &mut gpui::TestAppContext) -> HistoryCard {
+        self.window
+            .update(cx, |view, _, cx| view.settings_model(cx).history)
+            .unwrap()
+    }
+
+    fn pick(&self, change: PeriodChange, cx: &mut gpui::TestAppContext) {
+        self.window
+            .update(cx, |view, _, cx| view.pick_period(change, cx))
+            .unwrap();
+        self.draw(cx);
+    }
+
+    /// The service thread answers, and the app looks for the reply.
+    fn answer(&mut self, cx: &mut gpui::TestAppContext) {
+        self.history.step();
+        cx.executor().advance_clock(Duration::from_millis(200));
+        self.draw(cx);
+    }
+}
+
+fn sample(t: i64) -> SampleRow {
+    SampleRow {
+        sensor: "s0".into(),
+        unit: "degC".into(),
+        t,
+        value: Some(1.0),
+    }
+}
+
+#[gpui::test]
+fn periods_are_read_again_after_a_reply(cx: &mut gpui::TestAppContext) {
+    let history = History::new();
+    HistoryDb::open(&history.path())
+        .unwrap()
+        .write_batch(&[sample(now_s() - 36 * 3600), sample(now_s() - 60)], &[])
+        .unwrap();
+    let mut screen = Screen::open(cx, history);
+    assert_eq!(screen.card(cx).sample.shown, "48 hours");
+    screen.pick(DAY, cx);
+    let card = screen.card(cx);
+    assert_eq!(card.sample.shown, "48 hours", "the user did not confirm");
+    assert_eq!(
+        card.confirm.expect("a dialog").text,
+        "This deletes 1 sample older than 24 hours."
+    );
+    screen
+        .window
+        .update(cx, |view, _, cx| view.confirm_period(cx))
+        .unwrap();
+    screen.answer(cx);
+    let card = screen.card(cx);
+    assert_eq!(card.confirm, None);
+    assert_eq!(card.sample.shown, "24 hours");
+    cx.update(|cx| cx.quit());
+}
+
+/// The number of a text as "3.2 MB".
+fn megabytes(card: &HistoryCard) -> f64 {
+    let number = card.size.strip_suffix(" MB").expect("a size in MB");
+    number.parse().unwrap()
+}
+
+#[gpui::test]
+fn size_on_disk_is_read_again_after_a_reply(cx: &mut gpui::TestAppContext) {
+    let mut screen = Screen::open(cx, History::new());
+    assert!(megabytes(&screen.card(cx)) < 1.0);
+    // The store grows while the screen is open: the row keeps the value of its last read.
+    let rows: Vec<_> = (0..100_000).map(|i| sample(now_s() - i)).collect();
+    HistoryDb::open(&screen.history.path())
+        .unwrap()
+        .write_batch(&rows, &[])
+        .unwrap();
+    screen.draw(cx);
+    assert!(megabytes(&screen.card(cx)) < 1.0);
+    screen.pick(PeriodChange::Sample(SamplePeriod::Week), cx);
+    screen.answer(cx);
+    let size = megabytes(&screen.card(cx));
+    assert!(size > 1.0, "{size} MB");
+    cx.update(|cx| cx.quit());
 }

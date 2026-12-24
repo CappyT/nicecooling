@@ -41,3 +41,6 @@ AtMostOnce
 
 # A PRAGMA of SQLite (the library, not our code).
 page_size
+
+# Type of the gpui-component API: the kind of a message over the window (the library, not our code).
+NotificationType

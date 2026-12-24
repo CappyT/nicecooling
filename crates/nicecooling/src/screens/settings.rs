@@ -2,9 +2,15 @@
 //! the autostart override at once (`docs/storage.md`).
 
 use std::fmt;
+use std::path::Path;
+use std::sync::mpsc::Receiver;
 
 use crate::app_settings::{HINT_APPINDICATOR, SettingsStore};
 use crate::graphs::secrets::PasswordEdit;
+use crate::history::HistoryDb;
+use crate::history::delete::{Table, disk_size};
+use crate::history::prefs::{ESTIMATE_WARNING_BYTES, MinutePeriod, SamplePeriod};
+use crate::history::request::{HistoryHandle, HistoryReply, HistoryRequest};
 use crate::i18n::{Language, Locale};
 use crate::model::Link;
 use crate::mqtt::client::{FailureClass, MqttConfig, MqttFailure, MqttHandle, MqttStatus};
@@ -13,6 +19,7 @@ use crate::mqtt::settings::{
     hostname,
 };
 use crate::screens::ScreenInput;
+use crate::screens::format::{rows_text, size_text};
 use crate::smtp::settings::SmtpSecurity;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -636,6 +643,361 @@ pub struct AboutCard {
     pub firmware: String,
 }
 
+/// A choice of one of the two periods.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeriodChange {
+    Sample(SamplePeriod),
+    Minute(MinutePeriod),
+}
+
+impl PeriodChange {
+    pub fn seconds(self) -> u64 {
+        match self {
+            Self::Sample(period) => period.seconds(),
+            Self::Minute(period) => period.seconds(),
+        }
+    }
+
+    /// The table whose rows the period keeps.
+    pub fn table(self) -> Table {
+        match self {
+            Self::Sample(_) => Table::Samples,
+            Self::Minute(_) => Table::Minutes,
+        }
+    }
+
+    /// The text of the database, as the identifier of the choice.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Sample(period) => period.text(),
+            Self::Minute(period) => period.text(),
+        }
+    }
+
+    fn estimate(self, series: usize) -> u64 {
+        match self {
+            Self::Sample(period) => period.estimate(series),
+            Self::Minute(period) => period.estimate(series),
+        }
+    }
+
+    fn request(self) -> HistoryRequest {
+        match self {
+            Self::Sample(period) => HistoryRequest::SetSamplePeriod(period),
+            Self::Minute(period) => HistoryRequest::SetMinutePeriod(period),
+        }
+    }
+
+    fn name(self, locale: Locale) -> String {
+        locale.tr(&format!("settings.history.period_{}", self.id()))
+    }
+}
+
+/// What the last read of the history database gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreState {
+    /// The database is from a newer version, or the app cannot open it.
+    NotOpen,
+    /// The two periods. `None` is a stored value that is not a choice.
+    Open {
+        sample: Option<SamplePeriod>,
+        minute: Option<MinutePeriod>,
+    },
+}
+
+/// Read the size of the store on disk and the two periods.
+pub fn read_store(path: &Path) -> (u64, StoreState) {
+    let periods = HistoryDb::open_reader(path)
+        .ok()
+        .flatten()
+        .and_then(|db| Some((db.sample_period().ok()?, db.minute_period().ok()?)));
+    let state = periods.map_or(StoreState::NotOpen, |(sample, minute)| StoreState::Open {
+        sample,
+        minute,
+    });
+    (disk_size(path), state)
+}
+
+/// The count of the rows that a confirmation names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RowCount<T> {
+    Counting,
+    Rows(T),
+    Failed(String),
+}
+
+/// The confirmation of a change to a shorter period.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PeriodConfirm {
+    pub change: PeriodChange,
+    pub rows: RowCount<u64>,
+}
+
+/// What the pick of a period needs next.
+#[derive(Debug)]
+pub enum PeriodStep {
+    Nothing,
+    /// Count the rows that are older than the period, then call `counted`.
+    Count(PeriodChange),
+    Sent(Receiver<HistoryReply>),
+}
+
+/// The state of the card "History" and of its dialogs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettingsUi {
+    /// The bytes on disk. `None` until the first read ends, as `store`.
+    pub size: Option<u64>,
+    pub store: Option<StoreState>,
+    pub confirm: Option<PeriodConfirm>,
+}
+
+impl SettingsUi {
+    /// The user picks a period. A choice that can delete rows waits for their count.
+    pub fn pick_period(&mut self, change: PeriodChange, history: &HistoryHandle) -> PeriodStep {
+        let Some(StoreState::Open { sample, minute }) = self.store else {
+            return PeriodStep::Nothing;
+        };
+        let stored = match change {
+            PeriodChange::Sample(_) => sample.map(SamplePeriod::seconds),
+            PeriodChange::Minute(_) => minute.map(MinutePeriod::seconds),
+        };
+        match stored {
+            Some(stored) if stored == change.seconds() => PeriodStep::Nothing,
+            Some(stored) if stored < change.seconds() => {
+                send(change.request(), history).map_or(PeriodStep::Nothing, PeriodStep::Sent)
+            }
+            _ => {
+                self.confirm = Some(PeriodConfirm {
+                    change,
+                    rows: RowCount::Counting,
+                });
+                PeriodStep::Count(change)
+            }
+        }
+    }
+
+    /// The count for `change` is there. With no row, the change applies with no question.
+    pub fn counted(
+        &mut self,
+        change: PeriodChange,
+        rows: Result<u64, String>,
+        history: &HistoryHandle,
+    ) -> Option<Receiver<HistoryReply>> {
+        let confirm = self.confirm.as_mut().filter(|confirm| {
+            // The user can have closed the dialog, or picked another period.
+            confirm.change == change && confirm.rows == RowCount::Counting
+        })?;
+        match rows {
+            Ok(0) => {
+                self.confirm = None;
+                return send(change.request(), history);
+            }
+            Ok(rows) => confirm.rows = RowCount::Rows(rows),
+            Err(error) => confirm.rows = RowCount::Failed(error),
+        }
+        None
+    }
+
+    /// The destructive button of the confirmation of a period.
+    pub fn confirm_period(&mut self, history: &HistoryHandle) -> Option<Receiver<HistoryReply>> {
+        let confirm = self
+            .confirm
+            .take_if(|confirm| matches!(confirm.rows, RowCount::Rows(_)))?;
+        send(confirm.change.request(), history)
+    }
+}
+
+/// Send a request as the one history operation. `None` while another one runs.
+pub fn send(request: HistoryRequest, history: &HistoryHandle) -> Option<Receiver<HistoryReply>> {
+    let guard = history.begin()?;
+    Some(history.send(request, Some(guard)))
+}
+
+/// One choice in the list of a period.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeriodOption {
+    pub change: PeriodChange,
+    pub text: String,
+    pub estimate: String,
+    /// The estimate has the Warning icon.
+    pub large: bool,
+    pub selected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeriodRow {
+    pub label: String,
+    pub caption: String,
+    pub shown: String,
+    pub estimate: String,
+    pub large: bool,
+    pub options: Vec<PeriodOption>,
+    pub enabled: bool,
+    /// The stored period is not a choice: `note` has the Warning icon.
+    pub not_valid: bool,
+    pub note: Option<String>,
+}
+
+/// A dialog that deletes rows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeleteDialog {
+    pub title: String,
+    pub text: String,
+    /// The app counts: a spinner shows before the text.
+    pub counting: bool,
+    pub confirm: String,
+    pub enabled: bool,
+    pub cancel: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HistoryCard {
+    pub title: String,
+    pub sample: PeriodRow,
+    pub minute: PeriodRow,
+    pub size_label: String,
+    pub size: String,
+    pub confirm: Option<DeleteDialog>,
+}
+
+/// The number of recorded sensors and Channels. `None` without a snapshot.
+fn recorded_series(input: &ScreenInput<'_>, store: &SettingsStore) -> Option<usize> {
+    let snapshot = &input.state.snapshot;
+    let excluded = store.values.history_prefs().excluded;
+    let mut ids = snapshot
+        .sensors
+        .keys()
+        .chain(snapshot.channels.keys())
+        .peekable();
+    ids.peek()?;
+    Some(ids.filter(|id| !excluded.contains(*id)).count())
+}
+
+/// The row of one period. `stored` is the period of the database, or `None` when the stored value
+/// is not a choice.
+fn period_row(
+    locale: Locale,
+    key: &str,
+    choices: &[PeriodChange],
+    default: PeriodChange,
+    stored: Option<PeriodChange>,
+    ui: &SettingsUi,
+    series: Option<usize>,
+) -> PeriodRow {
+    let open = matches!(ui.store, Some(StoreState::Open { .. }));
+    let estimate = |change: PeriodChange| match series.filter(|_| open) {
+        Some(series) => {
+            let bytes = change.estimate(series);
+            let size = size_text(locale, bytes);
+            (
+                locale.fmt("settings.history.about", &[("size", &size)]),
+                bytes > ESTIMATE_WARNING_BYTES,
+            )
+        }
+        None => ("--".to_owned(), false),
+    };
+    let shown = stored.unwrap_or(default);
+    let not_valid = open && stored.is_none();
+    let (text, large) = estimate(shown);
+    PeriodRow {
+        label: locale.tr(&format!("settings.history.{key}")),
+        caption: locale.tr(&format!("settings.history.{key}_text")),
+        shown: if open {
+            shown.name(locale)
+        } else {
+            "--".to_owned()
+        },
+        estimate: text,
+        large,
+        options: choices
+            .iter()
+            .map(|change| {
+                let (estimate, large) = estimate(*change);
+                PeriodOption {
+                    change: *change,
+                    text: change.name(locale),
+                    estimate,
+                    large,
+                    selected: *change == shown,
+                }
+            })
+            .collect(),
+        enabled: open,
+        not_valid,
+        note: if not_valid {
+            Some(locale.tr("settings.history.not_valid"))
+        } else if ui.store == Some(StoreState::NotOpen) {
+            Some(locale.tr("settings.history.not_open"))
+        } else {
+            None
+        },
+    }
+}
+
+/// The confirmation of a shorter period.
+fn period_dialog(locale: Locale, confirm: &PeriodConfirm) -> DeleteDialog {
+    let key = match confirm.change {
+        PeriodChange::Sample(_) => "sample",
+        PeriodChange::Minute(_) => "minute",
+    };
+    let period = confirm.change.name(locale);
+    DeleteDialog {
+        title: locale.tr(&format!("settings.history.{key}")),
+        text: match &confirm.rows {
+            RowCount::Counting => locale.tr("settings.history.counting"),
+            RowCount::Rows(rows) => rows_text(
+                locale,
+                &format!("settings.history.deletes_{key}"),
+                *rows,
+                &[("period", &period)],
+            ),
+            RowCount::Failed(error) => error.clone(),
+        },
+        counting: confirm.rows == RowCount::Counting,
+        confirm: locale.tr(&format!("settings.history.delete_{key}")),
+        enabled: matches!(confirm.rows, RowCount::Rows(_)),
+        cancel: locale.tr("settings.history.cancel"),
+    }
+}
+
+fn history_card(input: &ScreenInput<'_>, store: &SettingsStore, ui: &SettingsUi) -> HistoryCard {
+    let locale = input.locale;
+    let series = recorded_series(input, store);
+    let (sample, minute) = match ui.store {
+        Some(StoreState::Open { sample, minute }) => (sample, minute),
+        _ => (None, None),
+    };
+    HistoryCard {
+        title: locale.tr("settings.history.title"),
+        sample: period_row(
+            locale,
+            "sample",
+            &SamplePeriod::ALL.map(PeriodChange::Sample),
+            PeriodChange::Sample(SamplePeriod::default()),
+            sample.map(PeriodChange::Sample),
+            ui,
+            series,
+        ),
+        minute: period_row(
+            locale,
+            "minute",
+            &MinutePeriod::ALL.map(PeriodChange::Minute),
+            PeriodChange::Minute(MinutePeriod::default()),
+            minute.map(PeriodChange::Minute),
+            ui,
+            series,
+        ),
+        size_label: locale.tr("settings.history.size"),
+        size: ui
+            .size
+            .map_or_else(|| "--".to_owned(), |bytes| size_text(locale, bytes)),
+        confirm: ui
+            .confirm
+            .as_ref()
+            .map(|confirm| period_dialog(locale, confirm)),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SettingsModel {
     pub language_title: String,
@@ -648,6 +1010,7 @@ pub struct SettingsModel {
     pub notifications: Vec<SwitchRow>,
     pub notifications_note: String,
     pub network: NetworkCard,
+    pub history: HistoryCard,
     pub daemon: DaemonCard,
     pub about: AboutCard,
     /// The last write of the settings file or the autostart override that failed.
@@ -655,8 +1018,8 @@ pub struct SettingsModel {
 }
 
 impl SettingsModel {
-    pub fn build(input: &ScreenInput<'_>, store: &SettingsStore) -> Self {
-        Self::build_with(input, store, &MqttStatus::Off, &NetworkUi::default())
+    pub fn build(input: &ScreenInput<'_>, store: &SettingsStore, ui: &SettingsUi) -> Self {
+        Self::build_with(input, store, &MqttStatus::Off, &NetworkUi::default(), ui)
     }
 
     /// As `build`, with the state of the MQTT connection and the state of the group "Network".
@@ -665,6 +1028,7 @@ impl SettingsModel {
         store: &SettingsStore,
         status: &MqttStatus,
         network: &NetworkUi,
+        ui: &SettingsUi,
     ) -> Self {
         let locale = input.locale;
         let values = &store.values;
@@ -740,6 +1104,7 @@ impl SettingsModel {
             ],
             notifications_note: locale.tr("settings.notifications.note"),
             network: network_card(locale, store, status, network),
+            history: history_card(input, store, ui),
             daemon: daemon_card(input),
             about: AboutCard {
                 title: locale.tr("settings.about.title"),

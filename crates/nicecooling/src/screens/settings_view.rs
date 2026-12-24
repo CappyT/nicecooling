@@ -2,25 +2,31 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Div, Entity, Focusable as _, FontWeight, SharedString, Window, div, px,
+    AnyElement, App, ClickEvent, Context, Div, Entity, Focusable as _, FontWeight, SharedString,
+    Window, div, px,
 };
+use gpui_component::button::ButtonVariants as _;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::spinner::Spinner;
 use gpui_component::switch::Switch;
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{Disableable as _, h_flex, v_flex};
 
+use crate::app::now_us;
 use crate::command::Command;
 use crate::graphs::channel::GraphCommand;
+use crate::history::HistoryDb;
+use crate::history::delete::count_older_than;
 use crate::i18n::Language;
 use crate::icons::{NcIcon, icon};
 use crate::screen_view::{InputKey, ScreenView, skeleton};
 use crate::screens::controls::{Pick, act};
 use crate::screens::settings::{
-    BrokerState, Change, ConnectionKind, InfoRow, NetworkCard, NetworkChange, NetworkError,
-    NetworkField, NetworkRow, SettingsModel, SwitchRow, stored_text,
+    BrokerState, Change, ConnectionKind, DeleteDialog, HistoryCard, InfoRow, NetworkCard,
+    NetworkChange, NetworkError, NetworkField, NetworkRow, PeriodChange, PeriodRow, PeriodStep,
+    SettingsModel, SwitchRow, stored_text,
 };
 use crate::screens::ui::{
-    caption, card, card_header, card_row, field_row, heading, label, notice_row, page,
+    caption, card, card_header, card_row, field_row, heading, label, modal, notice_row, page,
 };
 use crate::smtp::settings::SmtpSecurity;
 use crate::tokens::Palette;
@@ -54,15 +60,10 @@ impl ScreenView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (store, status) = {
-            let app = self.model.read(cx);
-            (app.settings.clone(), app.mqtt_status())
-        };
-        let model = self.with_input(cx, |input| {
-            SettingsModel::build_with(input, &store, &status, &self.network)
-        });
+        let model = self.settings_model(cx);
         let view = cx.entity();
         let network_card = self.network_card(&model.network, p, window, cx);
+        let history_card = self.history_card(&model.history, p, cx);
 
         let pick: Pick = std::rc::Rc::new(|this, id, _, cx| {
             let language = Language::from_setting(id.as_str());
@@ -207,10 +208,20 @@ impl ScreenView {
             .child(start_card)
             .child(notifications)
             .child(network_card)
+            .child(history_card)
             .child(daemon_card)
             .child(about_card);
         if let Some(error) = &model.error {
             content = content.child(notice_row(error.clone(), true, p));
+        }
+        if let Some(dialog) = &model.history.confirm {
+            content = content.child(delete_dialog(
+                dialog,
+                Vec::new(),
+                act(&view, |this, _, _| this.settings_ui.confirm = None),
+                act(&view, |this, _, cx| this.confirm_period(cx)),
+                p,
+            ));
         }
         content.into_any_element()
     }
@@ -239,6 +250,152 @@ impl ScreenView {
                     }),
             )
             .into_any_element()
+    }
+
+    /// The model of the screen for this frame.
+    pub fn settings_model(&self, cx: &App) -> SettingsModel {
+        let app = self.model.read(cx);
+        let status = app.mqtt_status();
+        self.with_input(cx, |input| {
+            SettingsModel::build_with(
+                input,
+                &app.settings,
+                &status,
+                &self.network,
+                &self.settings_ui,
+            )
+        })
+    }
+
+    /// The card "History": the two periods and the size on disk.
+    fn history_card(
+        &mut self,
+        model: &HistoryCard,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        card(p)
+            .child(card_header(model.title.clone(), p))
+            .child(self.period_row("settings-sample-period", &model.sample, p, cx))
+            .child(self.period_row("settings-minute-period", &model.minute, p, cx))
+            .child(
+                field_row(p)
+                    .child(label(model.size_label.clone()).flex_1())
+                    .child(div().flex_none().child(model.size.clone())),
+            )
+            .into_any_element()
+    }
+
+    fn period_row(
+        &mut self,
+        key: &'static str,
+        row: &PeriodRow,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let changes: Vec<PeriodChange> = row.options.iter().map(|option| option.change).collect();
+        let pick: Pick = std::rc::Rc::new(move |this, id, _, cx| {
+            if let Some(change) = changes.iter().find(|change| change.id() == id) {
+                this.pick_period(*change, cx);
+            }
+        });
+        let choices = row
+            .options
+            .iter()
+            .map(|option| {
+                (
+                    option.change.id().to_owned(),
+                    option.text.clone(),
+                    option.selected,
+                )
+            })
+            .collect();
+        let estimates = row
+            .options
+            .iter()
+            .map(|option| (option.estimate.clone(), option.large))
+            .collect();
+        let select = self.select_field_with(
+            key,
+            &row.shown,
+            choices,
+            estimates,
+            row.enabled,
+            false,
+            p.track,
+            pick,
+            None,
+            p,
+            cx,
+        );
+        field_row(p)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(row.label.clone())
+                    .child(caption(row.caption.clone(), p))
+                    .children(row.note.clone().map(|text| {
+                        h_flex()
+                            .gap(px(6.))
+                            .children(row.not_valid.then(|| icon(NcIcon::Warn, p.warning)))
+                            .child(caption(text, p))
+                    })),
+            )
+            .child(
+                h_flex()
+                    .flex_none()
+                    .gap(px(6.))
+                    .children(row.large.then(|| icon(NcIcon::Warn, p.warning)))
+                    .child(caption(row.estimate.clone(), p)),
+            )
+            .child(div().w(px(180.)).flex_none().child(select))
+            .into_any_element()
+    }
+
+    /// The user picks a period in the list of its row.
+    pub fn pick_period(&mut self, change: PeriodChange, cx: &mut Context<Self>) {
+        let app = self.model.read(cx);
+        let (Some(history), Some(path)) = (app.history.clone(), app.history_path.clone()) else {
+            return;
+        };
+        match self.settings_ui.pick_period(change, &history) {
+            PeriodStep::Nothing => {}
+            PeriodStep::Sent(answer) => self.await_history(answer, cx),
+            PeriodStep::Count(change) => {
+                let before = (now_us() / 1_000_000) as i64 - change.seconds() as i64;
+                let count = cx.background_executor().spawn(async move {
+                    match HistoryDb::open_reader(&path) {
+                        Ok(Some(db)) => count_older_than(&db, change.table(), before)
+                            .map_err(|error| error.to_string()),
+                        Ok(None) => Ok(0),
+                        Err(error) => Err(error.to_string()),
+                    }
+                });
+                cx.spawn(async move |this, cx| {
+                    let rows = count.await;
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(answer) = this.settings_ui.counted(change, rows, &history) {
+                            this.await_history(answer, cx);
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+        cx.notify();
+    }
+
+    /// The destructive button of the confirmation of a shorter period.
+    pub fn confirm_period(&mut self, cx: &mut Context<Self>) {
+        let Some(history) = self.model.read(cx).history.clone() else {
+            return;
+        };
+        if let Some(answer) = self.settings_ui.confirm_period(&history) {
+            self.await_history(answer, cx);
+        }
+        cx.notify();
     }
 
     /// The card "Network": the MQTT broker at the left and the SMTP account at the right.
@@ -552,6 +709,40 @@ impl ScreenView {
         });
         cx.notify();
     }
+}
+
+/// A dialog that deletes rows of the history. `extra` goes under its text.
+pub(crate) fn delete_dialog(
+    dialog: &DeleteDialog,
+    extra: Vec<AnyElement>,
+    cancel: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    confirm: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    p: &Palette,
+) -> Div {
+    let mut body = vec![
+        h_flex()
+            .gap(px(9.))
+            .children(dialog.counting.then(Spinner::new))
+            .child(div().flex_1().min_w_0().child(dialog.text.clone()))
+            .into_any_element(),
+    ];
+    body.extend(extra);
+    modal(
+        dialog.title.clone(),
+        "",
+        body,
+        vec![
+            ScreenView::button("history-delete-cancel", dialog.cancel.clone())
+                .on_click(cancel)
+                .into_any_element(),
+            ScreenView::button("history-delete-confirm", dialog.confirm.clone())
+                .danger()
+                .disabled(!dialog.enabled)
+                .on_click(confirm)
+                .into_any_element(),
+        ],
+        p,
+    )
 }
 
 /// A row with a fact: the name at the left, the value at the right.
