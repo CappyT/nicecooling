@@ -30,6 +30,7 @@ fn the_delete_question_has_the_focus_on_cancel(cx: &mut TestAppContext) {
         inbox,
         client: None,
         graphs: None,
+        history: None,
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),

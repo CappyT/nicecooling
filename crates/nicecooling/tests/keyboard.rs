@@ -192,6 +192,7 @@ fn start_with(
         inbox: mpsc::unbounded_channel().1,
         client: None,
         graphs: None,
+        history: None,
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),

@@ -1,0 +1,204 @@
+//! The step of the history service thread and its request channel.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
+
+use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
+use nicecooling::history::request::{Done, HistoryHandle, HistoryReply, HistoryRequest};
+use nicecooling::history::service::{HistoryService, StepInput};
+use nicecooling::history::{HistoryDb, HistoryWriter, SampleRow};
+use nicecooling::model::{DaemonEvent, FLAG_NO_VALUE, SensorSample};
+
+/// A Unix time on a minute boundary.
+const T0: i64 = 1_800_000_000;
+const DAY: i64 = 86_400;
+
+/// A new empty directory for one test.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Self {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "nicecooling-history-service-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("test directory");
+        Self(path)
+    }
+
+    fn database(&self) -> PathBuf {
+        self.0.join("history.db")
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Rig {
+    service: HistoryService,
+    handle: HistoryHandle,
+    #[allow(dead_code)]
+    prefs: Arc<Mutex<HistoryPrefs>>,
+}
+
+fn rig(path: &Path) -> Rig {
+    let (handle, requests) = HistoryHandle::channel();
+    let prefs = Arc::new(Mutex::new(HistoryPrefs::default()));
+    Rig {
+        service: HistoryService::new(HistoryDb::open(path), prefs.clone(), requests),
+        handle,
+        prefs,
+    }
+}
+
+fn reader(path: &Path) -> HistoryDb {
+    HistoryDb::open_reader(path).unwrap().expect("a store")
+}
+
+/// The sensor event of the second `t`: one temperature and one Channel.
+fn event(t: i64) -> DaemonEvent {
+    DaemonEvent::Sensors(SensorSample {
+        time_us: t as u64 * 1_000_000,
+        sensors: vec![
+            ("temp".into(), (t % 7) as f64, 0),
+            ("dead".into(), 0.0, FLAG_NO_VALUE),
+        ],
+        channels: vec![("pump".into(), 60.0, 0.0, 0.0, 0)],
+    })
+}
+
+fn sample(t: i64) -> SampleRow {
+    SampleRow {
+        sensor: "temp".into(),
+        unit: "degC".into(),
+        t,
+        value: Some(1.0),
+    }
+}
+
+/// The one reply that is there after the step.
+fn reply(answer: &Receiver<HistoryReply>) -> HistoryReply {
+    answer.try_recv().expect("a reply")
+}
+
+#[test]
+fn service_records_as_the_writer_does() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = rig(&path);
+    let mut writer = HistoryWriter::new(HistoryDb::open_in_memory().unwrap());
+    for t in T0..T0 + 130 {
+        rig.service.step(StepInput::Event(&event(t)), t);
+        writer.record(t, "temp", "", Some((t % 7) as f64));
+        writer.record(t, "dead", "", None);
+        writer.record(t, "pump", "%", Some(60.0));
+        writer.tick(t).unwrap();
+    }
+    let db = reader(&path);
+    for id in ["temp", "dead", "pump"] {
+        let samples = db.samples(id, 0, i64::MAX).unwrap();
+        assert_eq!(samples.len(), 121, "{id}");
+        assert_eq!(samples, writer.db().samples(id, 0, i64::MAX).unwrap());
+        let minutes = db.minutes(id, 0, i64::MAX).unwrap();
+        assert_eq!(minutes.len(), 2, "{id}");
+        assert_eq!(minutes, writer.db().minutes(id, 0, i64::MAX).unwrap());
+    }
+}
+
+#[test]
+fn period_request_writes_the_key_and_prunes_in_the_next_step() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let now = T0 + 10 * DAY;
+    HistoryDb::open(&path)
+        .unwrap()
+        .write_batch(&[sample(now - 3 * DAY), sample(now - DAY)], &[])
+        .unwrap();
+    let mut rig = rig(&path);
+    let answer = rig.handle.send(
+        HistoryRequest::SetSamplePeriod(SamplePeriod::TwoDays),
+        rig.handle.begin(),
+    );
+    assert_eq!(reader(&path).count("samples").unwrap(), 2);
+    rig.service.step(StepInput::NoEvent, now);
+    assert_eq!(
+        reply(&answer),
+        Ok(Done {
+            samples: 1,
+            ..Done::default()
+        })
+    );
+    let answer = rig.handle.send(
+        HistoryRequest::SetMinutePeriod(MinutePeriod::FiveYears),
+        rig.handle.begin(),
+    );
+    rig.service.step(StepInput::NoEvent, now + 1);
+    assert_eq!(reply(&answer), Ok(Done::default()));
+    let db = reader(&path);
+    assert_eq!(db.count("samples").unwrap(), 1);
+    assert_eq!(db.sample_period().unwrap(), Some(SamplePeriod::TwoDays));
+    assert_eq!(db.minute_period().unwrap(), Some(MinutePeriod::FiveYears));
+}
+
+#[test]
+fn reply_reaches_the_sender() {
+    let dir = Dir::new();
+    let mut rig = rig(&dir.database());
+    let first = rig.handle.send(
+        HistoryRequest::SetSamplePeriod(SamplePeriod::Week),
+        rig.handle.begin(),
+    );
+    let second = rig
+        .handle
+        .clone()
+        .send(HistoryRequest::SetMinutePeriod(MinutePeriod::Month), None);
+    assert!(first.try_recv().is_err(), "no reply before the step");
+    assert!(rig.handle.busy());
+    rig.service.step(StepInput::NoEvent, T0);
+    assert_eq!(reply(&first), Ok(Done::default()));
+    assert_eq!(reply(&second), Ok(Done::default()));
+    assert!(!rig.handle.busy(), "the reply ends the operation");
+}
+
+#[test]
+fn send_without_a_service_thread_gives_an_error() {
+    let (handle, requests) = HistoryHandle::channel();
+    drop(requests);
+    let answer = handle.send(
+        HistoryRequest::SetSamplePeriod(SamplePeriod::Day),
+        handle.begin(),
+    );
+    let text = reply(&answer).unwrap_err();
+    assert!(!text.is_empty());
+    assert!(!handle.busy());
+}
+
+#[test]
+fn second_guard_is_refused_while_one_exists() {
+    let (handle, _requests) = HistoryHandle::channel();
+    assert!(!handle.busy());
+    let guard = handle.begin();
+    assert!(guard.is_some());
+    assert!(handle.clone().begin().is_none());
+    assert!(
+        handle.busy(),
+        "the refused start does not end the operation"
+    );
+    drop(guard);
+}
+
+#[test]
+fn dropped_guard_frees_the_operation() {
+    let (handle, _requests) = HistoryHandle::channel();
+    drop(handle.begin());
+    assert!(!handle.busy());
+    assert!(handle.begin().is_some());
+}

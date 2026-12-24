@@ -174,6 +174,7 @@ pub fn open_store(
         language,
         settings: Default::default(),
         dashboards,
+        history: None,
     };
     let model = cx.update(|cx| app::init(cx, StartMode::Background, backend));
     cx.run_until_parked();

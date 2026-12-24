@@ -120,6 +120,7 @@ fn backend(
         inbox,
         client,
         graphs,
+        history: None,
         runtime: runtime.handle().clone(),
         language: nicecooling::i18n::Language::English,
         settings: Default::default(),

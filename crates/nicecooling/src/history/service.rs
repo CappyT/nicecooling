@@ -1,0 +1,99 @@
+//! The work of the history service thread: record the sensor events and answer the requests of the
+//! app window. The caller gives the events and the clock, so a test needs no thread.
+
+use std::sync::{Arc, Mutex};
+
+use super::prefs::HistoryPrefs;
+use super::request::{Done, HistoryReply, HistoryRequest, HistoryRequests};
+use super::{HistoryDb, HistoryWriter, OpenError};
+use crate::model::{AppState, DaemonEvent, FLAG_NO_VALUE};
+
+pub enum StepInput<'a> {
+    Event(&'a DaemonEvent),
+    /// A wait of 1 s ended with no event.
+    NoEvent,
+}
+
+pub struct HistoryService {
+    /// The text of the error when the database did not open.
+    writer: Result<HistoryWriter, String>,
+    prefs: Arc<Mutex<HistoryPrefs>>,
+    requests: HistoryRequests,
+    state: AppState,
+}
+
+impl HistoryService {
+    pub fn new(
+        open: Result<HistoryDb, OpenError>,
+        prefs: Arc<Mutex<HistoryPrefs>>,
+        requests: HistoryRequests,
+    ) -> Self {
+        Self {
+            writer: open
+                .map(HistoryWriter::new)
+                .map_err(|error| error.to_string()),
+            prefs,
+            requests,
+            state: AppState::default(),
+        }
+    }
+
+    /// Record the event, answer the waiting requests, and write what is due. `clock_s` is the
+    /// clock in Unix seconds.
+    pub fn step(&mut self, input: StepInput<'_>, clock_s: i64) {
+        if let StepInput::Event(event) = input {
+            self.state.apply(event);
+            self.record(event);
+        }
+        while let Some(message) = self.requests.next() {
+            let reply = self.answer(message.request, clock_s);
+            // The guard goes first: the window reads the state of the operation at the reply.
+            drop(message.guard);
+            let _ = message.reply.send(reply);
+        }
+        if let Ok(writer) = &mut self.writer
+            && let Err(error) = writer.tick(clock_s)
+        {
+            eprintln!("nicecooling: history write: {error}");
+        }
+    }
+
+    fn record(&mut self, event: &DaemonEvent) {
+        let (Ok(writer), DaemonEvent::Sensors(sample)) = (&mut self.writer, event) else {
+            return;
+        };
+        let t = (sample.time_us / 1_000_000) as i64;
+        for (id, value, flags) in &sample.sensors {
+            let unit = self
+                .state
+                .snapshot
+                .sensors
+                .get(id)
+                .map_or("", |s| s.unit.as_str());
+            writer.record(t, id, unit, (flags & FLAG_NO_VALUE == 0).then_some(*value));
+        }
+        for (id, duty, _, _, flags) in &sample.channels {
+            writer.record(t, id, "%", (flags & FLAG_NO_VALUE == 0).then_some(*duty));
+        }
+    }
+
+    fn answer(&mut self, request: HistoryRequest, now: i64) -> HistoryReply {
+        let writer = self.writer.as_mut().map_err(|error| error.clone())?;
+        match request {
+            HistoryRequest::SetSamplePeriod(period) => writer
+                .db()
+                .set_sample_period(period)
+                .and_then(|()| writer.prune_now(now)),
+            HistoryRequest::SetMinutePeriod(period) => writer
+                .db()
+                .set_minute_period(period)
+                .and_then(|()| writer.prune_now(now)),
+        }
+        .map(|(samples, minutes)| Done {
+            samples: samples as u64,
+            minutes: minutes as u64,
+            ..Done::default()
+        })
+        .map_err(|error| error.to_string())
+    }
+}

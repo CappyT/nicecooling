@@ -26,6 +26,7 @@ fn draw_editor(cx: &mut TestAppContext, graph: Graph) {
         inbox,
         client: None,
         graphs: None,
+        history: None,
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),

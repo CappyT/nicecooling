@@ -145,6 +145,7 @@ fn start(cx: &mut TestAppContext, kind: &Kind) -> Rig {
         commands,
         inbox,
         client: Some(client),
+        history: None,
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),

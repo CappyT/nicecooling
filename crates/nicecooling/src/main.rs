@@ -3,6 +3,7 @@ use nicecooling::app_settings::SettingsStore;
 use nicecooling::daemon_client::DaemonClient;
 use nicecooling::graphs::secrets::Secrets;
 use nicecooling::graphs::store::GraphPaths;
+use nicecooling::history::request::HistoryHandle;
 use nicecooling::instance::{self, Claim};
 use nicecooling::mqtt::client::MqttConfig;
 use nicecooling::mqtt::settings::hostname;
@@ -73,7 +74,13 @@ fn main() {
         locale,
         settings.notify_prefs.clone(),
     );
-    services::spawn_history(events_tx.subscribe(), services::history_path());
+    let (history, history_requests) = HistoryHandle::channel();
+    services::spawn_history(
+        events_tx.subscribe(),
+        services::history_path(),
+        settings.history_prefs.clone(),
+        history_requests,
+    );
     // MQTT stays off while the host is empty. The app model holds the client, so the Settings screen
     // can show its state and give it a new config. The Graph service takes the channels of the MQTT
     // message response.
@@ -113,6 +120,7 @@ fn main() {
         inbox,
         client,
         graphs: Some(graphs),
+        history: Some(history),
         runtime: runtime.handle().clone(),
         language,
         settings,

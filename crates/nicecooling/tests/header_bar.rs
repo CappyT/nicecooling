@@ -29,6 +29,7 @@ fn start(cx: &mut TestAppContext) -> (gpui::Entity<AppModel>, Rig, VisualTestCon
         inbox,
         client: None,
         graphs: None,
+        history: None,
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),

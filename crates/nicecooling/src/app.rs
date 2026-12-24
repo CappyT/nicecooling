@@ -13,6 +13,7 @@ use crate::daemon_client::DaemonClient;
 use crate::dashboards::store::DashboardStore;
 use crate::graphs::channel::{GraphChannel, QUIT_WAIT};
 use crate::graphs::view::{Countdown, GraphView, SharedView, lock_view};
+use crate::history::request::HistoryHandle;
 use crate::i18n::{Language, Locale};
 use crate::model::{AppState, DaemonEvent, Link, Severity};
 use crate::mqtt::client::{MqttHandle, MqttStatus};
@@ -51,6 +52,8 @@ pub struct Backend {
     pub client: Option<DaemonClient>,
     /// The Graph service. `None` in a test that runs without it.
     pub graphs: Option<GraphChannel>,
+    /// The requests to the history service thread. `None` in a test that runs without it.
+    pub history: Option<HistoryHandle>,
     pub runtime: tokio::runtime::Handle,
     pub language: Language,
     /// The app settings. A test passes `SettingsStore::default()`: it writes no file.
@@ -71,6 +74,8 @@ pub struct AppModel {
     pub down_since_us: Option<u64>,
     /// The history database that the History screen reads.
     pub history_path: Option<std::path::PathBuf>,
+    /// The requests to the history service thread, the only writer of that database.
+    pub history: Option<HistoryHandle>,
     pub settings: SettingsStore,
     pub dashboards: DashboardStore,
     /// What the Graph service shows. `None` in a test that runs without the service.
@@ -111,6 +116,7 @@ impl AppModel {
             feedback: Feedback::default(),
             down_since_us: None,
             history_path: Some(crate::services::history_path()),
+            history: None,
             settings: SettingsStore::default(),
             dashboards: DashboardStore::default(),
             graph_view: None,
@@ -278,6 +284,7 @@ pub fn init(cx: &mut App, mode: StartMode, backend: Backend) -> Entity<AppModel>
         mut inbox,
         client,
         graphs,
+        history,
         runtime,
         language,
         settings,
@@ -296,6 +303,7 @@ pub fn init(cx: &mut App, mode: StartMode, backend: Backend) -> Entity<AppModel>
         app.settings = settings;
         app.dashboards = dashboards;
         app.graph_view = graph_view;
+        app.history = history;
         app
     });
 

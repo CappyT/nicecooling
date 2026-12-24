@@ -1,0 +1,101 @@
+//! The requests of the app window to the history service thread, the only writer of `history.db`.
+//! One request gets one reply.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+
+use super::prefs::{MinutePeriod, SamplePeriod};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum HistoryRequest {
+    /// Write the period, then prune with it.
+    SetSamplePeriod(SamplePeriod),
+    SetMinutePeriod(MinutePeriod),
+}
+
+/// The rows that a request removed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Done {
+    pub samples: u64,
+    pub minutes: u64,
+    pub notes: u64,
+    /// Why the file kept its size after the delete.
+    pub not_compacted: Option<String>,
+}
+
+pub type HistoryReply = Result<Done, String>;
+
+/// The one history operation that runs. The drop of the guard ends it.
+#[derive(Debug)]
+pub struct OperationGuard(Arc<AtomicBool>);
+
+impl Drop for OperationGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+pub(super) struct Message {
+    pub request: HistoryRequest,
+    pub guard: Option<OperationGuard>,
+    pub reply: Sender<HistoryReply>,
+}
+
+/// The receiving end, for the service thread.
+pub struct HistoryRequests(Receiver<Message>);
+
+impl HistoryRequests {
+    pub(super) fn next(&self) -> Option<Message> {
+        self.0.try_recv().ok()
+    }
+}
+
+/// The sending end, for the app window.
+#[derive(Clone)]
+pub struct HistoryHandle {
+    requests: Sender<Message>,
+    busy: Arc<AtomicBool>,
+}
+
+impl HistoryHandle {
+    pub fn channel() -> (Self, HistoryRequests) {
+        let (requests, inbox) = mpsc::channel();
+        let handle = Self {
+            requests,
+            busy: Arc::new(AtomicBool::new(false)),
+        };
+        (handle, HistoryRequests(inbox))
+    }
+
+    /// Start a history operation. `None` while another one runs.
+    pub fn begin(&self) -> Option<OperationGuard> {
+        let free = !self.busy.swap(true, Ordering::AcqRel);
+        free.then(|| OperationGuard(self.busy.clone()))
+    }
+
+    pub fn busy(&self) -> bool {
+        self.busy.load(Ordering::Acquire)
+    }
+
+    /// Send a request. The service thread drops `guard` before it replies.
+    pub fn send(
+        &self,
+        request: HistoryRequest,
+        guard: Option<OperationGuard>,
+    ) -> Receiver<HistoryReply> {
+        let (reply, answer) = mpsc::channel();
+        let message = Message {
+            request,
+            guard,
+            reply,
+        };
+        if let Err(mpsc::SendError(message)) = self.requests.send(message) {
+            drop(message.guard);
+            let _ = message
+                .reply
+                .send(Err("the history service does not run".to_owned()));
+        }
+        answer
+    }
+}

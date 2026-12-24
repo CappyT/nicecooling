@@ -24,6 +24,7 @@ fn quit_of_the_tray_asks_first_with_a_draft(cx: &mut TestAppContext) {
         inbox,
         client: None,
         graphs: None,
+        history: None,
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),

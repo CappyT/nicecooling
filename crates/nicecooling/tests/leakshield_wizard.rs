@@ -1353,6 +1353,7 @@ mod layout {
             inbox,
             client: None,
             graphs: None,
+            history: None,
             runtime: runtime.handle().clone(),
             language,
             settings: Default::default(),

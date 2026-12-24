@@ -4,6 +4,8 @@ pub mod db;
 pub mod prefs;
 pub mod prune;
 pub mod query;
+pub mod request;
+pub mod service;
 pub mod writer;
 
 pub use db::{HistoryDb, MinuteRow, OpenError, SampleRow};

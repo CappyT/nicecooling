@@ -87,6 +87,7 @@ fn rig(cx: &mut TestAppContext, rows: Vec<GraphRow>) -> Rig {
         inbox,
         client: None,
         graphs: None,
+        history: None,
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),

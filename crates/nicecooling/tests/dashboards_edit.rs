@@ -379,6 +379,7 @@ fn quit_without_done_keeps_three_moves(cx: &mut TestAppContext) {
         language: Default::default(),
         settings: Default::default(),
         dashboards: DashboardStore::at(path.clone()),
+        history: None,
     };
     let model = cx.update(|cx| app::init(cx, StartMode::Background, backend));
     cx.run_until_parked();

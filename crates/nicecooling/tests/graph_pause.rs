@@ -544,6 +544,7 @@ fn start_window(cx: &mut TestAppContext, view: SharedView) -> Window {
         inbox,
         client: None,
         graphs: Some(channel.with_view(view.clone())),
+        history: None,
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),

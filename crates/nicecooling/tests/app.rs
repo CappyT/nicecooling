@@ -32,6 +32,7 @@ fn backend_in(language: Language) -> (Backend, Rig) {
         inbox,
         client: None,
         graphs: None,
+        history: None,
         runtime: runtime.handle().clone(),
         language,
         settings: Default::default(),

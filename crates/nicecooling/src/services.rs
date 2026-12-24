@@ -27,9 +27,12 @@ use crate::graphs::session::AlwaysActive;
 use crate::graphs::store::{GraphPaths, GraphStore};
 use crate::graphs::values::{ActiveSession, DaemonCalls, DaemonLink, LogindSession};
 use crate::graphs::view::{SharedView, lock_view};
-use crate::history::{HistoryDb, HistoryWriter};
+use crate::history::HistoryDb;
+use crate::history::prefs::HistoryPrefs;
+use crate::history::request::HistoryRequests;
+use crate::history::service::{HistoryService, StepInput};
 use crate::i18n::Locale;
-use crate::model::{AppState, DaemonEvent, FLAG_NO_VALUE};
+use crate::model::{AppState, DaemonEvent};
 use crate::mqtt::client::{MqttConfig, MqttHandle, ResponseEnd};
 use crate::mqtt::publish::{Publisher, ResponseDone, ResponseSender};
 use crate::notify::{Notifier, NotifyPrefs, Plan, plan};
@@ -173,45 +176,36 @@ pub fn spawn_notifications(
     });
 }
 
-/// The history store: one transaction every 10 s.
-pub fn spawn_history(mut events: broadcast::Receiver<DaemonEvent>, path: PathBuf) {
+/// The history store. A database that does not open records nothing, and the thread answers each
+/// request with the error.
+pub fn spawn_history(
+    mut events: broadcast::Receiver<DaemonEvent>,
+    path: PathBuf,
+    prefs: Arc<Mutex<HistoryPrefs>>,
+    requests: HistoryRequests,
+) {
     thread::spawn(move || {
-        let db = match HistoryDb::open(&path) {
-            Ok(db) => db,
-            Err(error) => {
-                eprintln!("nicecooling: history database {}: {error}", path.display());
-                return;
-            }
-        };
+        let open = HistoryDb::open(&path);
+        if let Err(error) = &open {
+            eprintln!("nicecooling: history database {}: {error}", path.display());
+        }
         let runtime = small_runtime();
-        let mut writer = HistoryWriter::new(db);
-        let mut state = AppState::default();
+        let mut service = HistoryService::new(open, prefs, requests);
         while let Ok(event) = next_event(&runtime, &mut events) {
-            if let Some(event) = event {
-                state.apply(&event);
-                if let DaemonEvent::Sensors(sample) = &event {
-                    let t = (sample.time_us / 1_000_000) as i64;
-                    for (id, value, flags) in &sample.sensors {
-                        let unit = state
-                            .snapshot
-                            .sensors
-                            .get(id)
-                            .map_or("", |s| s.unit.as_str());
-                        writer.record(t, id, unit, (flags & FLAG_NO_VALUE == 0).then_some(*value));
-                    }
-                    for (id, duty, _, _, flags) in &sample.channels {
-                        writer.record(t, id, "%", (flags & FLAG_NO_VALUE == 0).then_some(*duty));
-                    }
-                }
-            }
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs() as i64);
-            if let Err(error) = writer.tick(now) {
-                eprintln!("nicecooling: history write: {error}");
-            }
+            let input = match &event {
+                Some(event) => StepInput::Event(event),
+                None => StepInput::NoEvent,
+            };
+            service.step(input, unix_s());
         }
     });
+}
+
+/// The clock, in Unix seconds.
+fn unix_s() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// SIGTERM, the end of the session, ends the app as "Quit" does, and asks nothing: it sends

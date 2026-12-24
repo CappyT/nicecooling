@@ -30,6 +30,7 @@ fn click_bubble(cx: &mut TestAppContext, page: Page, width: f32, tag: &str) -> P
         inbox,
         client: None,
         graphs: None,
+        history: None,
         runtime: runtime.handle().clone(),
         language: Language::English,
         settings: Default::default(),

@@ -23,6 +23,7 @@ fn check(cx: &mut TestAppContext, language: Language, poweroff: bool) {
         inbox,
         client: None,
         graphs: None,
+        history: None,
         runtime: runtime.handle().clone(),
         language,
         settings: Default::default(),

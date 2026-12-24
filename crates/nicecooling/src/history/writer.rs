@@ -94,10 +94,16 @@ impl HistoryWriter {
             .last_prune
             .is_none_or(|last| now - last >= PRUNE_INTERVAL_S);
         if prune_due {
-            prune(&mut self.db, now)?;
-            self.last_prune = Some(now);
+            self.prune_now(now)?;
         }
         Ok(())
+    }
+
+    /// Prune at once. Returns the number of deleted rows of each table.
+    pub fn prune_now(&mut self, now: i64) -> rusqlite::Result<(usize, usize)> {
+        let removed = prune(&mut self.db, now)?;
+        self.last_prune = Some(now);
+        Ok(removed)
     }
 
     fn flush(&mut self, now: i64) -> rusqlite::Result<()> {
