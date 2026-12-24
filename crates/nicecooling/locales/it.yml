@@ -686,6 +686,16 @@ history:
     maximum: Massimo
     not_below: Il minimo deve essere sotto il massimo.
     not_a_number: Inserisci un numero da -1 000 000 a 1 000 000.
+  notes:
+    title: Note
+    add_here: Aggiungi una nota qui
+    add: Aggiungi nota
+    edit: Modifica nota
+    text: Testo
+    delete_note: Elimina la nota
+    show: Mostra
+    too_many: Esistono 500 Note. Elimina una Nota per aggiungerne una nuova.
+    empty: Nessuna Nota. Fai un clic secondario nel grafico per aggiungerne una.
 profiles:
   list:
     title: Profili

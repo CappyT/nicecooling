@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_component::{Disableable as _, h_flex, v_flex};
 
-use crate::icons::NcIcon;
+use crate::icons::{NcIcon, icon};
 use crate::screen_view::{Drag, ScreenView};
 use crate::screens::controls::{HISTORY_PICKER, act};
 use crate::screens::format::clock;
@@ -18,10 +18,11 @@ use crate::screens::history::{
     series_color,
 };
 use crate::screens::history_layout::{Ink, Shape, labels, layout};
-use crate::screens::history_tools::view_menu;
+use crate::screens::history_tools::{NoteMenu, NoteUi, note_tooltip, view_menu};
+use crate::screens::leakshield::charts::row_center;
 use crate::screens::sensors_view::PickRow;
 use crate::screens::ui::{
-    TagKind, caption, card, heading, notice_row, page, seg, seg_item, select_trigger,
+    TagKind, Tip as _, caption, card, heading, notice_row, page, seg, seg_item, select_trigger,
     severity_icon, tag, with_popover,
 };
 use crate::tokens::Palette;
@@ -346,11 +347,14 @@ impl ScreenView {
         };
         let cell = self.plot_bounds.clone();
         let first_chart = index == 0;
+        let area_top = std::rc::Rc::new(std::cell::Cell::new(px(0.)));
 
         let paint = canvas(
             {
                 let cell = cell.clone();
+                let area_top = area_top.clone();
                 move |bounds: Bounds<Pixels>, _, _| {
+                    area_top.set(bounds.origin.y);
                     if first_chart {
                         cell.set(bounds);
                     }
@@ -518,6 +522,23 @@ impl ScreenView {
                     });
                 }
             })
+            .on_mouse_down(MouseButton::Right, {
+                let view = view.clone();
+                move |event: &MouseDownEvent, _, cx| {
+                    let position = event.position;
+                    view.update(cx, |this, cx| {
+                        let bounds = this.plot_bounds.get();
+                        let x = (f32::from(position.x - bounds.origin.x)
+                            / f32::from(bounds.size.width).max(1.0))
+                        .clamp(0.0, 1.0);
+                        let y = f32::from(position.y - area_top.get());
+                        this.close_popovers();
+                        this.tools.note_menu =
+                            Some(NoteMenu::new((window_from, window_to), index, x, y));
+                        cx.notify();
+                    });
+                }
+            })
             .on_mouse_up(MouseButton::Left, {
                 let view = view.clone();
                 move |event: &MouseUpEvent, _, cx| {
@@ -556,7 +577,52 @@ impl ScreenView {
                 }
             });
         }
-        frame.child(area).into_any_element()
+        // The icon of a Note is over the plot: a click on it opens the Note.
+        let mut icons = div()
+            .absolute()
+            .left(px(LEFT))
+            .right(px(RIGHT))
+            .bottom(px(BOTTOM))
+            .h(px(20.));
+        for (note, x) in model.notes.iter().zip(&labels.notes) {
+            let (view, edit) = (view.clone(), NoteUi::edit(note));
+            let name = format!("note-{index}-{}", note.id);
+            icons = icons.child(
+                div()
+                    .id(SharedString::from(name.clone()))
+                    .debug_selector(move || name)
+                    .absolute()
+                    .left(gpui::relative(*x))
+                    .ml(px(-10.))
+                    .size(px(20.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .bg(p.card)
+                    .cursor_pointer()
+                    .occlude()
+                    .tip(note_tooltip(note))
+                    .on_click(move |_, _, cx| {
+                        view.update(cx, |this, cx| this.open_note(edit.clone(), cx));
+                    })
+                    .child(icon(NcIcon::Pencil, p.fg_dim)),
+            );
+        }
+        let menu = self.note_menu(index, p, cx);
+        frame
+            .child(area)
+            .child(icons)
+            .child(
+                div()
+                    .absolute()
+                    .left(px(LEFT))
+                    .right(px(RIGHT))
+                    .top(px(TOP))
+                    .h(px(0.))
+                    .children(menu),
+            )
+            .into_any_element()
     }
 
     fn history_pointer(
@@ -620,6 +686,7 @@ impl ScreenView {
             "-" => self.history.zoom_around(now, (from + to) / 2, 1.25),
             "home" => self.history.cursor = Some(from),
             "end" => self.history.go_now(),
+            "n" if !event.keystroke.modifiers.modified() => self.add_note_at_cursor(cx),
             _ => return,
         }
         cx.notify();
@@ -633,6 +700,7 @@ fn paint_shape(window: &mut Window, bounds: Bounds<Pixels>, shape: &Shape, p: &P
         Ink::Axis => p.border_strong,
         Ink::Alarm => p.alarm,
         Ink::Warning => p.warning,
+        Ink::Note => p.fg_dim,
         Ink::Series(color) => series_color(color, p),
     };
     let place = |points: &[(f32, f32)]| -> Vec<_> {
@@ -642,6 +710,18 @@ fn paint_shape(window: &mut Window, bounds: Bounds<Pixels>, shape: &Shape, p: &P
             .collect()
     };
     match shape {
+        // Between two columns of device pixels the renderer drops dashes.
+        Shape::Line {
+            points,
+            width,
+            ink: ink @ Ink::Note,
+            dash,
+        } => {
+            let origin = f32::from(bounds.origin.x);
+            let snap = |x: f32| row_center(origin + x, window.scale_factor()) - origin;
+            let line: Vec<_> = points.iter().map(|(x, y)| (snap(*x), *y)).collect();
+            polyline(window, &place(&line), *width, color(*ink), *dash);
+        }
         Shape::Line {
             points,
             width,

@@ -8,6 +8,7 @@ use std::sync::mpsc::Receiver;
 use crate::history::csv::Column;
 use crate::history::delete::{HistoryRange, RangeCount};
 use crate::history::export::{ExportError, Outcome, Plan, Request, plan_with};
+use crate::history::notes::{MAX_NOTES, Note, note_text};
 use crate::history::query::Resolution;
 use crate::history::request::{HistoryHandle, HistoryReply, HistoryRequest};
 use crate::history::views::{
@@ -30,6 +31,13 @@ pub struct ToolsUi {
     /// The style popover of a legend row.
     pub style: Option<StyleUi>,
     pub axes: Option<AxesUi>,
+    /// Every Note, the newest first, from the last read of the database.
+    pub notes: Vec<Note>,
+    /// The dialog "Notes" is open.
+    pub notes_open: bool,
+    pub note: Option<NoteUi>,
+    /// The menu of a secondary click in the chart.
+    pub note_menu: Option<NoteMenu>,
     pub menu_open: bool,
     pub export: Option<ExportUi>,
     pub delete: Option<DeleteUi>,
@@ -216,6 +224,164 @@ pub fn confirm_view_dialog(
     }
     tools.view_dialog = None;
     Ok(())
+}
+
+/// The menu of a secondary click in a chart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoteMenu {
+    /// The time under the pointer, in Unix seconds.
+    pub t: i64,
+    /// The place of the pointer: the number of the chart, the fraction of the width of its plot
+    /// and the px from its upper edge.
+    pub chart: usize,
+    pub x: f32,
+    pub y: f32,
+}
+
+impl NoteMenu {
+    pub fn new(window: (i64, i64), chart: usize, x: f32, y: f32) -> Self {
+        let span = (window.1 - window.0) as f64;
+        Self {
+            t: window.0 + (span * f64::from(x)).round() as i64,
+            chart,
+            x,
+            y,
+        }
+    }
+}
+
+/// Why no Note can be added, changed or deleted now.
+fn notes_blocked(open: bool, busy: bool) -> Option<&'static str> {
+    if !open {
+        Some("history.not_open")
+    } else {
+        busy.then_some("history.busy")
+    }
+}
+
+/// "Add note here", with the reason why it is off. `count` is the number of all Notes.
+pub fn add_note_entry(
+    locale: Locale,
+    count: usize,
+    open: bool,
+    busy: bool,
+) -> (String, Option<String>) {
+    let full = (count >= MAX_NOTES).then_some("history.notes.too_many");
+    let reason = notes_blocked(open, busy).or(full);
+    (
+        locale.tr("history.notes.add_here"),
+        reason.map(|key| locale.tr(key)),
+    )
+}
+
+/// The open dialog "Add note" or "Edit note".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoteUi {
+    /// `None` for a new Note.
+    pub id: Option<i64>,
+    pub t: i64,
+    pub text: String,
+}
+
+impl NoteUi {
+    pub fn new(t: i64) -> Self {
+        Self {
+            id: None,
+            t,
+            text: String::new(),
+        }
+    }
+
+    pub fn edit(note: &Note) -> Self {
+        Self {
+            id: Some(note.id),
+            t: note.t,
+            text: note.text.clone(),
+        }
+    }
+
+    /// The button "Save". `None` for an empty text.
+    pub fn save(&self) -> Option<HistoryRequest> {
+        let text = note_text(&self.text)?;
+        Some(match self.id {
+            Some(id) => HistoryRequest::EditNote { id, text },
+            None => HistoryRequest::AddNote { t: self.t, text },
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NoteDialog {
+    pub title: String,
+    pub time: String,
+    pub label: String,
+    pub text: String,
+    /// "A history operation is running."
+    pub reason: Option<String>,
+    /// "Delete note", for a Note that exists.
+    pub delete: Option<String>,
+    pub delete_enabled: bool,
+    pub cancel: String,
+    pub save: String,
+    pub save_enabled: bool,
+}
+
+fn note_time(t: i64) -> String {
+    date_time_seconds(t.max(0) as u64 * 1_000_000)
+}
+
+pub fn note_dialog(locale: Locale, note: &NoteUi, busy: bool) -> NoteDialog {
+    NoteDialog {
+        title: locale.tr(if note.id.is_some() {
+            "history.notes.edit"
+        } else {
+            "history.notes.add"
+        }),
+        time: note_time(note.t),
+        label: locale.tr("history.notes.text"),
+        text: note.text.clone(),
+        reason: busy.then(|| locale.tr("history.busy")),
+        delete: note.id.map(|_| locale.tr("history.notes.delete_note")),
+        delete_enabled: !busy,
+        cancel: locale.tr("history.cancel"),
+        save: locale.tr("history.save"),
+        save_enabled: !busy && note.save().is_some(),
+    }
+}
+
+/// The tooltip of the icon of a Note.
+pub fn note_tooltip(note: &Note) -> String {
+    format!("{}\n{}", note.text, note_time(note.t))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NotesDialog {
+    pub title: String,
+    /// The Note and its time, the newest first.
+    pub rows: Vec<(Note, String)>,
+    pub empty: Option<String>,
+    /// "A history operation is running."
+    pub reason: Option<String>,
+    pub show: String,
+    pub delete: String,
+    pub delete_enabled: bool,
+    pub close: String,
+}
+
+pub fn notes_dialog(locale: Locale, notes: &[Note], busy: bool) -> NotesDialog {
+    NotesDialog {
+        title: locale.tr("history.notes.title"),
+        rows: notes
+            .iter()
+            .map(|note| (note.clone(), note_time(note.t)))
+            .collect(),
+        empty: notes.is_empty().then(|| locale.tr("history.notes.empty")),
+        reason: busy.then(|| locale.tr("history.busy")),
+        show: locale.tr("history.notes.show"),
+        delete: locale.tr("history.delete.delete"),
+        delete_enabled: !busy,
+        close: locale.tr("history.close"),
+    }
 }
 
 /// The open style popover: its Series and the text of the custom color.
@@ -444,6 +610,7 @@ pub fn axes_dialog(locale: Locale, axes: &AxesUi, ui: &HistoryUi) -> AxesDialog 
 /// A command of the menu "Chart".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChartCommand {
+    Notes,
     AxisLimits,
     Export,
     Delete,
@@ -496,6 +663,11 @@ pub fn chart_menu(locale: Locale, ui: &HistoryUi, open: bool, busy: bool) -> Vec
     };
     let export = blocked.or((!shown).then_some("history.select_to_export"));
     [
+        (
+            ChartCommand::Notes,
+            "history.notes.title",
+            (!open).then_some("history.not_open"),
+        ),
         (ChartCommand::AxisLimits, "history.axes.title", None),
         (ChartCommand::Export, "history.export.title", export),
         (ChartCommand::Delete, "history.delete.title", blocked),

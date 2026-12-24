@@ -14,6 +14,7 @@ const BAND_OPACITY: f32 = 0.2;
 const FILL_OPACITY: f32 = 0.1;
 /// The dash and the gap of the Series from the seventh position on.
 const SERIES_DASH: (f32, f32) = (6.0, 4.0);
+const NOTE_DASH: (f32, f32) = (4.0, 4.0);
 
 /// What a shape shows. The output gives it the color of its theme.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +23,7 @@ pub enum Ink {
     Axis,
     Alarm,
     Warning,
+    Note,
     Series(SeriesColor),
 }
 
@@ -60,6 +62,8 @@ pub struct Labels {
     pub times: Vec<(f32, i64)>,
     /// The x of each marker of the model.
     pub markers: Vec<f32>,
+    /// The x of each Note of the model. Its icon is at the lower end of the plot.
+    pub notes: Vec<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -225,6 +229,7 @@ pub fn labels(model: &HistoryModel, chart: &ChartModel, size: (f32, f32)) -> Lab
             .map(|step| (size.0 * step as f32 / 4.0, from + (to - from) * step / 4))
             .collect(),
         markers: model.markers.iter().map(|m| scale.x(m.t)).collect(),
+        notes: model.notes.iter().map(|n| scale.x(n.t)).collect(),
     }
 }
 
@@ -259,6 +264,15 @@ pub fn layout(model: &HistoryModel, chart: &ChartModel, size: (f32, f32)) -> Cha
             Severity::Warning => Ink::Warning,
         };
         line([(x, 0.0), (x, height)], 1.5, ink)
+    }));
+    shapes.extend(model.notes.iter().map(|note| {
+        let x = scale.x(note.t);
+        Shape::Line {
+            points: vec![(x, 0.0), (x, height)],
+            width: 1.0,
+            ink: Ink::Note,
+            dash: Some(NOTE_DASH),
+        }
     }));
     for series in chart.series.iter().filter_map(|i| model.series.get(*i)) {
         if !series.hidden

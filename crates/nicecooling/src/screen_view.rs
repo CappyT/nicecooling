@@ -21,6 +21,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::app::{AppModel, now_us};
 use crate::command::Command;
 use crate::dashboards::chart::{ChartEntry, ChartKey};
+use crate::history::notes::{all_notes, notes_between};
 use crate::history::query::{load_series, window_kind};
 use crate::history::request::{HistoryReply, NOT_RUNNING};
 use crate::history::views::ViewStore;
@@ -73,6 +74,8 @@ pub enum InputKey {
     ResponseDelay(String),
     /// An input of the Leakshield page. The first part of the key names the control.
     Ls(String),
+    /// The text of a Note.
+    NoteText,
     /// The custom color of the style popover.
     SeriesColor,
     /// A limit of the dialog "Axis limits", by unit.
@@ -98,6 +101,8 @@ type HistoryKey = (Vec<String>, crate::screens::history::Range, i64, i64);
 pub struct HistoryCache {
     key: HistoryKey,
     loaded_at: i64,
+    /// The database changed after the read. The data show until the next read ends.
+    stale: bool,
     data: ChartData,
 }
 
@@ -378,6 +383,13 @@ impl ScreenView {
         &mut self.tools
     }
 
+    /// Give the keys to the chart, as a press in it does.
+    pub fn focus_chart(&self, window: &mut Window, cx: &mut App) {
+        if let Some(focus) = &self.chart_focus {
+            window.focus(focus, cx);
+        }
+    }
+
     /// The messages that wait for the next frame.
     pub fn notices(&self) -> &[Notice] {
         &self.notices
@@ -577,6 +589,7 @@ impl ScreenView {
         );
         if let Some(cache) = &self.history_cache
             && cache.key == key
+            && !cache.stale
             && (!live || now - cache.loaded_at < 2)
         {
             return cache.data.clone();
@@ -591,13 +604,14 @@ impl ScreenView {
             let shown = path.clone();
             let task = cx.background_executor().spawn(async move {
                 let Some(db) = HistoryDb::open_reader(&shown)? else {
-                    return Ok(Vec::new());
+                    return Ok(Default::default());
                 };
                 let kind = window_kind(&db, &selected, from, to)?;
                 selected
                     .iter()
                     .map(|id| load_series(&db, id, from, to, kind))
                     .collect::<Result<Vec<_>, _>>()
+                    .and_then(|series| Ok((series, notes_between(&db, from, to)?, all_notes(&db)?)))
                     .map_err(OpenError::from)
             });
             let started = key.clone();
@@ -612,8 +626,13 @@ impl ScreenView {
                     this.history_cache = Some(HistoryCache {
                         key: started,
                         loaded_at: now,
+                        stale: false,
                         data: match result {
-                            Ok(series) => ChartData::Loaded(series),
+                            Ok((series, window_notes, notes)) => {
+                                this.history.notes = window_notes;
+                                this.tools.notes = notes;
+                                ChartData::Loaded(series)
+                            }
                             Err(OpenError::Newer { .. }) => ChartData::Newer {
                                 path: path.display().to_string(),
                             },
@@ -686,7 +705,9 @@ impl ScreenView {
 
     /// A history operation ended: read the store again.
     pub(crate) fn history_changed(&mut self, cx: &mut Context<Self>) {
-        self.history_cache = None;
+        if let Some(cache) = &mut self.history_cache {
+            cache.stale = true;
+        }
         // A read that started before the change can still hold the deleted rows.
         self.history_pending = None;
         self.read_history_store(cx);

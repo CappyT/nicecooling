@@ -2,6 +2,7 @@
 
 mod support;
 
+use nicecooling::history::notes::Note;
 use nicecooling::history::query::{ChartPoint, Resolution, SeriesData};
 use nicecooling::history::views::SeriesColor;
 use nicecooling::i18n::EN;
@@ -304,4 +305,26 @@ fn layout_leaves_a_hidden_series_out() {
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].2, SeriesColor::Series(1));
     assert!(areas(&layout).is_empty());
+}
+
+#[test]
+fn layout_note_line_and_icon_place() {
+    let mut chart = Chart::new(vec![line(&[(0, 30.0), (3600, 30.0)])]);
+    chart.ui.notes = vec![Note {
+        id: 1,
+        t: T0 - 3600 + 200,
+        text: "Fan curve changed".into(),
+    }];
+    let layout = chart.layout();
+    let notes: Vec<_> = layout
+        .shapes
+        .iter()
+        .filter(|shape| matches!(shape, Shape::Line { ink: Ink::Note, .. }))
+        .collect();
+    let [Shape::Line { points, dash, .. }] = notes.as_slice() else {
+        panic!("one line: {notes:?}");
+    };
+    assert_eq!(points, &[(200.0, 0.0), (200.0, 100.0)]);
+    assert!(dash.is_some());
+    assert_eq!(layout.labels.notes, [200.0]);
 }

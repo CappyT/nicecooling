@@ -4,6 +4,7 @@ use gpui::{Context, Entity, Window};
 use gpui_component::input::{InputEvent, InputState};
 
 use crate::command::Command;
+use crate::history::notes::MAX_TEXT;
 use crate::history::views::MAX_NAME;
 use crate::screen_view::{InputKey, ScreenView, with_screen_input};
 use crate::screens::history_tools::ViewDialog;
@@ -127,6 +128,13 @@ impl ScreenView {
                     axes.set_limit(&mut self.history, unit, *limit, &value);
                 }
             }
+            InputKey::NoteText if changes => {
+                let text = cut_input(state, value, MAX_TEXT, window, cx);
+                if let Some(note) = &mut self.tools.note {
+                    note.text = text;
+                }
+            }
+            InputKey::NoteText if enter => self.save_note(cx),
             InputKey::ViewName if changes => {
                 let name = cut_input(state, value, MAX_NAME, window, cx);
                 if let Some(ViewDialog::SaveAs(text) | ViewDialog::Rename(text)) =

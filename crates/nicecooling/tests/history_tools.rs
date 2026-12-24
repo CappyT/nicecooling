@@ -10,19 +10,23 @@ use std::time::Duration;
 use nicecooling::history::csv::Column;
 use nicecooling::history::delete::{HistoryRange, RangeCount};
 use nicecooling::history::export::{ExportError, Outcome};
-use nicecooling::history::query::Resolution;
-use nicecooling::history::request::{HistoryHandle, HistoryRequests};
+use nicecooling::history::notes::Note;
+use nicecooling::history::query::{ChartPoint, Resolution, SeriesData};
+use nicecooling::history::request::{HistoryHandle, HistoryRequest, HistoryRequests};
 use nicecooling::history::service::{HistoryService, StepInput};
 use nicecooling::history::views::{SaveError, SeriesColor, ViewStore};
 use nicecooling::history::{HistoryDb, SampleRow};
 use nicecooling::i18n::{EN, IT};
-use nicecooling::screens::history::HistoryUi;
+use nicecooling::screens::history::{ChartData, HistoryModel, HistoryUi, Range};
+use nicecooling::screens::history_layout::{Ink, Shape, layout};
 use nicecooling::screens::history_tools::{
     AxesUi, ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, Limit,
-    MenuEntry, StyleUi, ToolsUi, ViewCommand, ViewDialog, ViewMenu, axes_dialog, chart_menu,
-    confirm_view_dialog, delete_data_dialog, export_dialog, export_notice, export_row, save_view,
+    MenuEntry, NoteMenu, NoteUi, StyleUi, ToolsUi, ViewCommand, ViewDialog, ViewMenu,
+    add_note_entry, axes_dialog, chart_menu, confirm_view_dialog, delete_data_dialog,
+    export_dialog, export_notice, export_row, note_dialog, note_tooltip, notes_dialog, save_view,
     shown_columns, style_popover, view_dialog, view_menu,
 };
+use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::full;
 
 /// The time of the tests, in Unix seconds.
@@ -979,4 +983,246 @@ fn click_on_the_row_still_hides_the_series(cx: &mut gpui::TestAppContext) {
     let hidden = screen.update(cx, |view, _| view.history_ui().hidden.clone());
     assert_eq!(hidden, ["a".to_owned()].into());
     cx.update(|cx| cx.quit());
+}
+
+fn note(id: i64, t: i64) -> Note {
+    Note {
+        id,
+        t,
+        text: format!("Note {id}"),
+    }
+}
+
+#[test]
+fn chart_menu_has_the_notes_entry() {
+    // The list opens while an operation runs.
+    let menu = chart_menu(EN, &selecting(&[]), true, true);
+    assert_eq!(menu[0].command, ChartCommand::Notes);
+    assert_eq!(menu[0].label, "Notes");
+    assert_eq!(menu[0].reason, None);
+}
+
+#[test]
+fn secondary_click_offers_add_note_here_at_14_03_20() {
+    let window = (today("14:00:00"), today("15:00:00"));
+    let menu = NoteMenu::new(window, 0, 200.0 / 3600.0, 10.0);
+    assert_eq!(menu.t, today("14:03:20"));
+    let (label, reason) = add_note_entry(EN, 0, true, false);
+    assert_eq!((label.as_str(), reason), ("Add note here", None));
+    let dialog = note_dialog(EN, &NoteUi::new(menu.t), false);
+    assert_eq!(dialog.title, "Add note");
+    assert_eq!(dialog.time, "2026-11-25 14:03:20");
+    assert_eq!(dialog.delete, None);
+}
+
+#[gpui::test]
+fn key_n_adds_at_the_cursor(cx: &mut gpui::TestAppContext) {
+    let (screen, end) = Screen::open(cx);
+    let press_n = |cx: &mut gpui::TestAppContext| {
+        // A click in the plot gives the chart the keys.
+        let mut visual = gpui::VisualTestContext::from_window(screen.window.into(), cx);
+        visual.simulate_keystrokes("n");
+        screen.draw(cx);
+        screen.update(cx, |view, _| view.tools_ui().note.clone())
+    };
+    screen
+        .window
+        .update(cx, |view, window, cx| view.focus_chart(window, cx))
+        .unwrap();
+    assert_eq!(press_n(cx), None, "no cursor");
+    screen.update(cx, |view, _| view.history_ui().cursor = Some(end - 100));
+    assert_eq!(press_n(cx), Some(NoteUi::new(end - 100)));
+    cx.update(|cx| cx.quit());
+}
+
+#[test]
+fn add_note_is_off_at_500_notes() {
+    assert_eq!(add_note_entry(EN, 499, true, false).1, None);
+    assert_eq!(
+        add_note_entry(EN, 500, true, false).1.as_deref(),
+        Some("500 Notes exist. Delete a Note to add a new one.")
+    );
+}
+
+#[test]
+fn note_commands_are_off_while_an_operation_runs() {
+    let (handle, _requests) = HistoryHandle::channel();
+    let _guard = handle.begin();
+    let busy = Some("A history operation is running.");
+    let entry = add_note_entry(EN, 0, true, handle.busy());
+    assert_eq!(entry.1.as_deref(), busy);
+    let dialog = note_dialog(EN, &NoteUi::edit(&note(1, NOW)), handle.busy());
+    assert!(!dialog.save_enabled && !dialog.delete_enabled);
+    assert_eq!(dialog.reason.as_deref(), busy);
+    let list = notes_dialog(EN, &[note(1, NOW)], handle.busy());
+    assert!(!list.delete_enabled);
+    assert_eq!(list.reason.as_deref(), busy);
+}
+
+/// The model of a chart of three units over the hour that ends at `NOW`, so of two charts.
+fn charts(ui: &HistoryUi) -> HistoryModel {
+    let state = full();
+    let feedback = Feedback::default();
+    let data = ui.selected.iter().map(|id| SeriesData {
+        sensor: id.clone(),
+        unit: String::new(),
+        resolution: Resolution::Samples,
+        segments: vec![
+            [NOW - 100, NOW]
+                .map(|t| ChartPoint {
+                    t,
+                    mean: 1.0,
+                    min: 1.0,
+                    max: 1.0,
+                })
+                .to_vec(),
+        ],
+    });
+    let input = ScreenInput {
+        state: &state,
+        now_us: NOW as u64 * 1_000_000,
+        locale: EN,
+        down_since_us: None,
+        feedback: &feedback,
+    };
+    HistoryModel::build(&input, ui, &ChartData::Loaded(data.collect()), NOW, 800)
+}
+
+/// The number of Note lines in each chart.
+fn note_lines(model: &HistoryModel) -> Vec<usize> {
+    let count = |chart| {
+        let shapes = layout(model, chart, (800.0, 100.0)).shapes;
+        let notes = shapes
+            .iter()
+            .filter(|shape| matches!(shape, Shape::Line { ink: Ink::Note, .. }));
+        notes.count()
+    };
+    model.charts.iter().map(count).collect()
+}
+
+#[test]
+fn note_shows_in_every_chart_of_the_window() {
+    let mut ui = selecting(&["nct6798_temp1", "nct6798_pwm6", "loop_1_flow"]);
+    ui.notes = vec![note(1, NOW - 1800)];
+    assert_eq!(note_lines(&charts(&ui)), [1, 1]);
+}
+
+#[test]
+fn note_outside_the_window_is_not_drawn() {
+    let mut ui = selecting(&["nct6798_temp1"]);
+    ui.notes = vec![note(1, NOW - 3601), note(2, NOW + 1)];
+    assert_eq!(note_lines(&charts(&ui)), [0]);
+}
+
+#[test]
+fn note_stays_after_a_view_load() {
+    let (mut ui, _) = with_view();
+    let view = ui.view.clone().unwrap();
+    ui.notes = vec![note(1, NOW - 1800)];
+    ui.toggle_sensor("loop_1_flow");
+    ui.load(&view);
+    assert_eq!(note_lines(&charts(&ui)), [1]);
+}
+
+#[test]
+fn note_tooltip_has_the_text_and_the_time() {
+    let note = Note {
+        text: "Fan curve changed".into(),
+        ..note(1, today("14:03:20"))
+    };
+    assert_eq!(
+        note_tooltip(&note),
+        "Fan curve changed\n2026-11-25 14:03:20"
+    );
+}
+
+#[gpui::test]
+fn click_on_a_note_icon_opens_its_dialog(cx: &mut gpui::TestAppContext) {
+    let (mut screen, end) = Screen::open(cx);
+    screen.update(cx, |view, cx| {
+        view.open_note(NoteUi::new(end - 300), cx);
+        view.tools_ui().note.as_mut().unwrap().text = "Pump".into();
+        view.save_note(cx);
+    });
+    screen.answer(cx);
+    let notes = screen.update(cx, |view, _| view.history_ui().notes.clone());
+    assert_eq!((notes.len(), notes[0].t), (1, end - 300));
+    let mut visual = gpui::VisualTestContext::from_window(screen.window.into(), cx);
+    let icon = visual.debug_bounds("note-0-1").expect("the icon");
+    visual.simulate_click(icon.center(), gpui::Modifiers::default());
+    screen.draw(cx);
+    let open = screen.update(cx, |view, _| view.tools_ui().note.clone());
+    assert_eq!(open, Some(NoteUi::edit(&notes[0])));
+    // "Delete note" removes it at once.
+    screen.update(cx, |view, cx| view.delete_note(notes[0].id, cx));
+    screen.answer(cx);
+    assert!(screen.update(cx, |view, _| view.history_ui().notes.is_empty()));
+    cx.update(|cx| cx.quit());
+}
+
+#[test]
+fn note_dialog_save_is_off_for_an_empty_text() {
+    let mut ui = NoteUi::new(NOW);
+    for (text, enabled) in [("", false), ("   ", false), ("a", true)] {
+        ui.text = text.into();
+        assert_eq!(
+            note_dialog(EN, &ui, false).save_enabled,
+            enabled,
+            "{text:?}"
+        );
+        assert_eq!(ui.save().is_some(), enabled);
+    }
+}
+
+#[test]
+fn note_dialog_saves_and_deletes() {
+    let mut new = NoteUi::new(NOW);
+    new.text = " Fan curve changed ".into();
+    assert_eq!(
+        new.save(),
+        Some(HistoryRequest::AddNote {
+            t: NOW,
+            text: "Fan curve changed".into()
+        })
+    );
+    let mut edit = NoteUi::edit(&note(7, NOW));
+    edit.text = "Fan curve changed, 40% floor".into();
+    assert_eq!(
+        edit.save(),
+        Some(HistoryRequest::EditNote {
+            id: 7,
+            text: "Fan curve changed, 40% floor".into()
+        })
+    );
+    let dialog = note_dialog(EN, &edit, false);
+    assert_eq!(dialog.title, "Edit note");
+    assert_eq!(dialog.delete.as_deref(), Some("Delete note"));
+    assert!(dialog.delete_enabled && dialog.save_enabled);
+}
+
+#[test]
+fn notes_list_show_moves_the_window() {
+    let dialog = notes_dialog(EN, &[note(2, NOW), note(1, NOW - 60)], false);
+    let ids: Vec<i64> = dialog.rows.iter().map(|row| row.0.id).collect();
+    assert_eq!(ids, [2, 1]);
+    assert_eq!((dialog.show.as_str(), dialog.empty), ("Show", None));
+    let mut ui = selecting(&["nct6798_temp1"]);
+    ui.set_range(Range::Day);
+    ui.zoom_to(NOW - 700, NOW - 100);
+    let old = NOW - 15 * DAY;
+    ui.show_note(old, NOW);
+    assert_eq!(ui.window(NOW), (old - DAY / 2, old + DAY / 2));
+    assert_eq!(ui.zoom, None);
+    ui.show_note(NOW - 1800, NOW);
+    assert!(ui.follows_now());
+}
+
+#[test]
+fn notes_list_empty_text() {
+    let dialog = notes_dialog(EN, &[], false);
+    assert_eq!(
+        dialog.empty.as_deref(),
+        Some("No Notes. Make a secondary click in the chart to add one.")
+    );
+    assert_eq!(dialog.close, "Close");
 }

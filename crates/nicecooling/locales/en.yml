@@ -686,6 +686,16 @@ history:
     maximum: Maximum
     not_below: The minimum must be below the maximum.
     not_a_number: Enter a number from -1 000 000 to 1 000 000.
+  notes:
+    title: Notes
+    add_here: Add note here
+    add: Add note
+    edit: Edit note
+    text: Text
+    delete_note: Delete note
+    show: Show
+    too_many: 500 Notes exist. Delete a Note to add a new one.
+    empty: No Notes. Make a secondary click in the chart to add one.
 profiles:
   list:
     title: Profiles

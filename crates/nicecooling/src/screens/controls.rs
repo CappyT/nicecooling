@@ -67,6 +67,7 @@ impl ScreenView {
         self.tools.menu_open = false;
         self.tools.view_menu_open = false;
         self.tools.style = None;
+        self.tools.note_menu = None;
         self.profiles.menu_open = false;
         self.profiles.rename = None;
         self.sensors.rename = None;

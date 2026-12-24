@@ -686,6 +686,16 @@ history:
     maximum: Maximum
     not_below: Das Minimum muss unter dem Maximum liegen.
     not_a_number: Gib eine Zahl von -1 000 000 bis 1 000 000 ein.
+  notes:
+    title: Notizen
+    add_here: Hier Notiz hinzufügen
+    add: Notiz hinzufügen
+    edit: Notiz bearbeiten
+    text: Text
+    delete_note: Notiz löschen
+    show: Zeigen
+    too_many: Es gibt 500 Notizen. Lösche eine Notiz, um eine neue hinzuzufügen.
+    empty: Keine Notizen. Klicke mit der sekundären Maustaste in das Diagramm, um eine hinzuzufügen.
 profiles:
   list:
     title: Profile

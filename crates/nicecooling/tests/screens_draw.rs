@@ -996,3 +996,119 @@ fn the_history_card_and_dialogs_draw_in_both_themes(cx: &mut TestAppContext) {
     }
     cx.update(|cx| cx.quit());
 }
+
+#[gpui::test]
+fn the_history_chart_draws_styles_limits_and_notes(cx: &mut TestAppContext) {
+    use gpui::AppContext as _;
+    use gpui_component::{Theme, ThemeMode};
+    use nicecooling::history::notes::Note;
+    use nicecooling::history::views::SeriesColor;
+    use nicecooling::screen_view::ScreenView;
+    use nicecooling::screens::history_tools::{NoteMenu, NoteUi, StyleUi, ViewDialog};
+
+    let (model, rig) = start(cx, Language::English);
+    let (handle, _requests) = nicecooling::history::request::HistoryHandle::channel();
+    cx.update(|cx| {
+        model.update(cx, |app, _| {
+            app.history = Some(handle);
+            app.page = Page::History;
+        })
+    });
+    rig.events
+        .send(DaemonEvent::Snapshot(Box::new(full().snapshot)))
+        .unwrap();
+    cx.run_until_parked();
+    let (commands, _inbox) = mpsc::unbounded_channel();
+    let window = cx.update(|cx| {
+        cx.open_window(gpui::WindowOptions::default(), |_, cx| {
+            cx.new(|cx| ScreenView::new(model.clone(), commands.clone(), cx))
+        })
+        .expect("a window")
+    });
+    let draw = |cx: &mut TestAppContext| {
+        for _ in 0..2 {
+            cx.run_until_parked();
+            let mut visual = VisualTestContext::from_window(window.into(), cx);
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    };
+    let shows = |cx: &mut TestAppContext, name: &'static str| {
+        VisualTestContext::from_window(window.into(), cx)
+            .debug_bounds(name)
+            .is_some()
+    };
+    let now = (app::now_us() / 1_000_000) as i64;
+    let database = rig.dir.join("history.db");
+    HistoryDb::open(&database)
+        .unwrap()
+        .connection()
+        .execute(
+            "INSERT INTO notes (t, text) VALUES (?1, 'Fan curve changed')",
+            [now - 120],
+        )
+        .unwrap();
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        cx.update(|cx| Theme::change(mode, None, cx));
+        window
+            .update(cx, |view, _, cx| {
+                let history = view.history_ui();
+                history.selected = vec!["nct6798_temp1".into(), "nct6798_pwm6".into()];
+                let setup = history.setup_mut("nct6798_temp1");
+                setup.width = 4;
+                setup.fill = true;
+                setup.color = Some(SeriesColor::Custom(0x21_90A4));
+                history.limits.insert("degC".into(), (31.0, 34.0));
+                view.tools_ui().style = Some(StyleUi {
+                    sensor: "nct6798_temp1".into(),
+                    text: "blue".into(),
+                    refused: true,
+                });
+                cx.notify();
+            })
+            .unwrap();
+        draw(cx);
+        assert!(shows(cx, "note-0-1"), "the icon of the Note");
+        assert!(shows(cx, "style-popover"));
+        window
+            .update(cx, |view, _, cx| {
+                let tools = view.tools_ui();
+                tools.style = None;
+                tools.view_menu_open = true;
+                tools.note_menu = Some(NoteMenu::new((now - 3600, now), 0, 0.8, 40.0));
+                cx.notify();
+            })
+            .unwrap();
+        draw(cx);
+        // Each dialog draws alone.
+        type Open = fn(&mut ScreenView, &mut gpui::Context<ScreenView>);
+        let dialogs: [Open; 5] = [
+            |view, cx| view.open_axes(cx),
+            |view, _| view.tools_ui().notes_open = true,
+            |view, cx| view.open_note(NoteUi::new(1_800_000_000), cx),
+            |view, cx| {
+                let note = Note {
+                    id: 1,
+                    t: 1_800_000_000,
+                    text: "Pump".into(),
+                };
+                view.open_note(NoteUi::edit(&note), cx);
+            },
+            |view, _| view.tools_ui().view_dialog = Some(ViewDialog::SaveAs("Loop".into())),
+        ];
+        for open in dialogs {
+            window
+                .update(cx, |view, _, cx| {
+                    *view.tools_ui() = Default::default();
+                    open(view, cx);
+                    cx.notify();
+                })
+                .unwrap();
+            draw(cx);
+            assert!(shows(cx, "modal-dialog"));
+        }
+        window
+            .update(cx, |view, _, _| *view.tools_ui() = Default::default())
+            .unwrap();
+    }
+    cx.update(|cx| cx.quit());
+}

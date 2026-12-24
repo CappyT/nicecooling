@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Div, Focusable as _, FontWeight, SharedString, Window, div, px,
+    AnyElement, App, Context, Div, Focusable as _, FontWeight, SharedString, Window, deferred, div,
+    px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::progress::Progress;
@@ -20,7 +21,7 @@ use crate::history::HistoryDb;
 use crate::history::csv::system_offset;
 use crate::history::delete::count_range;
 use crate::history::export::{Export, ExportError, holds_samples, proposed_name};
-use crate::history::request::HistoryHandle;
+use crate::history::request::{HistoryHandle, HistoryRequest};
 use crate::history::views::{SaveError, ViewStore, views_path};
 use crate::icons::{NcIcon, icon};
 use crate::screen_view::{InputKey, ScreenView};
@@ -29,9 +30,10 @@ use crate::screens::controls::act;
 use crate::screens::history::{SeriesModel, series_color};
 use crate::screens::history_tools::{
     AxesDialog, AxesUi, ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning,
-    ExportUi, Limit, StylePopover, StyleUi, ViewCommand, ViewDialog, ViewDialogModel, ViewMenu,
-    axes_dialog, chart_menu, confirm_view_dialog, delete_data_dialog, export_dialog, export_notice,
-    export_row, save_view, shown_columns, style_popover, view_dialog,
+    ExportUi, Limit, NoteDialog, NoteUi, NotesDialog, StylePopover, StyleUi, ViewCommand,
+    ViewDialog, ViewDialogModel, ViewMenu, add_note_entry, axes_dialog, chart_menu,
+    confirm_view_dialog, delete_data_dialog, export_dialog, export_notice, export_row, note_dialog,
+    notes_dialog, save_view, shown_columns, style_popover, view_dialog,
 };
 use crate::screens::settings::StoreState;
 use crate::screens::settings_view::{delete_dialog, read_count};
@@ -280,6 +282,230 @@ impl ScreenView {
                 confirm
                     .disabled(!dialog.enabled)
                     .on_click(act(&view, |this, _, cx| this.confirm_view_dialog(cx)))
+                    .into_any_element(),
+            ],
+            p,
+        )
+        .into_any_element()
+    }
+
+    /// "Add note here" with the reason why it is off.
+    fn add_note_entry(&self, cx: &App) -> (String, Option<String>) {
+        add_note_entry(
+            self.model.read(cx).locale,
+            self.tools.notes.len(),
+            self.store_open(),
+            self.history_busy(cx),
+        )
+    }
+
+    /// The menu of a secondary click in the chart `index`, at the place of the pointer.
+    pub(crate) fn note_menu(
+        &mut self,
+        index: usize,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let menu = self.tools.note_menu.filter(|menu| menu.chart == index)?;
+        let (name, reason) = self.add_note_entry(cx);
+        let view = cx.entity();
+        let item = menu_item("history-add-note", name, reason, p).on_click(act(
+            &view,
+            move |this, _, cx| {
+                this.tools.note_menu = None;
+                this.open_note(NoteUi::new(menu.t), cx);
+            },
+        ));
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .left(relative(menu.x))
+                    .top(px(menu.y))
+                    // A menu near the right edge opens to the left.
+                    .when(menu.x > 0.7, |place| place.ml(px(-220.)))
+                    .on_mouse_down_out(Self::dismiss(&view))
+                    .child(popover(p).w(px(220.)).p(px(4.)).child(item)),
+            )
+            .with_priority(1)
+            .into_any_element(),
+        )
+    }
+
+    /// The key N: a Note at the time of the cursor. Without a cursor it does nothing.
+    pub fn add_note_at_cursor(&mut self, cx: &mut Context<Self>) {
+        let Some(t) = self.history.cursor else {
+            return;
+        };
+        match self.add_note_entry(cx).1 {
+            None => self.open_note(NoteUi::new(t), cx),
+            Some(reason) => {
+                self.notices.push(Notice {
+                    title: reason,
+                    text: String::new(),
+                    failure: false,
+                });
+                cx.notify();
+            }
+        }
+    }
+
+    pub fn open_note(&mut self, note: NoteUi, cx: &mut Context<Self>) {
+        self.tools.note = Some(note);
+        self.focus_input = Some(InputKey::NoteText);
+        cx.notify();
+    }
+
+    /// "Save" of the Note dialog.
+    pub fn save_note(&mut self, cx: &mut Context<Self>) {
+        if let Some(request) = self.tools.note.as_ref().and_then(NoteUi::save)
+            && self.send_note(request, cx)
+        {
+            self.tools.note = None;
+        }
+    }
+
+    pub fn delete_note(&mut self, id: i64, cx: &mut Context<Self>) {
+        if self.send_note(HistoryRequest::DeleteNote { id }, cx) {
+            self.tools.note = None;
+        }
+    }
+
+    /// Send a request for a Note, unless a history operation runs.
+    fn send_note(&mut self, request: HistoryRequest, cx: &mut Context<Self>) -> bool {
+        let Some(history) = self.model.read(cx).history.clone() else {
+            return false;
+        };
+        if history.busy() {
+            return false;
+        }
+        let answer = history.send(request, None);
+        self.await_history(answer, cx);
+        cx.notify();
+        true
+    }
+
+    /// "Show" of the dialog "Notes".
+    pub fn show_note(&mut self, t: i64, cx: &mut Context<Self>) {
+        self.tools.notes_open = false;
+        self.history.show_note(t, now_s());
+        cx.notify();
+    }
+
+    fn note_modal(
+        &mut self,
+        dialog: &NoteDialog,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let input = self.input(InputKey::NoteText, &dialog.text, "", window, cx);
+        if self.focus_input == Some(InputKey::NoteText) {
+            self.focus_input = None;
+            let focus = input.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        }
+        let body = vec![
+            div().child(dialog.time.clone()).into_any_element(),
+            v_flex()
+                .gap(px(6.))
+                .child(label(dialog.label.clone()))
+                .child(Self::field_input(&input, None, false, p))
+                .children(dialog.reason.clone().map(|text| caption(text, p)))
+                .into_any_element(),
+        ];
+        let mut buttons = Vec::new();
+        if let Some(text) = &dialog.delete {
+            buttons.push(
+                Self::button("history-note-delete", text.clone())
+                    .danger()
+                    .disabled(!dialog.delete_enabled)
+                    .on_click(act(&view, |this, _, cx| {
+                        if let Some(id) = this.tools.note.as_ref().and_then(|note| note.id) {
+                            this.delete_note(id, cx);
+                        }
+                    }))
+                    .into_any_element(),
+            );
+            buttons.push(div().flex_1().into_any_element());
+        }
+        buttons.push(
+            Self::button("history-note-cancel", dialog.cancel.clone())
+                .on_click(act(&view, |this, _, _| this.tools.note = None))
+                .into_any_element(),
+        );
+        buttons.push(
+            Self::button("history-note-save", dialog.save.clone())
+                .primary()
+                .disabled(!dialog.save_enabled)
+                .on_click(act(&view, |this, _, cx| this.save_note(cx)))
+                .into_any_element(),
+        );
+        modal(dialog.title.clone(), "", body, buttons, p).into_any_element()
+    }
+
+    fn notes_modal(
+        &mut self,
+        dialog: &NotesDialog,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let mut list = v_flex()
+            .id("history-notes-list")
+            .max_h(px(360.))
+            .overflow_y_scroll();
+        for (note, time) in &dialog.rows {
+            let (id, t) = (note.id, note.t);
+            list = list.child(
+                h_flex()
+                    .w_full()
+                    .flex_none()
+                    .min_h(px(44.))
+                    .py(px(4.))
+                    .pr(px(12.))
+                    .gap(px(6.))
+                    .border_t_1()
+                    .border_color(p.border)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(caption(time.clone(), p))
+                            .child(div().min_w_0().child(note.text.clone())),
+                    )
+                    .child(
+                        Self::small_button(format!("note-show-{id}"), dialog.show.clone(), None)
+                            .on_click(act(&view, move |this, _, cx| this.show_note(t, cx))),
+                    )
+                    .child(
+                        Self::small_button(
+                            format!("note-delete-{id}"),
+                            dialog.delete.clone(),
+                            None,
+                        )
+                        .disabled(!dialog.delete_enabled)
+                        .on_click(act(&view, move |this, _, cx| this.delete_note(id, cx))),
+                    ),
+            );
+        }
+        let mut body = vec![list.into_any_element()];
+        let texts = [&dialog.empty, &dialog.reason];
+        body.extend(
+            texts
+                .into_iter()
+                .flatten()
+                .map(|text| caption(text.clone(), p).into_any_element()),
+        );
+        modal_of(
+            480.,
+            dialog.title.clone(),
+            "",
+            body,
+            vec![
+                Self::button("history-notes-close", dialog.close.clone())
+                    .on_click(act(&view, |this, _, _| this.tools.notes_open = false))
                     .into_any_element(),
             ],
             p,
@@ -539,6 +765,7 @@ impl ScreenView {
                     move |this, _, cx| {
                         this.tools.menu_open = false;
                         match command {
+                            ChartCommand::Notes => this.tools.notes_open = true,
                             ChartCommand::AxisLimits => this.open_axes(cx),
                             ChartCommand::Export => this.open_export(cx),
                             ChartCommand::Delete => this.open_delete_data(cx),
@@ -600,6 +827,15 @@ impl ScreenView {
                 let dialog = view_dialog(locale, &open, &self.history, store);
                 dialogs.push(self.view_modal(&dialog, p, window, cx));
             }
+        }
+        let busy = self.history_busy(cx);
+        if self.tools.notes_open {
+            let dialog = notes_dialog(locale, &self.tools.notes, busy);
+            dialogs.push(self.notes_modal(&dialog, p, cx));
+        }
+        if let Some(note) = &self.tools.note {
+            let dialog = note_dialog(locale, note, busy);
+            dialogs.push(self.note_modal(&dialog, p, window, cx));
         }
         if let Some(axes) = &self.tools.axes {
             let dialog = axes_dialog(locale, axes, &self.history);
@@ -980,6 +1216,8 @@ impl ScreenView {
     pub(crate) fn close_history_dialogs(&mut self) {
         self.tools.view_dialog = None;
         self.tools.axes = None;
+        self.tools.note = None;
+        self.tools.notes_open = false;
         self.tools.export = None;
         self.tools.delete = None;
         self.settings_ui.confirm = None;

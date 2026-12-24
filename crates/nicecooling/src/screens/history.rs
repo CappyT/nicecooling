@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use gpui::{Hsla, rgb};
 use serde::{Deserialize, Serialize};
 
+use crate::history::notes::{Note, show_end};
 use crate::history::query::{ChartPoint, Resolution, SeriesData, downsample};
 use crate::history::views::{AxisLimits, SeriesColor, View, ViewSeries};
 use crate::model::{AppState, Link, Severity};
@@ -106,6 +107,8 @@ pub struct HistoryUi {
     pub setups: BTreeMap<String, SeriesSetup>,
     /// The fixed limits by unit. A unit with no entry has an automatic axis.
     pub limits: BTreeMap<String, (f64, f64)>,
+    /// The Notes of the window, from the last read of the database.
+    pub notes: Vec<Note>,
     /// The loaded View, as it was loaded or saved.
     pub view: Option<View>,
     /// The screen opened since the start of the app.
@@ -125,6 +128,7 @@ impl Default for HistoryUi {
             excluded: BTreeSet::new(),
             setups: BTreeMap::new(),
             limits: BTreeMap::new(),
+            notes: Vec::new(),
             view: None,
             opened: false,
         }
@@ -267,6 +271,12 @@ impl HistoryUi {
         self.set_range(view.range);
         self.go_now();
         self.view = Some(view.clone());
+    }
+
+    /// Move the window: a Note is in its middle, with the range of the toolbar and no zoom.
+    pub fn show_note(&mut self, t: i64, now: i64) {
+        self.zoom = None;
+        self.end = show_end(t, self.range.seconds(), now);
     }
 
     /// The setup of the chart as a View with this name.
@@ -481,6 +491,8 @@ pub struct HistoryModel {
     /// "1 minute rows: the line is the mean, the band goes from the minimum to the maximum."
     pub aggregate_hint: Option<String>,
     pub markers: Vec<AlarmMarker>,
+    /// The Notes of the window. Every chart shows them.
+    pub notes: Vec<Note>,
 }
 
 /// A nice y range for a unit.
@@ -546,6 +558,7 @@ impl HistoryModel {
             gap_label: locale.tr("history.gap"),
             aggregate_hint: None,
             markers: Vec::new(),
+            notes: Vec::new(),
         };
         if ui.selected.is_empty() {
             return model;
@@ -738,6 +751,14 @@ impl HistoryModel {
             .iter()
             .any(|s| s.resolution == Resolution::Minutes))
         .then(|| locale.tr("history.aggregate_hint"));
+
+        // The window can move before the next read.
+        model.notes = ui
+            .notes
+            .iter()
+            .filter(|note| (window.0..=window.1).contains(&note.t))
+            .cloned()
+            .collect();
 
         // Warnings and Alarms are vertical markers at their time.
         model.markers = input
