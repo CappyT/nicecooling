@@ -306,6 +306,10 @@ When the daemon stops, and after a crash, the system SHALL write the BIOS snapsh
 - **WHEN** the daemon process dies
 - **THEN** the restore step still runs and writes the snapshot back
 
+#### Scenario: Values that the driver does not store
+- **WHEN** the snapshot has `pwm1_floor` 0, the chip reads 1, and the `nct6775` driver stores the written 0 as 1 and reports 0 after a refresh of its cache
+- **THEN** the read-back matches at 1 and at 0, the Channel keeps its Hardware curve and the lease is gone
+
 #### Scenario: Restore does not match
 - **WHEN** the read-back after a restore differs from the snapshot
 - **THEN** the lease stays and the next start does not refresh the snapshot

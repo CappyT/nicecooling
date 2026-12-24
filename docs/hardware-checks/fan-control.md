@@ -14,7 +14,7 @@ Channel 6 (`nct6798` `pwm6`) drives the pump. Its Hardware curve on the referenc
 
 ## Check helper
 
-Run this function in the shell of each step that says "compare with the snapshot". It prints one `DIFF` line for each attribute that differs from the snapshot, and nothing when all match. It skips `pwmN` of a Channel in an automatic mode, because the chip sets that value.
+Run this function in the shell of each step that says "compare with the snapshot". It prints one `DIFF` line for each attribute that differs from the snapshot, and nothing when all match. It skips `pwmN` of a Channel in an automatic mode, because the chip sets that value. Right after a stop it can print `pwm<N>_floor want 0 have 1`: the driver shows the 1 that it stored for about 1.5 s. Run it again then.
 
 ```bash
 snapcheck() {

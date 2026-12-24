@@ -294,8 +294,19 @@ fn time_matches(expected: &str, actual: &str, mode: Option<&str>) -> bool {
     modes.iter().any(|m| actual == steps(*m).to_string())
 }
 
+/// `nct6775` stores `pwmN_start` and `pwmN_floor` as 1 to 255, so a written 0 reads back as 1. Each
+/// write of `pwmN_floor` also sets the bit "the fan can stop", and the driver reports such a floor as
+/// 0 from the next refresh of its cache, which comes at most 1.5 s later.
+fn clamp_matches(name: &str, expected: &str, actual: &str) -> bool {
+    let clamped = expected == "0" && actual == "1";
+    (name.ends_with("_start") && clamped)
+        || (name.ends_with("_floor") && (clamped || actual == "0"))
+}
+
 fn readback_matches(name: &str, expected: &str, actual: &str, mode: Option<&str>) -> bool {
-    actual == expected || (name.ends_with("_time") && time_matches(expected, actual, mode))
+    actual == expected
+        || (name.ends_with("_time") && time_matches(expected, actual, mode))
+        || clamp_matches(name, expected, actual)
 }
 
 /// Writes the attributes of one Channel that differ from the snapshot, in the order of the
@@ -421,6 +432,10 @@ pub enum RestoreOutcome {
 
 /// `nicecoolingd --restore-bios`.
 pub fn restore_bios(paths: &Paths) -> io::Result<RestoreOutcome> {
+    restore_bios_with(paths, &mut write_attr)
+}
+
+fn restore_bios_with(paths: &Paths, write: &mut WriteFn<'_>) -> io::Result<RestoreOutcome> {
     let store = StateStore::new(&paths.state_dir);
     let lease = Lease::new(&paths.state_dir);
     if !lease.exists() {
@@ -428,7 +443,7 @@ pub fn restore_bios(paths: &Paths) -> io::Result<RestoreOutcome> {
     }
     let sysfs = Sysfs::new(&paths.sysfs_root);
     if let Some(snapshot) = load_snapshot(&store) {
-        let mut report = restore(&sysfs, &snapshot.value);
+        let mut report = restore_with(&sysfs, &snapshot.value, write);
         if report.matched {
             lease.remove()?;
         }
@@ -993,11 +1008,15 @@ mod tests {
         assert!(env.lease().exists());
     }
 
-    /// The write of `nct6775`: a `*_time` value becomes 1 to 255 steps of 400 ms (PWM mode).
+    /// The write of `nct6775`: a `*_time` value becomes 1 to 255 steps of 400 ms (PWM mode), and
+    /// `pwmN_start` and `pwmN_floor` become 1 to 255. A read shows the stored value until
+    /// `driver_refresh`.
     fn driver_write(dir: &Path, name: &str, value: &str) -> io::Result<()> {
         let value = if name.ends_with("_time") {
             let msec: u64 = value.parse().unwrap();
             (((msec + 200) / 400).clamp(1, 255) * 400).to_string()
+        } else if name.ends_with("_start") || name.ends_with("_floor") {
+            value.parse::<u64>().unwrap().clamp(1, 255).to_string()
         } else {
             value.to_owned()
         };
@@ -1022,6 +1041,88 @@ mod tests {
             read_attr(&env.chip_dir(), "pwm1_step_up_time").unwrap(),
             "400"
         );
+    }
+
+    /// The refresh of the `nct6775` cache after a write of each `pwmN_floor`: the write set the bit
+    /// "the fan can stop", and the driver reports such a floor as 0.
+    fn driver_refresh(env: &Env) {
+        set_floors(env, "0");
+    }
+
+    fn set_floors(env: &Env, value: &str) {
+        for n in 1..=7 {
+            write_attr(&env.chip_dir(), &format!("pwm{n}_floor"), value).unwrap();
+        }
+    }
+
+    #[test]
+    fn floor_and_start_readback_follow_the_driver_clamp() {
+        for name in ["pwm1_floor", "pwm1_start"] {
+            assert!(readback_matches(name, "0", "1", None), "{name}");
+            assert!(!readback_matches(name, "0", "2", None), "{name}");
+            assert!(!readback_matches(name, "2", "1", None), "{name}");
+        }
+        // The cache can expire between the write of the floor and the read-back.
+        assert!(readback_matches("pwm1_floor", "20", "0", None));
+        assert!(!readback_matches("pwm1_start", "20", "0", None));
+        assert!(!readback_matches("pwm1_auto_point1_pwm", "0", "1", None));
+    }
+
+    /// Channel 3 has a fixed Duty of 50%. The Profile does not name the other Channels.
+    async fn run_daemon(env: &Env) {
+        const PROFILE: &str = r#"{
+  "schema_version": 1, "id": "profile_default", "name": "Default",
+  "channels": {
+    "nct6798_pwm3": {"control": "fixed", "input": null, "points": [], "smoothing_s": null,
+                     "step_limit_pct_per_s": null, "fixed_duty": 50}
+  },
+  "pump_floors": {}, "slot": 1
+}"#;
+        struct NoWatchdog;
+        impl crate::watchdog::Notifier for NoWatchdog {
+            fn ping(&mut self) {}
+        }
+        let dir = env.state.join("profiles/profile_default");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("profile.json"), PROFILE).unwrap();
+        let mut options = crate::daemon::Options::new(env.paths());
+        options.tick_period = std::time::Duration::from_millis(20);
+        options.source_period = std::time::Duration::from_millis(20);
+        let clock = std::sync::Arc::new(crate::tick_runner::TokioClock::new());
+        let mut daemon = crate::daemon::start(&options, clock, NoWatchdog)
+            .await
+            .unwrap();
+        daemon.run(Some(5)).await;
+        daemon.hub.flush_now();
+        assert_eq!(read_attr(&env.chip_dir(), "pwm3").unwrap(), "128");
+        assert_eq!(read_attr(&env.chip_dir(), "pwm3_enable").unwrap(), "1");
+    }
+
+    /// The BIOS sets the floor 1 at each boot. The snapshot is from an earlier boot and has 0.
+    #[tokio::test]
+    async fn a_stop_after_a_reboot_matches_the_snapshot_and_removes_the_lease() {
+        let env = Env::new("floor-cycle");
+        set_floors(&env, "0");
+        run_daemon(&env).await;
+        set_floors(&env, "1");
+        for _ in 0..2 {
+            assert!(env.lease().exists());
+            let outcome = restore_bios_with(&env.paths(), &mut driver_write).unwrap();
+            let RestoreOutcome::Restored(report) = outcome else {
+                panic!("the snapshot is readable");
+            };
+            assert_eq!(report.problems, Vec::<String>::new());
+            assert!(!env.lease().exists());
+            assert_eq!(read_attr(&env.chip_dir(), "pwm3_enable").unwrap(), "5");
+            assert_eq!(read_attr(&env.chip_dir(), "pwm1_enable").unwrap(), "5");
+            driver_refresh(&env);
+
+            // The next start takes a new snapshot of the same state.
+            run_daemon(&env).await;
+            let snapshot = read_snapshot(&env.store()).unwrap();
+            let floor = ("pwm1_floor".to_owned(), "0".to_owned());
+            assert!(env.chip(&snapshot).channels[0].attributes.contains(&floor));
+        }
     }
 
     #[test]
