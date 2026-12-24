@@ -183,7 +183,7 @@ A new integration test file of the app is under `crates/nicecooling/tests/` and 
   - `docs/ui/screens/loops.md`: the command "Create a Dashboard from this Loop" of the Loop header and its off state.
 
   Verify: `rg -c 'Tile limit' docs/ui/DESIGN.md` prints 1 or more, `rg -c '^## (Tile grid|Ring gauge)' docs/ui/widgets.md` prints 2, `rg -c 'Tile grid keeps' docs/ui/widgets.md` prints 1, `rg -c 'The Dashboards still work' docs/ui/screens/app-shell.md` prints 1, and `rg -l 'Dashboard' docs/ui/components.md docs/ui/screens/app-shell.md docs/ui/screens/loops.md` prints 3 files.
-- [ ] 3.4 Gate: the owner reads `docs/ui/screens/dashboards.md`, the two comps and the edits of task 3.3, and approves them, as for the screens of `add-nicecooling-v1`. Sections 4 and 5 do not start before this gate. Verify: the owner approves these files in the thread.
+- [x] 3.4 Gate: the owner reads `docs/ui/screens/dashboards.md`, the two comps and the edits of task 3.3, and approves them, as for the screens of `add-nicecooling-v1`. Sections 4 and 5 do not start before this gate. Verify: the owner approves these files in the thread. Approved by the owner on 2026-12-24.
 - [ ] 3.5 Checkpoint. Verify: the checkpoint command exits 0.
 
 ## 4. Dashboards screen: navigation and view
