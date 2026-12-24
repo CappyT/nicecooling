@@ -303,7 +303,7 @@ In this section, tests put Dashboards into the Dashboard store with `set`. The v
 
 ## 6. Documents
 
-- [ ] 6.1 Modify `docs/app.md`:
+- [x] 6.1 Modify `docs/app.md`:
   - Add a section "Dashboards". It says: what a Dashboard is, and the five Tile kinds; that a Tile limit colors a Tile and is not an Alarm; Edit mode and its keys; the generator; that a chart shows the history that the app records; that the user stops the app before an edit of the file by hand.
   - Add a row for `~/.config/nicecooling/dashboards.toml` to the table of "Settings and files".
   - The section "Downgrade" gets one paragraph "Dashboards" with the steps of the design section "Migration and rollback" and the command that removes the file. When `docs/app.md` has no section "Downgrade", create it with this paragraph. When it has one, add the paragraph and change no other paragraph.

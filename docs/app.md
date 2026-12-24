@@ -179,6 +179,7 @@ Three poweroff or reboot runs in a row start the Response pause. The pause prote
 | File | Content |
 |---|---|
 | `~/.config/nicecooling/settings.toml` | The app settings: language, tray, notification choices, closed hints, hidden sensors, and the tables `[mqtt]` and `[smtp]`. The app is the only writer. A missing file gives the defaults. |
+| `~/.config/nicecooling/dashboards.toml` | The Dashboards. The app is the only writer. A missing file means no Dashboard. |
 | `~/.config/nicecooling/graphs.json` | All Graphs. |
 | `~/.config/nicecooling/secrets.toml` | The MQTT and SMTP passwords, mode 0600. |
 | `~/.local/share/nicecooling/graph-state.json` | The stored values, the run state of the response end nodes and the Response pause. |
@@ -199,6 +200,47 @@ The setting is on by default, because of the system entry in `/etc/xdg/autostart
 - Off: the app writes `~/.config/autostart/io.github.cappyt.NiceCooling.desktop` with `Hidden=true`. The session then ignores the system entry.
 - On: the app removes that file.
 
+## Dashboards
+
+A Dashboard is a page that the user builds from Tiles. The screen "Dashboards" is the second entry of the sidebar and shows one tab per Dashboard. The Dashboards are a file of the user: the daemon does not know them, and every command on them works while the daemon is offline.
+
+A Tile has one of five kinds:
+
+- Value: the live value of a sensor.
+- Gauge: the value on a ring, with a minimum and a maximum.
+- Bar: the value on a horizontal bar, with a minimum and a maximum.
+- Chart: the value over the last 5 minutes to 24 hours. It shows the history that the app recorded (History). For the time in which the app did not run, the line has a break.
+- Text: a heading or a note.
+
+A Tile can have a warning limit and an alarm limit. A Tile limit colors its Tile only. It is not an Alarm: it raises no Alarm, sends no notification and runs no alarm response. The screen "Alarms" holds the Alarms of the daemon.
+
+### Edit mode
+
+"Edit" turns Edit mode on. The mouse moves a Tile, and the handle at its lower right corner changes its size. A double click opens the Tile settings. The app stores each change within 2 s, so there is no command that saves. "Done" ends the mode.
+
+The grid takes these keys in Edit mode:
+
+| Key | Command |
+|---|---|
+| Arrow | Select another Tile |
+| Alt with an arrow | Move the Tile to the next free place in that direction |
+| Shift with an arrow | Change the size of the Tile by one cell |
+| Enter | Open the Tile settings |
+| Insert | Open the menu "Add Tile" |
+| Delete | Remove the Tile |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, redo. Edit mode keeps the last 50 changes |
+| Escape | Close a menu or a dialog, else end Edit mode |
+
+Outside Edit mode the arrows select a Tile, and Enter opens History with its sensor.
+
+### Dashboard from a Loop
+
+"Create a Dashboard from this Loop" in the menu of a Loop, and "From Loop" in the menu "New Dashboard", make a Dashboard with one Tile for each part of the Loop that has a sensor. The Dashboard has no link to the Loop: a later change of the Loop does not change it.
+
+### Edit the file by hand
+
+`docs/storage.md` defines `dashboards.toml`. Stop the app with "Quit" before an edit by hand: the app reads the file only at its start, and its next write replaces the edit. The app shows a file that is not valid with its path and its first fault, and does not write it.
+
 ## History
 
 The app writes the history of the sensors while it runs, also with `--background`. It opens no history file when it does not run, so the history has a gap for that time.
@@ -216,6 +258,16 @@ Measured size: 238 MB with the three files summed. This is under the limit of 30
 Run it on request. The test is `#[ignore]`, and it writes the database in the temporary directory:
 
 `cargo test --release -p nicecooling --test history history_size_48h_60_sensors -- --ignored --nocapture`
+
+## Downgrade
+
+### Dashboards
+
+An app version without Dashboards does not open `dashboards.toml`, and the file stays. `settings.toml` has no key of the Dashboards, so the older version reads it as before. After an upgrade the app loads the file, and the Dashboards are back.
+
+A later version can raise the format version of the file. This version then shows "The Dashboards file comes from a newer nicecooling. This version does not change it." and does not write the file.
+
+To remove the Dashboards, quit the app and run `rm ~/.config/nicecooling/dashboards.toml`.
 
 ## Remove
 
