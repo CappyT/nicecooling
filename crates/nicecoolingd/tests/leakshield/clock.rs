@@ -131,7 +131,9 @@ fn auto_sync_stops_at_60_s() {
     let rig = Rig::new("clock-threshold");
     let now = now_unix();
     for (offset, wrote) in [(59, false), (-59, false), (61, true), (-61, true)] {
-        put_device_clock(&rig, offset);
+        // The device clock comes from the same `now`: a second that passes would change the offset.
+        let device_clock = clock::device_seconds(now + offset).unwrap();
+        rig.sim.edit_report1(|r| r.device_clock = device_clock);
         let report1 = rig.io.read_report1().unwrap();
         let sent = clock::auto_sync(&rig.io, &rig.registry, &report1, now).unwrap();
         assert_eq!(sent, wrote, "offset {offset} s");
