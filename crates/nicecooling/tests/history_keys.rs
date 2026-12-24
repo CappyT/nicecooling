@@ -434,3 +434,66 @@ fn swatch_wins_over_a_typed_color_and_a_close_keeps_it(cx: &mut TestAppContext) 
     assert!(desk.find("style-popover").is_none());
     assert_eq!(color(desk), "#3A944A");
 }
+
+#[gpui::test]
+fn chart_keys_work_after_a_view_load_and_after_show(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "keys-loads", Language::English);
+    let now = now_s();
+    let end = rig.desk.view(|view, _| view.history_ui().end);
+    assert_eq!(end, None);
+    // A hover, then N: the chart took the focus at its first draw.
+    let plot = rig.desk.at("history-plot-0");
+    rig.desk
+        .visual
+        .simulate_mouse_move(plot.center(), None, gpui::Modifiers::none());
+    rig.desk.keys("n");
+    let hovered = rig.desk.view(|view, _| view.tools_ui().note.take());
+    assert!(hovered.is_some_and(|note| (note.t - (now - 300)).abs() < 5));
+    rig.desk.draw();
+
+    // A View with other sensors: the chart is away until its read ends.
+    rig.desk.click("history-view");
+    rig.desk.click("view-saveas");
+    rig.desk.visual.simulate_input("Two");
+    rig.desk.draw();
+    rig.desk.click("history-view-confirm");
+    rig.desk.view(|view, _| {
+        view.history_ui().toggle_sensor(SENSORS[1]);
+    });
+    rig.desk.draw();
+    rig.desk.click("history-view");
+    rig.desk.click("history-view-0");
+    let selected = rig.desk.view(|view, _| view.history_ui().selected.len());
+    assert_eq!(selected, 2);
+    rig.chart_has_the_keys("a View load");
+
+    let t = now - 30 * 24 * 3600;
+    HistoryDb::open(&rig.dir.path().join("history.db"))
+        .unwrap()
+        .connection()
+        .execute("INSERT INTO notes (t, text) VALUES (?1, 'old')", [t])
+        .unwrap();
+    rig.desk.view(|view, _| view.history_ui().reset_zoom());
+    rig.desk.draw();
+    rig.desk.click("history-chart-menu");
+    rig.desk.click("chart-notes");
+    rig.desk.view(|view, cx| view.show_note(t, cx));
+    rig.desk.draw();
+    rig.chart_has_the_keys("\"Show\" of a Note");
+}
+
+#[gpui::test]
+fn chart_takes_no_focus_from_an_input(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "keys-input", Language::English);
+    rig.desk.click("history-view");
+    rig.desk.click("view-saveas");
+    rig.desk.visual.simulate_input("My ");
+    // New rows arrive and the chart draws again.
+    rig.desk.draw();
+    rig.desk.visual.simulate_input("nnn");
+    rig.desk.draw();
+    let dialog = rig.desk.view(|view, _| view.tools_ui().view_dialog.clone());
+    let typed = nicecooling::screens::history_tools::ViewDialog::SaveAs("My nnn".into());
+    assert_eq!(dialog, Some(typed));
+    assert!(rig.desk.view(|view, _| view.tools_ui().note.is_none()));
+}

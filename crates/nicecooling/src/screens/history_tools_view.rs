@@ -178,6 +178,7 @@ impl ScreenView {
         };
         let written = store.set_last(name);
         self.history.load(&view);
+        self.chart_waits_for_focus = true;
         self.show_save_error(written, cx);
         cx.notify();
     }
@@ -396,6 +397,7 @@ impl ScreenView {
     pub fn show_note(&mut self, t: i64, cx: &mut Context<Self>) {
         self.tools.notes_open = false;
         self.history.show_note(t, now_s());
+        self.chart_waits_for_focus = true;
         cx.notify();
     }
 
@@ -1216,13 +1218,20 @@ impl ScreenView {
             || tools.delete.is_some()
     }
 
-    /// The last menu or dialog closed: its element had the focus, so the chart takes it. The
-    /// keys of the chart then work with no click.
-    pub(crate) fn return_focus_to_chart(&mut self, chart: bool, window: &mut Window, cx: &mut App) {
-        let open = self.history_overlay();
-        let was_open = std::mem::replace(&mut self.overlay_open, open);
-        if was_open && !open && chart {
-            self.focus_chart(window, cx);
+    /// The chart takes the focus when it first draws, and again when the last menu or dialog
+    /// closed: its keys then work with no click. A chart that still loads takes it later. An input
+    /// keeps the focus.
+    pub(crate) fn give_focus_to_chart(&mut self, chart: bool, window: &mut Window, cx: &mut App) {
+        if self.history_overlay() {
+            self.chart_waits_for_focus = true;
+        } else if chart && std::mem::take(&mut self.chart_waits_for_focus) {
+            let typing = self
+                .inputs
+                .values()
+                .any(|input| input.read(cx).focus_handle(cx).is_focused(window));
+            if !typing {
+                self.focus_chart(window, cx);
+            }
         }
     }
 

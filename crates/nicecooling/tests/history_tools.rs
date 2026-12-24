@@ -1022,16 +1022,12 @@ fn secondary_click_offers_add_note_here_at_14_03_20() {
 fn key_n_adds_at_the_cursor(cx: &mut gpui::TestAppContext) {
     let (screen, end) = Screen::open(cx);
     let press_n = |cx: &mut gpui::TestAppContext| {
-        // A click in the plot gives the chart the keys.
         let mut visual = gpui::VisualTestContext::from_window(screen.window.into(), cx);
         visual.simulate_keystrokes("n");
         screen.draw(cx);
         screen.update(cx, |view, _| view.tools_ui().note.clone())
     };
-    screen
-        .window
-        .update(cx, |view, window, cx| view.focus_chart(window, cx))
-        .unwrap();
+    // The chart took the focus when it first drew.
     assert_eq!(press_n(cx), None, "no cursor");
     screen.update(cx, |view, _| view.history_ui().cursor = Some(end - 100));
     assert_eq!(press_n(cx), Some(NoteUi::new(end - 100)));

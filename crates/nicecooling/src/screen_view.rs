@@ -214,8 +214,8 @@ pub struct ScreenView {
     /// The pointer in the History chart, as a fraction of its width.
     pub(crate) hover: Option<f32>,
     pub(crate) chart_focus: Option<gpui::FocusHandle>,
-    /// The last frame of the History screen had an open menu or dialog.
-    pub(crate) overlay_open: bool,
+    /// The chart of the History screen takes the focus at its next draw.
+    pub(crate) chart_waits_for_focus: bool,
     /// The focus of the Sensors table: Enter on a selected row opens History.
     pub(crate) sensors_focus: Option<gpui::FocusHandle>,
     pub(crate) history_error: Option<String>,
@@ -312,7 +312,7 @@ impl ScreenView {
             history_pending: None,
             hover: None,
             chart_focus: Some(cx.focus_handle()),
-            overlay_open: false,
+            chart_waits_for_focus: false,
             sensors_focus: Some(cx.focus_handle()),
             history_error: None,
             open_picker: None,
@@ -381,7 +381,7 @@ impl ScreenView {
     }
 
     /// Give the keys to the chart, as a press in it does.
-    pub fn focus_chart(&self, window: &mut Window, cx: &mut App) {
+    pub(crate) fn focus_chart(&self, window: &mut Window, cx: &mut App) {
         if let Some(focus) = &self.chart_focus {
             window.focus(focus, cx);
         }
@@ -765,6 +765,7 @@ impl ScreenView {
                 let last = self.view_store(cx).last().cloned();
                 self.history.open(None, last.as_ref());
             }
+            self.chart_waits_for_focus = page == Page::History;
             if matches!(page, Page::Settings | Page::History) {
                 self.read_history_store(cx);
             }
