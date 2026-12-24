@@ -95,21 +95,28 @@ impl HistoryService {
 
     fn answer(&mut self, request: HistoryRequest, now: i64) -> HistoryReply {
         let writer = self.writer.as_mut().map_err(|error| error.clone())?;
-        match request {
+        let (samples, minutes) = match request {
             HistoryRequest::SetSamplePeriod(period) => writer
                 .db()
                 .set_sample_period(period)
-                .and_then(|()| writer.prune_now(now)),
+                .and_then(|()| writer.prune_now(now))
+                .map(rows),
             HistoryRequest::SetMinutePeriod(period) => writer
                 .db()
                 .set_minute_period(period)
-                .and_then(|()| writer.prune_now(now)),
+                .and_then(|()| writer.prune_now(now))
+                .map(rows),
+            HistoryRequest::DeleteRange { range, scope } => writer.delete_range(range, scope),
         }
-        .map(|(samples, minutes)| Done {
-            samples: samples as u64,
-            minutes: minutes as u64,
+        .map_err(|error| error.to_string())?;
+        Ok(Done {
+            samples,
+            minutes,
             ..Done::default()
         })
-        .map_err(|error| error.to_string())
     }
+}
+
+fn rows((samples, minutes): (usize, usize)) -> (u64, u64) {
+    (samples as u64, minutes as u64)
 }

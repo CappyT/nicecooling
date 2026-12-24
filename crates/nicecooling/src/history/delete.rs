@@ -1,11 +1,14 @@
-//! The counts of the rows that a delete removes, and the size of the store on disk. They run with
-//! the reader open.
+//! The deletes of the history, the counts of their rows and the size of the store on disk. The
+//! counts run with the reader open. Only the service thread deletes.
 
 use std::path::Path;
 
 use rusqlite::params;
 
-use super::db::HistoryDb;
+use super::db::{
+    COUNT_MINUTES_OF_RANGE, COUNT_SAMPLES_OF_RANGE, DELETE_MINUTES_OF_RANGE,
+    DELETE_SAMPLES_OF_RANGE, HistoryDb,
+};
 
 pub const COUNT_OLD_SAMPLES: &str = "SELECT count(*) FROM samples WHERE series = ?1 AND t < ?2";
 pub const COUNT_OLD_MINUTES: &str = "SELECT count(*) FROM minutes WHERE series = ?1 AND t < ?2";
@@ -40,4 +43,88 @@ pub fn disk_size(path: &Path) -> u64 {
             std::fs::metadata(file).map_or(0, |data| data.len())
         })
         .sum()
+}
+
+/// The times `from <= t <= to`, in Unix seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimeRange {
+    pub from: i64,
+    pub to: i64,
+}
+
+impl TimeRange {
+    pub fn contains(self, t: i64) -> bool {
+        self.from <= t && t <= self.to
+    }
+
+    /// The minute that starts at `minute` holds a second of the range.
+    pub fn overlaps(self, minute: i64) -> bool {
+        minute <= self.to && minute + 59 >= self.from
+    }
+
+    /// The starts of the minutes that overlap the range.
+    fn minutes(self) -> Self {
+        Self {
+            from: self.from.saturating_sub(59),
+            to: self.to,
+        }
+    }
+}
+
+/// The rows of a range.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RangeCount {
+    pub samples: u64,
+    pub minutes: u64,
+    /// The series that have a row in the range.
+    pub series: usize,
+}
+
+/// Count the rows that `delete_range` removes. `scope` is the sensors, or `None` for all.
+pub fn count_range(
+    db: &HistoryDb,
+    range: TimeRange,
+    scope: Option<&[String]>,
+) -> rusqlite::Result<RangeCount> {
+    let mut samples = db.connection().prepare(COUNT_SAMPLES_OF_RANGE)?;
+    let mut minutes = db.connection().prepare(COUNT_MINUTES_OF_RANGE)?;
+    let starts = range.minutes();
+    let mut count = RangeCount::default();
+    for series in db.series_of(scope)? {
+        let of_samples = samples.query_row(params![series, range.from, range.to], |row| {
+            row.get::<_, i64>(0)
+        })? as u64;
+        let of_minutes = minutes.query_row(params![series, starts.from, starts.to], |row| {
+            row.get::<_, i64>(0)
+        })? as u64;
+        count.samples += of_samples;
+        count.minutes += of_minutes;
+        count.series += usize::from(of_samples + of_minutes > 0);
+    }
+    Ok(count)
+}
+
+/// Delete the samples of the range and each minute row that overlaps it. Returns the number of
+/// deleted rows of each table.
+pub(super) fn delete_range(
+    db: &HistoryDb,
+    range: TimeRange,
+    scope: Option<&[String]>,
+) -> rusqlite::Result<(u64, u64)> {
+    let starts = range.minutes();
+    let (mut samples, mut minutes) = (0, 0);
+    for series in db.series_of(scope)? {
+        // A commit per series lets the checkpoint empty the WAL file during a large delete.
+        let tx = db.connection().unchecked_transaction()?;
+        samples += tx.execute(
+            DELETE_SAMPLES_OF_RANGE,
+            params![series, range.from, range.to],
+        )? as u64;
+        minutes += tx.execute(
+            DELETE_MINUTES_OF_RANGE,
+            params![series, starts.from, starts.to],
+        )? as u64;
+        tx.commit()?;
+    }
+    Ok((samples, minutes))
 }

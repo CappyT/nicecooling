@@ -5,11 +5,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use nicecooling::history::delete::{self, Table, count_older_than};
+use nicecooling::history::db;
+use nicecooling::history::delete::{
+    self, RangeCount, Table, TimeRange, count_older_than, count_range,
+};
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
 use nicecooling::history::request::{Done, HistoryHandle, HistoryReply, HistoryRequest};
 use nicecooling::history::service::{HistoryService, StepInput};
 use nicecooling::history::{HistoryDb, MinuteRow, SampleRow};
+use nicecooling::model::{DaemonEvent, SensorSample};
 
 /// A Unix time on a minute boundary.
 const T0: i64 = 1_800_000_000;
@@ -82,12 +86,62 @@ impl Rig {
         }
     }
 
+    /// The sensor event of the second `t` with a value of "a" and of "b". The clock is `clock`.
+    fn event(&mut self, t: i64, clock: i64) {
+        let event = DaemonEvent::Sensors(SensorSample {
+            time_us: t as u64 * 1_000_000,
+            sensors: vec![("a".into(), 1.0, 0), ("b".into(), 1.0, 0)],
+            channels: Vec::new(),
+        });
+        self.service.step(StepInput::Event(&event), clock);
+    }
+
+    /// Delete `from..=to` of the sensors of `scope`, or of all.
+    fn delete_range(&mut self, from: i64, to: i64, scope: Option<&[&str]>, now: i64) -> Done {
+        let request = HistoryRequest::DeleteRange {
+            range: TimeRange { from, to },
+            scope: scope.map(ids),
+        };
+        self.request(request, now).unwrap()
+    }
+
     /// Send a request and run the step that answers it. `now` is the clock.
     fn request(&mut self, request: HistoryRequest, now: i64) -> HistoryReply {
         let answer = self.handle.send(request, self.handle.begin());
         self.service.step(StepInput::NoEvent, now);
         answer.try_recv().expect("a reply")
     }
+}
+
+fn ids(sensors: &[&str]) -> Vec<String> {
+    sensors.iter().map(|id| (*id).to_owned()).collect()
+}
+
+/// The times of the Samples of a sensor, from `T0`.
+fn sample_times(path: &Path, sensor: &str) -> Vec<i64> {
+    let rows = reader(path).samples(sensor, 0, i64::MAX).unwrap();
+    rows.iter().map(|row| row.0 - T0).collect()
+}
+
+/// The start, from `T0`, and the number of Samples of each Minute row of a sensor.
+fn minute_rows(path: &Path, sensor: &str) -> Vec<(i64, i64)> {
+    let rows = reader(path).minutes(sensor, 0, i64::MAX).unwrap();
+    rows.iter().map(|row| (row.t - T0, row.n)).collect()
+}
+
+/// A store with a Sample per second and a Minute row per minute of each sensor in
+/// `T0 + from..T0 + to`.
+fn fill(path: &Path, sensors: &[&str], from: i64, to: i64) {
+    let mut samples = Vec::new();
+    let mut minutes = Vec::new();
+    for sensor in sensors {
+        samples.extend((from..to).map(|t| sample(sensor, T0 + t)));
+        minutes.extend((from..to).step_by(60).map(|t| minute(sensor, T0 + t)));
+    }
+    HistoryDb::open(path)
+        .unwrap()
+        .write_batch(&samples, &minutes)
+        .unwrap();
 }
 
 /// The steps of the query plan of a statement.
@@ -239,4 +293,225 @@ fn disk_size_sums_the_three_files() {
 fn disk_size_of_a_missing_file_is_0() {
     let dir = Dir::new();
     assert_eq!(delete::disk_size(&dir.database()), 0);
+}
+
+#[test]
+fn count_of_600_s_of_3_series_is_1_800_samples_and_30_minute_rows() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a", "b", "c", "d"], -120, 720);
+    let range = TimeRange {
+        from: T0,
+        to: T0 + 599,
+    };
+    let db = reader(&path);
+    let shown = ids(&["a", "b", "c"]);
+    assert_eq!(
+        count_range(&db, range, Some(&shown)).unwrap(),
+        RangeCount {
+            samples: 1800,
+            minutes: 30,
+            series: 3
+        }
+    );
+    assert_eq!(count_range(&db, range, None).unwrap().samples, 2400);
+    let unknown = ids(&["a", "never recorded"]);
+    assert_eq!(count_range(&db, range, Some(&unknown)).unwrap().series, 1);
+    let mut rig = Rig::new(&path);
+    let done = rig.delete_range(T0, T0 + 599, Some(&["a", "b", "c"]), T0 + 720);
+    assert_eq!((done.samples, done.minutes), (1800, 30));
+}
+
+#[test]
+fn delete_of_shown_series_keeps_the_other_series() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a", "b"], 0, 600);
+    let mut rig = Rig::new(&path);
+    rig.delete_range(T0 + 60, T0 + 119, Some(&["a"]), T0 + 600);
+    let left: Vec<i64> = (0..60).chain(120..600).collect();
+    assert_eq!(sample_times(&path, "a"), left);
+    assert_eq!(minute_rows(&path, "a").len(), 9);
+    assert_eq!(sample_times(&path, "b").len(), 600);
+    assert_eq!(minute_rows(&path, "b").len(), 10);
+}
+
+#[test]
+fn delete_of_all_series_in_a_range() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a", "b"], 0, 600);
+    let mut rig = Rig::new(&path);
+    let done = rig.delete_range(T0 + 60, T0 + 119, None, T0 + 600);
+    assert_eq!((done.samples, done.minutes), (120, 2));
+    for sensor in ["a", "b"] {
+        assert_eq!(sample_times(&path, sensor).len(), 540);
+        assert_eq!(minute_rows(&path, sensor).len(), 9);
+    }
+}
+
+#[test]
+fn edge_minutes_are_deleted_whole() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 600);
+    let mut rig = Rig::new(&path);
+    rig.delete_range(T0 + 90, T0 + 210, None, T0 + 600);
+    let samples = sample_times(&path, "a");
+    assert!(samples.contains(&89) && samples.contains(&211));
+    assert!(!samples.contains(&90) && !samples.contains(&210));
+    let minutes: Vec<i64> = minute_rows(&path, "a").iter().map(|row| row.0).collect();
+    assert_eq!(minutes, [0, 240, 300, 360, 420, 480, 540]);
+}
+
+#[test]
+fn minutes_13_59_and_14_11_stay() {
+    let dir = Dir::new();
+    let path = dir.database();
+    // T0 is 14:00:00.
+    fill(&path, &["a"], -120, 900);
+    let mut rig = Rig::new(&path);
+    rig.delete_range(T0 + 30, T0 + 630, None, T0 + 900);
+    let minutes: Vec<i64> = minute_rows(&path, "a").iter().map(|row| row.0).collect();
+    assert_eq!(minutes, [-120, -60, 660, 720, 780, 840]);
+}
+
+#[test]
+fn samples_in_memory_of_the_range_are_dropped() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    for t in 0..=35 {
+        rig.event(T0 + t, T0 + t);
+    }
+    // The batch of the second 30 is in the store. The seconds 31 to 35 are in memory.
+    assert_eq!(sample_times(&path, "a").last(), Some(&30));
+    rig.delete_range(T0 + 20, T0 + 33, Some(&["a"]), T0 + 35);
+    rig.service.step(StepInput::NoEvent, T0 + 90);
+    let left: Vec<i64> = (0..20).chain(34..36).collect();
+    assert_eq!(sample_times(&path, "a"), left);
+    assert_eq!(minute_rows(&path, "a"), [], "its minute sum is dropped");
+    assert_eq!(sample_times(&path, "b").len(), 36);
+    assert_eq!(minute_rows(&path, "b"), [(0, 36)]);
+}
+
+#[test]
+fn sample_of_the_range_that_arrives_after_the_delete_is_dropped() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    rig.event(T0, T0);
+    rig.delete_range(T0, T0 + 20, Some(&["a"]), T0 + 20);
+    // These events waited in the channel.
+    for t in 1..=30 {
+        rig.event(T0 + t, T0 + 30);
+    }
+    rig.service.step(StepInput::NoEvent, T0 + 40);
+    assert_eq!(sample_times(&path, "a"), (21..=30).collect::<Vec<_>>());
+    assert_eq!(sample_times(&path, "b"), (0..=30).collect::<Vec<_>>());
+}
+
+#[test]
+fn range_is_forgotten_after_a_sample_with_a_later_time() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    rig.delete_range(T0, T0 + 20, None, T0 + 20);
+    rig.event(T0 + 10, T0 + 21);
+    rig.event(T0 + 21, T0 + 21);
+    // The clock of the machine went back: the app records again.
+    rig.event(T0 + 11, T0 + 21);
+    rig.service.step(StepInput::NoEvent, T0 + 40);
+    assert_eq!(sample_times(&path, "a"), [11, 21]);
+}
+
+#[test]
+fn range_that_ends_now_leaves_no_late_row() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    for t in 0..=95 {
+        rig.event(T0 + t, T0 + t);
+    }
+    rig.delete_range(T0, T0 + 95, None, T0 + 95);
+    assert_eq!(reader(&path).count("samples").unwrap(), 0);
+    assert_eq!(reader(&path).count("minutes").unwrap(), 0);
+    rig.service.step(StepInput::NoEvent, T0 + 300);
+    assert_eq!(reader(&path).count("samples").unwrap(), 0);
+    assert_eq!(reader(&path).count("minutes").unwrap(), 0);
+}
+
+#[test]
+fn minute_of_the_range_end_holds_only_the_samples_after_the_range() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    for t in 0..=90 {
+        rig.event(T0 + t, T0 + t);
+    }
+    rig.delete_range(T0, T0 + 90, None, T0 + 90);
+    for t in 91..=130 {
+        rig.event(T0 + t, T0 + t);
+    }
+    assert_eq!(minute_rows(&path, "a"), [(60, 29)]);
+    assert_eq!(sample_times(&path, "a").first(), Some(&91));
+}
+
+#[test]
+fn recording_goes_on_after_a_range_delete() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    for t in 0..=100 {
+        rig.event(T0 + t, T0 + t);
+        if t == 50 {
+            rig.delete_range(T0 + 10, T0 + 20, None, T0 + t);
+        }
+    }
+    let left: Vec<i64> = (0..10).chain(21..=100).collect();
+    assert_eq!(sample_times(&path, "a"), left);
+}
+
+#[test]
+fn range_delete_statements_search_the_primary_key() {
+    let store = HistoryDb::open_in_memory().unwrap();
+    for sql in [
+        db::COUNT_SAMPLES_OF_RANGE,
+        db::COUNT_MINUTES_OF_RANGE,
+        db::DELETE_SAMPLES_OF_RANGE,
+        db::DELETE_MINUTES_OF_RANGE,
+    ] {
+        assert_key_search(&store, sql);
+    }
+}
+
+fn add_notes(path: &Path, count: i64) {
+    let db = HistoryDb::open(path).unwrap();
+    for i in 0..count {
+        db.connection()
+            .execute(
+                "INSERT INTO notes (t, text) VALUES (?1, 'note')",
+                [T0 + i * 10],
+            )
+            .unwrap();
+    }
+}
+
+fn note_count(path: &Path) -> i64 {
+    reader(path)
+        .connection()
+        .query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn range_delete_keeps_the_notes() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 600);
+    add_notes(&path, 5);
+    let mut rig = Rig::new(&path);
+    let done = rig.delete_range(T0, T0 + 599, None, T0 + 600);
+    assert_eq!((done.samples, done.notes), (600, 0));
+    assert_eq!(note_count(&path), 5);
 }

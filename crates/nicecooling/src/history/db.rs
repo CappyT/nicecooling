@@ -28,6 +28,17 @@ CREATE TABLE IF NOT EXISTS notes   (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, 
 CREATE INDEX IF NOT EXISTS notes_t ON notes (t);
 ";
 
+/// The statements of a range: a series, the first and the last time. The key of both tables is
+/// `(series, t)`, so each one runs once per series.
+pub const COUNT_SAMPLES_OF_RANGE: &str =
+    "SELECT count(*) FROM samples WHERE series = ?1 AND t BETWEEN ?2 AND ?3";
+pub const COUNT_MINUTES_OF_RANGE: &str =
+    "SELECT count(*) FROM minutes WHERE series = ?1 AND t BETWEEN ?2 AND ?3";
+pub const DELETE_SAMPLES_OF_RANGE: &str =
+    "DELETE FROM samples WHERE series = ?1 AND t BETWEEN ?2 AND ?3";
+pub const DELETE_MINUTES_OF_RANGE: &str =
+    "DELETE FROM minutes WHERE series = ?1 AND t BETWEEN ?2 AND ?3";
+
 /// Why the history database did not open.
 #[derive(Debug)]
 pub enum OpenError {
@@ -369,6 +380,25 @@ impl HistoryDb {
             .prepare_cached("SELECT id FROM series")?
             .query_map([], |row| row.get(0))?
             .collect()
+    }
+
+    /// The series of these sensors, or all of them. A sensor that was never recorded has none.
+    pub(super) fn series_of(&self, scope: Option<&[String]>) -> rusqlite::Result<Vec<i64>> {
+        let Some(sensors) = scope else {
+            return self.series_ids();
+        };
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT id FROM series WHERE sensor = ?1")?;
+        let mut ids = Vec::new();
+        for sensor in sensors {
+            ids.extend(
+                statement
+                    .query_row([sensor], |row| row.get::<_, i64>(0))
+                    .optional()?,
+            );
+        }
+        Ok(ids)
     }
 
     /// The unit of a sensor series, `None` for a sensor that was never recorded.

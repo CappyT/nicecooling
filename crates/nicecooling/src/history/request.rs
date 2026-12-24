@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
+use super::delete::TimeRange;
 use super::prefs::{MinutePeriod, SamplePeriod};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -12,6 +13,12 @@ pub enum HistoryRequest {
     /// Write the period, then prune with it.
     SetSamplePeriod(SamplePeriod),
     SetMinutePeriod(MinutePeriod),
+    /// Delete the rows of a range.
+    DeleteRange {
+        range: TimeRange,
+        /// The sensors, or `None` for all.
+        scope: Option<Vec<String>>,
+    },
 }
 
 /// The rows that a request removed.

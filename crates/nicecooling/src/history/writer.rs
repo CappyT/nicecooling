@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::db::{HistoryDb, MinuteRow, SampleRow};
+use super::delete::{self, TimeRange};
 use super::prefs::HistoryPrefs;
 use super::prune::prune;
 use super::{BATCH_INTERVAL_S, PRUNE_INTERVAL_S};
@@ -29,6 +30,21 @@ impl MinuteAcc {
     }
 }
 
+/// A range that the user deleted. Its samples can still wait in the event channel.
+struct Deleted {
+    range: TimeRange,
+    /// `None`: all sensors.
+    scope: Option<Vec<String>>,
+}
+
+impl Deleted {
+    fn holds(&self, sensor: &str) -> bool {
+        self.scope
+            .as_ref()
+            .is_none_or(|scope| scope.iter().any(|id| id == sensor))
+    }
+}
+
 /// Buffers samples and writes them in one transaction every 10 s. The caller gives the time,
 /// so a test drives it with a simulated clock.
 pub struct HistoryWriter {
@@ -36,6 +52,7 @@ pub struct HistoryWriter {
     prefs: HistoryPrefs,
     pending: Vec<SampleRow>,
     minutes: BTreeMap<(String, i64), MinuteAcc>,
+    deleted: Vec<Deleted>,
     last_flush: Option<i64>,
     last_prune: Option<i64>,
     minute_floor: i64,
@@ -49,6 +66,7 @@ impl HistoryWriter {
             prefs: HistoryPrefs::default(),
             pending: Vec::new(),
             minutes: BTreeMap::new(),
+            deleted: Vec::new(),
             last_flush: None,
             last_prune: None,
             minute_floor: i64::MIN,
@@ -75,6 +93,14 @@ impl HistoryWriter {
     /// Queue one sample. `t` is in Unix seconds.
     pub fn record(&mut self, t: i64, sensor: &str, unit: &str, value: Option<f64>) {
         if self.prefs.excluded.contains(sensor) {
+            return;
+        }
+        self.deleted.retain(|deleted| t <= deleted.range.to);
+        if self
+            .deleted
+            .iter()
+            .any(|deleted| deleted.range.contains(t) && deleted.holds(sensor))
+        {
             return;
         }
         let minute = t - t.rem_euclid(60);
@@ -120,6 +146,23 @@ impl HistoryWriter {
         let removed = prune(&mut self.db, now, samples, minutes)?;
         self.last_prune = Some(now);
         Ok(removed)
+    }
+
+    /// Delete a range from the store and from memory, for the sensors of `scope` or for all. A
+    /// sample of the range that arrives later is dropped. Returns the deleted rows of each table.
+    pub(super) fn delete_range(
+        &mut self,
+        range: TimeRange,
+        scope: Option<Vec<String>>,
+    ) -> rusqlite::Result<(u64, u64)> {
+        let deleted = Deleted { range, scope };
+        self.pending
+            .retain(|row| !(range.contains(row.t) && deleted.holds(&row.sensor)));
+        self.minutes
+            .retain(|(sensor, minute), _| !(range.overlaps(*minute) && deleted.holds(sensor)));
+        let rows = delete::delete_range(&self.db, range, deleted.scope.as_deref());
+        self.deleted.push(deleted);
+        rows
     }
 
     fn flush(&mut self, now: i64) -> rusqlite::Result<()> {
