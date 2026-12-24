@@ -22,8 +22,8 @@ use crate::screens::history_tools::{NoteMenu, NoteUi, note_tooltip, time_at, vie
 use crate::screens::leakshield::charts::{paint_text, row_center, shape_with};
 use crate::screens::sensors_view::PickRow;
 use crate::screens::ui::{
-    TagKind, Tip as _, caption, card, heading, notice_of, page, seg, seg_item, select_trigger,
-    severity_icon, tag, text_width, with_popover,
+    TagKind, Tip as _, caption, card, drawn_button, heading, notice_of, page, seg, seg_item,
+    select_trigger, severity_icon, tag, text_width, with_popover,
 };
 use crate::tokens::Palette;
 use crate::widgets::paint::{at, hatch, polygon, polyline, rect, trace};
@@ -248,13 +248,10 @@ impl ScreenView {
                         + VALUES_GAP
                 });
                 for (index, chart) in model.charts.iter().enumerate() {
-                    let mut chart_card = card(p).child(
-                        div()
-                            .px(px(18.))
-                            .pt(px(12.))
-                            .pb(px(12.))
-                            .child(self.history_chart(index, chart, &model, columns, p, cx)),
-                    );
+                    let mut chart_card =
+                        card(p).child(div().px(px(18.)).pt(px(12.)).pb(px(12.)).child(
+                            self.history_chart(index, chart, &model, columns, p, window, cx),
+                        ));
                     for series_index in &chart.series {
                         if let Some(series) = model.series.get(*series_index) {
                             chart_card = chart_card.child(self.legend_row(
@@ -344,6 +341,7 @@ impl ScreenView {
     }
 
     /// One chart: the axes, the series, the gaps, the markers and the cursor.
+    #[allow(clippy::too_many_arguments)]
     fn history_chart(
         &mut self,
         index: usize,
@@ -351,6 +349,7 @@ impl ScreenView {
         model: &HistoryModel,
         [left, right]: [f32; 2],
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let view = cx.entity();
@@ -622,11 +621,10 @@ impl ScreenView {
             .h(px(20.));
         for (note, x) in model.notes.iter().zip(&labels.notes) {
             let (view, edit) = (view.clone(), NoteUi::edit(note));
-            let name = format!("note-{index}-{}", note.id);
+            let name = SharedString::from(format!("note-{index}-{}", note.id));
             icons = icons.child(
-                div()
-                    .id(SharedString::from(name.clone()))
-                    .debug_selector(move || name)
+                drawn_button(name.clone(), note_tooltip(note), 6., p, window, cx)
+                    .debug_selector(move || name.to_string())
                     .absolute()
                     .left(gpui::relative(*x))
                     .ml(px(-10.))
@@ -634,9 +632,7 @@ impl ScreenView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(6.))
                     .bg(p.card)
-                    .cursor_pointer()
                     .occlude()
                     .tip(note_tooltip(note))
                     .on_click(move |_, _, cx| {

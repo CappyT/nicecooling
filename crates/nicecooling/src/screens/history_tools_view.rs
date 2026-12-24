@@ -34,8 +34,8 @@ use crate::screens::history_tools::{
 use crate::screens::settings::StoreState;
 use crate::screens::settings_view::{delete_dialog, read_count};
 use crate::screens::ui::{
-    caption, in_shell, label, modal, modal_of, popover, seg, seg_item, select_trigger, with_menu,
-    with_popover,
+    caption, drawn_button, in_shell, label, modal, modal_of, popover, seg, seg_item,
+    select_trigger, with_menu, with_popover,
 };
 use crate::tokens::Palette;
 
@@ -590,6 +590,10 @@ impl ScreenView {
                             .child(div().flex_none().child(dialog.automatic.clone()))
                             .child(
                                 Switch::new(SharedString::from(format!("axis-auto-{unit}")))
+                                    .accessibility_label(format!(
+                                        "{}: {}",
+                                        dialog.automatic, row.unit_text
+                                    ))
                                     .checked(row.automatic)
                                     .on_click(move |on, _, cx| {
                                         let on = *on;
@@ -647,8 +651,13 @@ impl ScreenView {
             self.style_popover(&model, p, window, cx)
         });
         let is_open = popover.is_some();
-        let mark = div()
-            .id(SharedString::from(format!("color-mark-{sensor}")))
+        let name = format!(
+            "{}: {}",
+            self.model.read(cx).locale.tr("history.style.color"),
+            series.name
+        );
+        let id = SharedString::from(format!("color-mark-{sensor}"));
+        let mark = drawn_button(id, name, 6., p, window, cx)
             .debug_selector({
                 let name = format!("color-mark-{sensor}");
                 move || name
@@ -687,16 +696,14 @@ impl ScreenView {
     ) -> AnyElement {
         let view = cx.entity();
         let mut swatches = h_flex().gap(px(6.));
-        for (color, selected) in &model.swatches {
+        for (index, (color, selected)) in model.swatches.iter().enumerate() {
             let color = *color;
+            let id = SharedString::from(format!("swatch-{}", String::from(color)));
+            let name = format!("{} {}", model.color_label, index + 1);
             swatches = swatches.child(
-                div()
-                    .id(SharedString::from(format!(
-                        "swatch-{}",
-                        String::from(color)
-                    )))
+                drawn_button(id, name, 6., p, window, cx)
+                    .aria_selected(*selected)
                     .size(px(24.))
-                    .rounded(px(6.))
                     .bg(series_color(color, p))
                     .border_2()
                     .border_color(if *selected {
@@ -704,7 +711,6 @@ impl ScreenView {
                     } else {
                         gpui::transparent_black()
                     })
-                    .cursor_pointer()
                     .on_click(act(&view, move |this, _, _| {
                         // The swatch is the newer choice: a typed color that still waits in the
                         // input does not come after it.
@@ -738,18 +744,21 @@ impl ScreenView {
                 })),
             );
         }
-        let fill = Switch::new("style-fill").checked(model.fill).on_click({
-            let view = view.clone();
-            move |on, _, cx| {
-                let on = *on;
-                view.update(cx, |this, cx| {
-                    if let Some(style) = &this.tools.style {
-                        this.history.setup_mut(&style.sensor).fill = on;
-                    }
-                    cx.notify();
-                })
-            }
-        });
+        let fill = Switch::new("style-fill")
+            .accessibility_label(model.fill_label.clone())
+            .checked(model.fill)
+            .on_click({
+                let view = view.clone();
+                move |on, _, cx| {
+                    let on = *on;
+                    view.update(cx, |this, cx| {
+                        if let Some(style) = &this.tools.style {
+                            this.history.setup_mut(&style.sensor).fill = on;
+                        }
+                        cx.notify();
+                    })
+                }
+            });
         popover(p)
             .id("style-popover")
             .w(px(280.))
@@ -940,8 +949,10 @@ impl ScreenView {
             body.push(
                 dialog_row(
                     name.clone(),
-                    Switch::new("history-export-min-max").checked(*on).on_click(
-                        move |on, _, cx| {
+                    Switch::new("history-export-min-max")
+                        .accessibility_label(name.clone())
+                        .checked(*on)
+                        .on_click(move |on, _, cx| {
                             let on = *on;
                             view.update(cx, |this, cx| {
                                 if let Some(export) = &mut this.tools.export {
@@ -949,8 +960,7 @@ impl ScreenView {
                                 }
                                 cx.notify();
                             })
-                        },
-                    ),
+                        }),
                 )
                 .into_any_element(),
             );

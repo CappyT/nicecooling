@@ -224,9 +224,10 @@ impl ScreenView {
                 let view = view.clone();
                 h_flex()
                     .gap(px(12.))
-                    .child(label(text).flex_1())
+                    .child(label(text.clone()).flex_1())
                     .child(
                         Switch::new("history-delete-notes")
+                            .accessibility_label(text)
                             .checked(delete.notes)
                             .on_click(move |on, _, cx| {
                                 let on = *on;
@@ -402,6 +403,7 @@ impl ScreenView {
                     )
                     .child(
                         Switch::new(SharedString::from(format!("recorded-{}", row.id)))
+                            .accessibility_label(row.name.clone())
                             .checked(row.on)
                             .on_click(move |on, _, cx| {
                                 let on = *on;

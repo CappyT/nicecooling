@@ -281,6 +281,28 @@ pub fn seg_item(
         })
 }
 
+/// A drawn element with no text as a button of the mouse and the keyboard. `name` is its
+/// accessible name. The caller adds the click handler: Enter and Space run it too.
+pub fn drawn_button(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    radius: f32,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let id: ElementId = id.into();
+    let focus = keyed_focus(&id, true, window, cx);
+    let focused = focus.is_focused(window);
+    let button = div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .aria_label(name)
+        .rounded(px(radius))
+        .cursor_pointer();
+    keyboard_control(button, &focus, radius, p.accent_bg, focused)
+}
+
 /// The width of a text in px, in the font of the window.
 pub(crate) fn text_width(window: &Window, text: &str, size: f32, weight: FontWeight) -> f32 {
     let mut font = window.text_style().font();

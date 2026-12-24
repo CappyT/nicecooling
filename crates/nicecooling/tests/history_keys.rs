@@ -529,3 +529,50 @@ fn plot_makes_room_for_long_tick_labels(cx: &mut TestAppContext) {
     assert!(after.left() > before.left() + gpui::px(10.));
     assert_eq!(after.right(), before.right(), "the other axis is the same");
 }
+
+#[gpui::test]
+fn drawn_controls_work_with_the_keyboard(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "drawn-keys", Language::English);
+    let t = now_s() - 300;
+    HistoryDb::open(&rig.dir.path().join("history.db"))
+        .unwrap()
+        .connection()
+        .execute("INSERT INTO notes (t, text) VALUES (?1, 'pump')", [t])
+        .unwrap();
+    // A small change of the window starts a new read.
+    rig.desk
+        .view(|view, _| view.history_ui().zoom_to(t - 299, t + 300));
+    rig.desk.draw();
+    let desk = &mut rig.desk;
+    // No ring after a mouse action.
+    let mark = "color-mark-nct6798_temp1";
+    desk.click(mark);
+    assert!(desk.find("nc-focus-ring").is_none());
+    desk.click(mark);
+
+    /// Press Tab until the ring is around this element.
+    fn tab_to(desk: &mut Desk, name: &str) {
+        for _ in 0..60 {
+            desk.keys("tab");
+            if desk.find("nc-focus-ring").is_some()
+                && desk.at("nc-focus-ring").contains(&desk.at(name).center())
+                && desk.at("nc-focus-ring").size.width < gpui::px(40.)
+            {
+                return;
+            }
+        }
+        panic!("Tab does not reach {name}");
+    }
+    tab_to(desk, "note-0-1");
+    desk.keys("enter");
+    let open = desk.view(|view, _| view.tools_ui().note.take());
+    assert_eq!(open.map(|note| note.text), Some("pump".to_owned()));
+    desk.draw();
+    tab_to(desk, mark);
+    desk.keys("space");
+    assert!(desk.find("style-popover").is_some());
+    tab_to(desk, "swatch-s4");
+    desk.keys("enter");
+    let color = desk.view(|view, _| view.history_ui().color_of("nct6798_temp1"));
+    assert_eq!(String::from(color), "s4");
+}
