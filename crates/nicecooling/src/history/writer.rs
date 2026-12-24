@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::db::{HistoryDb, MinuteRow, SampleRow};
-use super::delete::{self, TimeRange};
+use super::delete::{self, HistoryRange};
 use super::prefs::HistoryPrefs;
 use super::prune::prune;
 use super::{BATCH_INTERVAL_S, PRUNE_INTERVAL_S};
@@ -32,7 +32,7 @@ impl MinuteAcc {
 
 /// A range that the user deleted. Its samples can still wait in the event channel.
 struct Deleted {
-    range: TimeRange,
+    range: HistoryRange,
     /// `None`: all sensors.
     scope: Option<Vec<String>>,
 }
@@ -152,7 +152,7 @@ impl HistoryWriter {
     /// sample of the range that arrives later is dropped. Returns the deleted rows of each table.
     pub(super) fn delete_range(
         &mut self,
-        range: TimeRange,
+        range: HistoryRange,
         scope: Option<Vec<String>>,
     ) -> rusqlite::Result<(u64, u64)> {
         let deleted = Deleted { range, scope };
@@ -175,7 +175,7 @@ impl HistoryWriter {
         self.pending.clear();
         self.minutes.clear();
         self.deleted.push(Deleted {
-            range: TimeRange {
+            range: HistoryRange {
                 from: i64::MIN,
                 to: now - 1,
             },

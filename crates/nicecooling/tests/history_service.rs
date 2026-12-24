@@ -6,7 +6,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
 use nicecooling::history::csv::Column;
-use nicecooling::history::delete::TimeRange;
+use nicecooling::history::delete::HistoryRange;
 use nicecooling::history::export::{self, Export, Outcome};
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
 use nicecooling::history::query::{Resolution, load_series, window_kind};
@@ -417,7 +417,10 @@ fn guard_is_held_until_the_reply_after_the_compaction() {
             Ok(())
         },
     );
-    let answer = handle.send(HistoryRequest::DeleteAll { notes: false }, handle.begin());
+    let answer = handle.send(
+        HistoryRequest::DeleteHistory { notes: false },
+        handle.begin(),
+    );
     service.step(StepInput::NoEvent, T0);
     assert_eq!(*seen.lock().unwrap(), [true]);
     assert_eq!(reply(&answer).unwrap().samples, 20_000);
@@ -429,7 +432,7 @@ fn busy_is_true_while_a_request_with_a_guard_waits() {
     let dir = Dir::new();
     let mut rig = rig(&dir.database());
     let request = HistoryRequest::DeleteRange {
-        range: TimeRange { from: 0, to: T0 },
+        range: HistoryRange { from: 0, to: T0 },
         scope: None,
     };
     let _answer = rig.handle.send(request, rig.handle.begin());
@@ -509,7 +512,7 @@ fn chart_read_works_while_an_operation_runs() {
         },
     );
     let request = HistoryRequest::DeleteRange {
-        range: TimeRange {
+        range: HistoryRange {
             from: T0 - 20_000,
             to: T0 - 5_001,
         },

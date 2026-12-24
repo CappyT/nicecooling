@@ -38,3 +38,6 @@ ServerConnection
 # Variants of the `QoS` enum of the rumqttc API (the library, not our code).
 AtLeastOnce
 AtMostOnce
+
+# A PRAGMA of SQLite (the library, not our code).
+page_size

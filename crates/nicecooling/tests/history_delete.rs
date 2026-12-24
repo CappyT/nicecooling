@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use nicecooling::history::db;
 use nicecooling::history::delete::{
-    self, HistoryCount, MIN_FREE_BYTES, RangeCount, Table, TimeRange, count_all, count_older_than,
-    count_range, should_compact,
+    self, HistoryCount, HistoryRange, MIN_FREE_BYTES, RangeCount, Table, count_all,
+    count_older_than, count_range, should_compact,
 };
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
 use nicecooling::history::request::{Done, HistoryHandle, HistoryReply, HistoryRequest};
@@ -120,7 +120,7 @@ impl Rig {
     /// Delete `from..=to` of the sensors of `scope`, or of all.
     fn delete_range(&mut self, from: i64, to: i64, scope: Option<&[&str]>, now: i64) -> Done {
         let request = HistoryRequest::DeleteRange {
-            range: TimeRange { from, to },
+            range: HistoryRange { from, to },
             scope: scope.map(ids),
         };
         self.request(request, now).unwrap()
@@ -321,7 +321,7 @@ fn count_of_600_s_of_3_series_is_1_800_samples_and_30_minute_rows() {
     let dir = Dir::new();
     let path = dir.database();
     fill(&path, &["a", "b", "c", "d"], -120, 720);
-    let range = TimeRange {
+    let range = HistoryRange {
         from: T0,
         to: T0 + 599,
     };
@@ -593,7 +593,7 @@ fn delete_all_empties_samples_and_minutes() {
     fill(&path, &["a", "b"], 0, 600);
     let mut rig = Rig::new(&path);
     let done = rig
-        .request(HistoryRequest::DeleteAll { notes: false }, T0 + 700)
+        .request(HistoryRequest::DeleteHistory { notes: false }, T0 + 700)
         .unwrap();
     assert_eq!((done.samples, done.minutes, done.notes), (1200, 20, 0));
     assert_eq!(count_all(&reader(&path)).unwrap(), HistoryCount::default());
@@ -606,7 +606,7 @@ fn delete_all_keeps_the_notes_by_default() {
     fill(&path, &["a"], 0, 60);
     add_notes(&path, 12);
     let mut rig = Rig::new(&path);
-    rig.request(HistoryRequest::DeleteAll { notes: false }, T0 + 700)
+    rig.request(HistoryRequest::DeleteHistory { notes: false }, T0 + 700)
         .unwrap();
     assert_eq!(note_count(&path), 12);
 }
@@ -619,7 +619,7 @@ fn delete_all_with_the_switch_removes_the_notes() {
     add_notes(&path, 12);
     let mut rig = Rig::new(&path);
     let done = rig
-        .request(HistoryRequest::DeleteAll { notes: true }, T0 + 700)
+        .request(HistoryRequest::DeleteHistory { notes: true }, T0 + 700)
         .unwrap();
     assert_eq!(done.notes, 12);
     assert_eq!(note_count(&path), 0);
@@ -643,7 +643,7 @@ fn series_ids_stay_after_delete_all() {
     };
     let before = series(&path);
     assert_eq!(before.len(), 2);
-    rig.request(HistoryRequest::DeleteAll { notes: true }, T0 + 5)
+    rig.request(HistoryRequest::DeleteHistory { notes: true }, T0 + 5)
         .unwrap();
     rig.event(T0 + 20, T0 + 20);
     assert_eq!(series(&path), before);
@@ -656,7 +656,7 @@ fn sample_before_delete_all_that_arrives_later_is_dropped() {
     let path = dir.database();
     let mut rig = Rig::new(&path);
     rig.event(T0, T0);
-    rig.request(HistoryRequest::DeleteAll { notes: false }, T0 + 50)
+    rig.request(HistoryRequest::DeleteHistory { notes: false }, T0 + 50)
         .unwrap();
     for t in 1..=70 {
         rig.event(T0 + t, T0 + 70);
@@ -673,7 +673,7 @@ fn minute_in_progress_at_delete_all_holds_only_later_samples() {
     for t in 0..=30 {
         rig.event(T0 + t, T0 + t);
     }
-    rig.request(HistoryRequest::DeleteAll { notes: false }, T0 + 31)
+    rig.request(HistoryRequest::DeleteHistory { notes: false }, T0 + 31)
         .unwrap();
     for t in 31..=70 {
         rig.event(T0 + t, T0 + t);
@@ -687,7 +687,7 @@ fn next_sample_is_recorded_after_delete_all() {
     let path = dir.database();
     let mut rig = Rig::new(&path);
     rig.event(T0, T0);
-    rig.request(HistoryRequest::DeleteAll { notes: false }, T0 + 1)
+    rig.request(HistoryRequest::DeleteHistory { notes: false }, T0 + 1)
         .unwrap();
     rig.event(T0 + 1, T0 + 1);
     rig.service.step(StepInput::NoEvent, T0 + 20);
@@ -803,7 +803,7 @@ fn delete_all_leaves_files_below_1_mb() {
     let mut rig = Rig::compacting(&path);
     assert!(delete::disk_size(&path) > MB);
     let done = rig
-        .request(HistoryRequest::DeleteAll { notes: false }, T0 + 50_000)
+        .request(HistoryRequest::DeleteHistory { notes: false }, T0 + 50_000)
         .unwrap();
     assert_eq!(done.not_compacted, None);
     let size = delete::disk_size(&path);

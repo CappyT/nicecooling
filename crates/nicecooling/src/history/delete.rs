@@ -47,12 +47,12 @@ pub fn disk_size(path: &Path) -> u64 {
 
 /// The times `from <= t <= to`, in Unix seconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TimeRange {
+pub struct HistoryRange {
     pub from: i64,
     pub to: i64,
 }
 
-impl TimeRange {
+impl HistoryRange {
     pub fn contains(self, t: i64) -> bool {
         self.from <= t && t <= self.to
     }
@@ -83,7 +83,7 @@ pub struct RangeCount {
 /// Count the rows that `delete_range` removes. `scope` is the sensors, or `None` for all.
 pub fn count_range(
     db: &HistoryDb,
-    range: TimeRange,
+    range: HistoryRange,
     scope: Option<&[String]>,
 ) -> rusqlite::Result<RangeCount> {
     let mut samples = db.connection().prepare(COUNT_SAMPLES_OF_RANGE)?;
@@ -108,7 +108,7 @@ pub fn count_range(
 /// deleted rows of each table.
 pub(super) fn delete_range(
     db: &HistoryDb,
-    range: TimeRange,
+    range: HistoryRange,
     scope: Option<&[String]>,
 ) -> rusqlite::Result<(u64, u64)> {
     let starts = range.minutes();
@@ -140,7 +140,7 @@ pub struct HistoryCount {
 }
 
 pub fn count_all(db: &HistoryDb) -> rusqlite::Result<HistoryCount> {
-    let everything = TimeRange {
+    let everything = HistoryRange {
         from: i64::MIN,
         to: i64::MAX,
     };

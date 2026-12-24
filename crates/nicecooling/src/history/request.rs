@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use super::delete::TimeRange;
+use super::delete::HistoryRange;
 use super::prefs::{MinutePeriod, SamplePeriod};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -15,12 +15,12 @@ pub enum HistoryRequest {
     SetMinutePeriod(MinutePeriod),
     /// Delete the rows of a range.
     DeleteRange {
-        range: TimeRange,
+        range: HistoryRange,
         /// The sensors, or `None` for all.
         scope: Option<Vec<String>>,
     },
     /// Delete every sample and every minute row, and the Notes when `notes` is on.
-    DeleteAll {
+    DeleteHistory {
         notes: bool,
     },
 }

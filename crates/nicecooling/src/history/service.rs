@@ -181,7 +181,7 @@ impl HistoryService {
                 .delete_range(range, scope)
                 .map(|(samples, minutes)| (samples, minutes, 0)),
             // The clock, and not the time of the newest sample: older samples can still wait.
-            HistoryRequest::DeleteAll { notes } => writer.delete_all(notes, clock_s),
+            HistoryRequest::DeleteHistory { notes } => writer.delete_all(notes, clock_s),
         }
         .map_err(|error| error.to_string())?;
         Ok(Done {
