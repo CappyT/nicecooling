@@ -27,7 +27,6 @@ pub(crate) fn shape(window: &Window, text: &str, color: Hsla, bold: bool) -> Sha
     shape_with(window, text, color, font, 12.0)
 }
 
-/// One line of text for a canvas in `font` at `size` px.
 /// `shape` for a text that never ends in the middle: it gets smaller when it is wider than
 /// `room`.
 pub fn shape_fitting(window: &Window, text: &str, color: Hsla, room: f32) -> ShapedLine {
@@ -40,6 +39,7 @@ pub fn shape_fitting(window: &Window, text: &str, color: Hsla, room: f32) -> Sha
     shape_with(window, text, color, font, 12.0 * factor)
 }
 
+/// One line of text for a canvas in `font` at `size` px.
 pub(crate) fn shape_with(
     window: &Window,
     text: &str,
