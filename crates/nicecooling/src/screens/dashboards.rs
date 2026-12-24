@@ -8,6 +8,10 @@ use crate::screens::format::{digits, unit_text};
 use crate::screens::leakshield::charts::GAUGE_MAX;
 use crate::widgets::loop_diagram::last_value_time;
 
+/// The state of the Dashboards screen.
+#[derive(Clone, Debug, Default)]
+pub struct DashboardsUi {}
+
 /// The decimals of a new Tile on a sensor with this unit.
 pub fn default_decimals(unit: &str) -> usize {
     digits(unit)

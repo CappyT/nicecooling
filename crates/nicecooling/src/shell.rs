@@ -7,6 +7,7 @@ use crate::model::{AppState, Link, Severity, format_countdown};
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Overview,
+    Dashboards,
     Loops,
     Channels,
     Sensors,
@@ -26,6 +27,7 @@ impl Page {
     pub fn title_key(&self) -> &'static str {
         match self {
             Self::Overview => "nav.overview",
+            Self::Dashboards => "nav.dashboards",
             Self::Loops => "nav.loops",
             Self::Channels => "nav.channels",
             Self::Sensors => "nav.sensors",
@@ -217,10 +219,16 @@ fn sidebar(state: &AppState, locale: Locale) -> (Vec<NavGroup>, NavEntry) {
     let snapshot = &state.snapshot;
     let mut groups = vec![NavGroup {
         title: None,
-        entries: [Page::Overview, Page::Loops, Page::Channels, Page::Sensors]
-            .into_iter()
-            .map(|page| entry(locale, page, None))
-            .collect(),
+        entries: [
+            Page::Overview,
+            Page::Dashboards,
+            Page::Loops,
+            Page::Channels,
+            Page::Sensors,
+        ]
+        .into_iter()
+        .map(|page| entry(locale, page, None))
+        .collect(),
     }];
 
     if !snapshot.leakshields.is_empty() {

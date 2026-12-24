@@ -1,5 +1,6 @@
 nav:
   overview: Übersicht
+  dashboards: Dashboards
   loops: Loops
   channels: Kanäle
   sensors: Sensoren
@@ -291,6 +292,9 @@ overview:
     manual_detail: Regelgruppen warten, bis Sie die manuelle Aktivierung aufheben.
     down_detail: Profile und Regelgruppen brauchen den Daemon.
 dashboards:
+  empty:
+    title: "Noch kein Dashboard"
+    text: "Ein Dashboard ist eine Seite, die Sie aus Kacheln bauen: Werte, Anzeigen, Balken, Diagramme und Texte."
   limit:
     above: "über %{value}"
     below: "unter %{value}"

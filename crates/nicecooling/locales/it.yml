@@ -1,5 +1,6 @@
 nav:
   overview: Panoramica
+  dashboards: Dashboard
   loops: Loop
   channels: Canali
   sensors: Sensori
@@ -291,6 +292,9 @@ overview:
     manual_detail: I gruppi di regole attendono finché non lo revochi.
     down_detail: I Profili e i gruppi di regole richiedono il demone.
 dashboards:
+  empty:
+    title: "Ancora nessuna Dashboard"
+    text: "Una Dashboard è una pagina che costruisci con i riquadri: valori, indicatori, barre, grafici e testi."
   limit:
     above: "sopra %{value}"
     below: "sotto %{value}"

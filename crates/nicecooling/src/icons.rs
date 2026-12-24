@@ -46,6 +46,7 @@ icons! {
     Flask => "flask",
     Gauge => "gauge",
     Graph => "graph",
+    Grid => "grid",
     Grip => "grip",
     Home => "home",
     Info => "info",

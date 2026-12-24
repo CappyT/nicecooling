@@ -1,5 +1,6 @@
 nav:
   overview: Overview
+  dashboards: Dashboards
   loops: Loops
   channels: Channels
   sensors: Sensors
@@ -291,6 +292,9 @@ overview:
     manual_detail: Rule groups wait until you revoke it.
     down_detail: Profiles and Rule groups need the daemon.
 dashboards:
+  empty:
+    title: "No Dashboard yet"
+    text: "A Dashboard is a page that you build from Tiles: values, gauges, bars, charts and texts."
   limit:
     above: "above %{value}"
     below: "below %{value}"

@@ -92,8 +92,9 @@ fn show(cx: &mut TestAppContext, model: &gpui::Entity<AppModel>, page: Page) {
     draw(cx);
 }
 
-const PAGES: [Page; 10] = [
+const PAGES: [Page; 11] = [
     Page::Overview,
+    Page::Dashboards,
     Page::Sensors,
     Page::Channels,
     Page::Loops,

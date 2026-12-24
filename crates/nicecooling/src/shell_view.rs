@@ -85,6 +85,7 @@ pub struct ShellView {
 fn nav_icon(page: &Page) -> NcIcon {
     match page {
         Page::Overview | Page::FirstRun => NcIcon::Home,
+        Page::Dashboards => NcIcon::Grid,
         Page::Loops => NcIcon::Loop,
         Page::Channels => NcIcon::Fan,
         Page::Sensors => NcIcon::Gauge,

@@ -285,6 +285,7 @@ fn app_shell_labels() {
     // The copy table of docs/ui/screens/app-shell.md.
     let table = [
         ("nav.overview", "Overview", "Panoramica"),
+        ("nav.dashboards", "Dashboards", "Dashboard"),
         ("nav.loops", "Loops", "Loop"),
         ("nav.channels", "Channels", "Canali"),
         ("nav.sensors", "Sensors", "Sensori"),
@@ -337,5 +338,29 @@ fn app_shell_labels() {
         .iter()
         .map(|e| e.label.as_str())
         .collect();
-    assert_eq!(names, ["Panoramica", "Loop", "Canali", "Sensori"]);
+    assert_eq!(
+        names,
+        ["Panoramica", "Dashboard", "Loop", "Canali", "Sensori"]
+    );
+}
+
+#[test]
+fn dashboards_entry_follows_overview() {
+    let model = ShellModel::build(&online_state(), 0, EN);
+    let first = &model.groups[0].entries;
+    assert_eq!(
+        (&first[0].page, &first[1].page),
+        (&Page::Overview, &Page::Dashboards)
+    );
+    assert_eq!(
+        (first[1].label.as_str(), &first[1].badge),
+        ("Dashboards", &None)
+    );
+}
+
+/// Alt+2 opens the second page of the shell.
+#[test]
+fn second_page_of_the_shell_is_dashboards() {
+    let model = ShellModel::build(&online_state(), 0, EN);
+    assert_eq!(model.pages()[1], Page::Dashboards);
 }

@@ -190,7 +190,7 @@ A new integration test file of the app is under `crates/nicecooling/tests/` and 
 
 In this section, tests put Dashboards into the Dashboard store with `set`. The view draws the buttons "New Dashboard" and "Edit". They have no action until section 5.
 
-- [ ] 4.1 Add the screen to the shell.
+- [x] 4.1 Add the screen to the shell.
   - Modify `crates/nicecooling/src/shell.rs`: `Page::Dashboards`, its `title_key` `nav.dashboards`, and the entry directly after `Page::Overview` in the first group of `sidebar`. When `Page::Graphs` of `add-node-graph` is on the branch, keep its lines.
   - Modify `crates/nicecooling/src/shell_view.rs`: `nav_icon` gives `NcIcon::Grid`.
   - Modify `crates/nicecooling/src/icons.rs`: the icons `Grid` and `Redo`. Create `crates/nicecooling/assets/nc/grid.svg` and `crates/nicecooling/assets/nc/redo.svg`, with the shapes of task 3.2.

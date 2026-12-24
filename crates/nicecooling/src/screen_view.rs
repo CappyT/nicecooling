@@ -22,6 +22,7 @@ use crate::model::AppState;
 use crate::screens::ScreenInput;
 use crate::screens::alarms::AlarmsUi;
 use crate::screens::channels::ChannelsUi;
+use crate::screens::dashboards::DashboardsUi;
 use crate::screens::first_run::FirstRunUi;
 use crate::screens::graphs::GraphsUi;
 use crate::screens::history::{ChartData, HistoryUi};
@@ -93,6 +94,8 @@ pub struct ScreenView {
     pub(crate) model: Entity<AppModel>,
     pub(crate) commands: UnboundedSender<Command>,
     pub(crate) sensors: SensorsUi,
+    #[allow(dead_code)]
+    pub(crate) dashboards: DashboardsUi,
     pub(crate) channels: ChannelsUi,
     pub(crate) loops: LoopsUi,
     pub(crate) history: HistoryUi,
@@ -194,6 +197,7 @@ impl ScreenView {
             model,
             commands,
             sensors,
+            dashboards: DashboardsUi::default(),
             channels: ChannelsUi::default(),
             loops: LoopsUi::default(),
             history: HistoryUi::default(),
@@ -558,6 +562,7 @@ impl Render for ScreenView {
         let mut strip = None;
         let content: AnyElement = match page {
             Page::Overview => self.render_overview(&p, window, cx),
+            Page::Dashboards => self.render_dashboards(&p, cx),
             Page::Sensors => self.render_sensors(&p, window, cx),
             Page::Channels => self.render_channels(&p, window, cx),
             Page::Loops => self.render_loops(&p, window, cx),
