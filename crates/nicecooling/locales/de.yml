@@ -639,6 +639,16 @@ history:
     done:
       one: "%{count} Zeile exportiert"
       other: "%{count} Zeilen exportiert"
+  delete:
+    title: Daten löschen
+    scope: Umfang
+    shown: Gezeigte Datenreihen
+    all: Alle Datenreihen
+    no_series: Es wird keine Datenreihe gezeigt.
+    question: "%{samples} und %{minutes} von %{series} von %{from} bis %{to} löschen? Das lässt sich nicht rückgängig machen."
+    none: Keine Zeilen in diesem Bereich.
+    note: Auch eine Minutenzeile, die nur teilweise im Bereich liegt, wird gelöscht.
+    delete: Löschen
 profiles:
   list:
     title: Profile

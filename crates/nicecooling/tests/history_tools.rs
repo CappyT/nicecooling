@@ -3,16 +3,23 @@
 mod support;
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use nicecooling::history::csv::Column;
+use nicecooling::history::delete::{HistoryRange, RangeCount};
 use nicecooling::history::export::{ExportError, Outcome};
 use nicecooling::history::query::Resolution;
+use nicecooling::history::request::{HistoryHandle, HistoryRequests};
+use nicecooling::history::service::{HistoryService, StepInput};
+use nicecooling::history::{HistoryDb, SampleRow};
 use nicecooling::i18n::{EN, IT};
 use nicecooling::screens::history::HistoryUi;
 use nicecooling::screens::history_tools::{
-    ChartCommand, ExportDialog, ExportRunning, ExportUi, MenuEntry, chart_menu, export_dialog,
-    export_notice, export_row, shown_columns,
+    ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, MenuEntry,
+    ToolsUi, chart_menu, delete_data_dialog, export_dialog, export_notice, export_row,
+    shown_columns,
 };
 use support::fixtures::full;
 
@@ -201,4 +208,371 @@ fn export_error_message_names_the_path_and_the_error() {
     assert_eq!(notice.title, "The file cannot be written");
     assert_eq!(notice.text, format!("/root/out.csv: {text}"));
     assert!(notice.failure, "it stays until the user closes it");
+}
+
+/// The Unix time of a clock time on the day of `NOW`, in the time zone of the system.
+fn today(clock: &str) -> i64 {
+    use chrono::{Local, NaiveTime, TimeZone as _};
+    let time = NaiveTime::parse_from_str(clock, "%H:%M:%S").unwrap();
+    let now = Local.timestamp_opt(NOW, 0).unwrap();
+    now.with_time(time).unwrap().timestamp()
+}
+
+const THREE_SERIES: RangeCount = RangeCount {
+    samples: 1800,
+    minutes: 30,
+    series: 3,
+};
+
+/// The dialog of three shown Series from 14:00:00 to 14:09:59 of the present day.
+fn delete_ui() -> DeleteUi {
+    let shown = ["a", "b", "c"].map(str::to_owned).to_vec();
+    let range = (today("14:00:00"), today("14:09:59"));
+    DeleteUi::new(shown, range, today("23:59:59"))
+}
+
+fn delete_dialog(ui: &DeleteUi) -> DeleteDataDialog {
+    delete_data_dialog(EN, ui, today("23:59:59"))
+}
+
+#[test]
+fn chart_menu_has_the_delete_entry() {
+    // The scope "All series" needs no selected sensor.
+    let delete = entry(chart_menu(EN, &selecting(&[]), true), ChartCommand::Delete);
+    assert_eq!(delete.label, "Delete data");
+    assert_eq!(delete.reason, None);
+    let delete = entry(chart_menu(EN, &selecting(&[]), false), ChartCommand::Delete);
+    assert_eq!(
+        delete.reason.as_deref(),
+        Some("The history database is not open.")
+    );
+}
+
+#[test]
+fn delete_dialog_names_1_800_samples_30_minute_rows_3_series() {
+    let mut ui = delete_ui();
+    ui.counted(false, Ok(THREE_SERIES));
+    let dialog = delete_dialog(&ui).dialog;
+    assert_eq!(
+        plain(&dialog.text),
+        "Delete 1 800 samples and 30 minute rows of 3 series from 14:00:00 to 14:09:59? \
+         You cannot undo this."
+    );
+    assert_eq!(dialog.confirm, "Delete");
+    assert!(dialog.enabled);
+    // A range of another day has its dates.
+    let text = delete_data_dialog(EN, &ui, today("23:59:59") + DAY)
+        .dialog
+        .text;
+    assert!(
+        text.contains("from 2026-11-25 14:00:00 to 2026-11-25"),
+        "{text}"
+    );
+}
+
+#[test]
+fn scope_change_counts_again() {
+    let mut ui = delete_ui();
+    assert_eq!(ui.scope(), Some(ui.shown.clone()));
+    ui.counted(false, Ok(THREE_SERIES));
+    ui.set_scope(true);
+    assert_eq!(ui.scope(), None);
+    let dialog = delete_dialog(&ui);
+    assert!(dialog.dialog.counting && !dialog.dialog.enabled);
+    // A count of the old scope that ends now changes nothing.
+    ui.counted(false, Ok(THREE_SERIES));
+    assert!(delete_dialog(&ui).dialog.counting);
+    ui.counted(
+        true,
+        Ok(RangeCount {
+            samples: 37_200,
+            minutes: 620,
+            series: 62,
+        }),
+    );
+    let dialog = delete_dialog(&ui).dialog;
+    assert!(plain(&dialog.text).starts_with("Delete 37 200 samples and 620 minute rows of 62"));
+    assert!(dialog.enabled);
+}
+
+#[test]
+fn delete_is_off_while_counting_and_at_zero() {
+    let handle = HistoryHandle::channel().0;
+    let mut tools = ToolsUi::default();
+    let mut ui = delete_ui();
+    let dialog = delete_dialog(&ui).dialog;
+    assert_eq!(dialog.text, "Counting the rows.");
+    assert!(dialog.counting && !dialog.enabled);
+    tools.delete = Some(ui.clone());
+    assert!(tools.confirm_delete(&handle).is_none());
+    ui.counted(false, Ok(RangeCount::default()));
+    assert!(!delete_dialog(&ui).dialog.enabled);
+    tools.delete = Some(ui);
+    assert!(tools.confirm_delete(&handle).is_none());
+    assert!(!handle.busy());
+}
+
+#[test]
+fn delete_dialog_reads_no_rows_in_this_range() {
+    let mut ui = delete_ui();
+    ui.counted(false, Ok(RangeCount::default()));
+    assert_eq!(delete_dialog(&ui).dialog.text, "No rows in this range.");
+}
+
+#[test]
+fn shown_series_scope_is_off_without_a_selection() {
+    let ui = DeleteUi::new(Vec::new(), (NOW - 60, NOW), NOW);
+    assert_eq!(ui.scope(), None);
+    let dialog = delete_dialog(&ui);
+    let scopes: Vec<(&str, bool, bool)> = dialog
+        .scopes
+        .iter()
+        .map(|scope| (scope.text.as_str(), scope.selected, scope.enabled))
+        .collect();
+    assert_eq!(
+        scopes,
+        [("Shown series", false, false), ("All series", true, true)]
+    );
+    assert_eq!(dialog.scope_reason.as_deref(), Some("No series is shown."));
+    assert_eq!(delete_dialog(&delete_ui()).scope_reason, None);
+}
+
+#[test]
+fn delete_dialog_says_that_edge_minutes_go() {
+    assert_eq!(
+        delete_dialog(&delete_ui()).note,
+        "A minute row that is partly in the range is deleted too."
+    );
+}
+
+/// The History screen in a window, with a history service that the test steps.
+struct Screen {
+    dir: PathBuf,
+    handle: HistoryHandle,
+    service: HistoryService,
+    window: gpui::WindowHandle<nicecooling::screen_view::ScreenView>,
+    _runtime: tokio::runtime::Runtime,
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The last second of the stored rows of `Screen`.
+fn end() -> i64 {
+    (nicecooling::app::now_us() / 1_000_000) as i64 - 1000
+}
+
+impl Screen {
+    /// The sensors "a" and "b" have one Sample per second in the 600 s that end 1000 s ago. The
+    /// chart is zoomed to these 600 s.
+    fn open(cx: &mut gpui::TestAppContext) -> (Self, i64) {
+        use gpui::AppContext as _;
+        use nicecooling::app::{self, Backend, StartMode};
+        use nicecooling::screen_view::ScreenView;
+        use tokio::sync::{broadcast, mpsc};
+
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "nicecooling-history-tools-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("history.db");
+        let end = end();
+        let mut db = HistoryDb::open(&path).unwrap();
+        let rows: Vec<_> = (end - 599..=end)
+            .flat_map(|t| {
+                ["a", "b"].map(|sensor| SampleRow {
+                    sensor: sensor.into(),
+                    unit: "degC".into(),
+                    t,
+                    value: Some(1.0),
+                })
+            })
+            .collect();
+        db.write_batch(&rows, &[]).unwrap();
+        let (handle, requests): (HistoryHandle, HistoryRequests) = HistoryHandle::channel();
+        let service = HistoryService::new(Ok(db), Default::default(), requests);
+
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let (_events, events_rx) = broadcast::channel(64);
+        let (commands, inbox) = mpsc::unbounded_channel();
+        let backend = Backend {
+            events: events_rx,
+            commands: commands.clone(),
+            inbox,
+            client: None,
+            graphs: None,
+            history: Some(handle.clone()),
+            runtime: runtime.handle().clone(),
+            language: nicecooling::i18n::Language::English,
+            settings: Default::default(),
+            dashboards: Default::default(),
+        };
+        let model = cx.update(|cx| app::init(cx, StartMode::Normal, backend));
+        cx.update(|cx| {
+            model.update(cx, |app, cx| {
+                app.history_path = Some(path);
+                app.page = nicecooling::shell::Page::History;
+                cx.notify();
+            });
+        });
+        let window = cx.update(|cx| {
+            cx.open_window(gpui::WindowOptions::default(), |_, cx| {
+                cx.new(|cx| {
+                    let mut view = ScreenView::new(model, commands, cx);
+                    let history = view.history_ui();
+                    history.selected = vec!["a".into(), "b".into()];
+                    history.zoom_to(end - 599, end);
+                    view
+                })
+            })
+            .expect("a window")
+        });
+        let screen = Self {
+            dir,
+            handle,
+            service,
+            window,
+            _runtime: runtime,
+        };
+        screen.draw(cx);
+        (screen, end)
+    }
+
+    fn draw(&self, cx: &mut gpui::TestAppContext) {
+        for _ in 0..2 {
+            cx.run_until_parked();
+            let mut visual = gpui::VisualTestContext::from_window(self.window.into(), cx);
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    }
+
+    fn update<R>(
+        &self,
+        cx: &mut gpui::TestAppContext,
+        f: impl FnOnce(
+            &mut nicecooling::screen_view::ScreenView,
+            &mut gpui::Context<nicecooling::screen_view::ScreenView>,
+        ) -> R,
+    ) -> R {
+        let result = self.window.update(cx, |view, _, cx| f(view, cx)).unwrap();
+        self.draw(cx);
+        result
+    }
+
+    /// The service thread answers, and the app looks for the reply.
+    fn answer(&mut self, cx: &mut gpui::TestAppContext) {
+        let now = (nicecooling::app::now_us() / 1_000_000) as i64;
+        self.service.step(StepInput::NoEvent, now);
+        cx.executor().advance_clock(Duration::from_millis(200));
+        self.draw(cx);
+    }
+
+    fn samples(&self, sensor: &str) -> usize {
+        let db = HistoryDb::open_reader(&self.dir.join("history.db"));
+        let db = db.unwrap().unwrap();
+        db.samples(sensor, 0, i64::MAX).unwrap().len()
+    }
+}
+
+#[gpui::test]
+fn shown_series_scope_leaves_a_hidden_series_out(cx: &mut gpui::TestAppContext) {
+    let (screen, end) = Screen::open(cx);
+    screen.update(cx, |view, cx| {
+        view.history_ui().toggle_series("b");
+        view.open_delete_data(cx);
+    });
+    let delete = screen.update(cx, |view, _| view.tools_ui().delete.clone().unwrap());
+    assert_eq!(delete.scope(), Some(vec!["a".to_owned()]));
+    assert_eq!(
+        delete.range,
+        HistoryRange {
+            from: end - 599,
+            to: end
+        }
+    );
+    assert_eq!(
+        delete.rows,
+        nicecooling::screens::settings::RowCount::Rows(RangeCount {
+            samples: 600,
+            minutes: 0,
+            series: 1
+        })
+    );
+    cx.update(|cx| cx.quit());
+}
+
+#[gpui::test]
+fn delete_cancel_sends_no_request(cx: &mut gpui::TestAppContext) {
+    let (mut screen, _) = Screen::open(cx);
+    screen.update(cx, |view, cx| view.open_delete_data(cx));
+    screen.update(cx, |view, cx| {
+        view.tools_ui().delete = None;
+        view.confirm_delete_data(cx);
+    });
+    assert!(!screen.handle.busy());
+    screen.answer(cx);
+    assert_eq!((screen.samples("a"), screen.samples("b")), (600, 600));
+    cx.update(|cx| cx.quit());
+}
+
+#[gpui::test]
+fn delete_confirm_sends_the_range_and_the_scope(cx: &mut gpui::TestAppContext) {
+    let (mut screen, end) = Screen::open(cx);
+    screen.update(cx, |view, cx| {
+        view.history_ui().toggle_series("b");
+        view.history_ui().zoom_to(end - 99, end);
+        view.open_delete_data(cx);
+    });
+    screen.update(cx, |view, cx| view.confirm_delete_data(cx));
+    assert!(screen.handle.busy());
+    screen.answer(cx);
+    assert!(!screen.handle.busy());
+    assert_eq!((screen.samples("a"), screen.samples("b")), (500, 600));
+    cx.update(|cx| cx.quit());
+}
+
+#[gpui::test]
+fn chart_reads_again_after_a_delete(cx: &mut gpui::TestAppContext) {
+    let (mut screen, _) = Screen::open(cx);
+    // The window is fixed: only the reply starts a new read.
+    let points = |screen: &Screen, cx: &mut gpui::TestAppContext| -> usize {
+        let model = screen.update(cx, |view, cx| view.history_model(cx));
+        model.series.iter().map(|s| s.segments.len()).sum()
+    };
+    assert_eq!(points(&screen, cx), 2);
+    screen.update(cx, |view, cx| view.open_delete_data(cx));
+    screen.update(cx, |view, cx| view.confirm_delete_data(cx));
+    assert_eq!(points(&screen, cx), 2);
+    screen.answer(cx);
+    assert_eq!(points(&screen, cx), 0);
+    cx.update(|cx| cx.quit());
+}
+
+#[gpui::test]
+fn export_writes_the_file_that_the_user_picks(cx: &mut gpui::TestAppContext) {
+    let (screen, _) = Screen::open(cx);
+    screen.update(cx, |view, cx| view.open_export(cx));
+    screen.update(cx, |view, cx| view.start_export(cx));
+    assert!(
+        screen.handle.busy(),
+        "the file dialog is a part of the operation"
+    );
+    assert!(cx.did_prompt_for_new_path());
+    let file = screen.dir.join("out.csv");
+    let picked = file.clone();
+    cx.simulate_new_path_selection(move |_| Some(picked));
+    screen.draw(cx);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text.lines().count(), 601);
+    assert!(text.starts_with("time,a (°C),b (°C)\n"), "{}", &text[..40]);
+    assert!(!screen.handle.busy());
+    let notices = screen.update(cx, |view, _| view.notices().to_vec());
+    assert_eq!(notices[0].title, "Exported 600 rows");
+    cx.update(|cx| cx.quit());
 }

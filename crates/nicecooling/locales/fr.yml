@@ -639,6 +639,16 @@ history:
     done:
       one: "%{count} ligne exportée"
       other: "%{count} lignes exportées"
+  delete:
+    title: Supprimer des données
+    scope: Portée
+    shown: Séries affichées
+    all: Toutes les séries
+    no_series: Aucune série n'est affichée.
+    question: "Supprimer %{samples} et %{minutes} de %{series} de %{from} à %{to} ? Vous ne pouvez pas annuler cette action."
+    none: Aucune ligne dans cette plage.
+    note: Une ligne par minute qui est en partie dans la plage est aussi supprimée.
+    delete: Supprimer
 profiles:
   list:
     title: Profils

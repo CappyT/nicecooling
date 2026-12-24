@@ -639,6 +639,16 @@ history:
     done:
       one: "Exported %{count} row"
       other: "Exported %{count} rows"
+  delete:
+    title: Delete data
+    scope: Scope
+    shown: Shown series
+    all: All series
+    no_series: No series is shown.
+    question: "Delete %{samples} and %{minutes} of %{series} from %{from} to %{to}? You cannot undo this."
+    none: No rows in this range.
+    note: A minute row that is partly in the range is deleted too.
+    delete: Delete
 profiles:
   list:
     title: Profiles

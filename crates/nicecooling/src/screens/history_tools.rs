@@ -3,21 +3,28 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::Receiver;
 
 use crate::history::csv::Column;
+use crate::history::delete::{HistoryRange, RangeCount};
 use crate::history::export::{ExportError, Outcome, Plan, Request, plan_with};
 use crate::history::query::Resolution;
+use crate::history::request::{HistoryHandle, HistoryReply, HistoryRequest};
 use crate::i18n::Locale;
 use crate::model::AppState;
 use crate::screens::Notice;
-use crate::screens::format::{date_time_seconds, rows_text, size_text, unit_text};
+use crate::screens::format::{
+    clock, date_time, date_time_seconds, rows_text, size_text, unit_text,
+};
 use crate::screens::history::{HistoryUi, SeriesModel, name_of, unit_of};
+use crate::screens::settings::{DeleteDialog, RowCount, send};
 
 /// The menu "Chart" and its open dialog.
 #[derive(Default)]
 pub struct ToolsUi {
     pub menu_open: bool,
     pub export: Option<ExportUi>,
+    pub delete: Option<DeleteUi>,
     pub running: Option<ExportRunning>,
 }
 
@@ -25,6 +32,7 @@ pub struct ToolsUi {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChartCommand {
     Export,
+    Delete,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,11 +74,18 @@ pub fn chart_menu(locale: Locale, ui: &HistoryUi, open: bool) -> Vec<MenuEntry> 
     } else {
         None
     };
-    vec![MenuEntry {
-        command: ChartCommand::Export,
-        label: locale.tr("history.export.title"),
-        reason: export.map(|key| locale.tr(key)),
-    }]
+    let delete = (!open).then_some("history.not_open");
+    [
+        (ChartCommand::Export, "history.export.title", export),
+        (ChartCommand::Delete, "history.delete.title", delete),
+    ]
+    .into_iter()
+    .map(|(command, label, reason)| MenuEntry {
+        command,
+        label: locale.tr(label),
+        reason: reason.map(|key| locale.tr(key)),
+    })
+    .collect()
 }
 
 /// The open dialog "Export to CSV". Its range does not move with the time.
@@ -185,6 +200,153 @@ pub fn export_dialog(locale: Locale, ui: &ExportUi) -> ExportDialog {
         enabled: plan.is_some(),
         cancel: locale.tr("history.cancel"),
         export: locale.tr("history.export.export"),
+    }
+}
+
+/// The open dialog "Delete data". Its range does not move with the time: the delete removes the
+/// rows that the dialog names, and no newer ones.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeleteUi {
+    pub range: HistoryRange,
+    /// The sensors of the shown Series.
+    pub shown: Vec<String>,
+    /// The scope "All series".
+    pub all: bool,
+    pub rows: RowCount<RangeCount>,
+}
+
+impl DeleteUi {
+    pub fn new(shown: Vec<String>, range: (i64, i64), now: i64) -> Self {
+        Self {
+            range: HistoryRange {
+                from: range.0,
+                to: range.1.min(now),
+            },
+            all: shown.is_empty(),
+            shown,
+            rows: RowCount::Counting,
+        }
+    }
+
+    /// The user picks a scope. The caller then counts again.
+    pub fn set_scope(&mut self, all: bool) {
+        self.all = all;
+        self.rows = RowCount::Counting;
+    }
+
+    /// The sensors of the scope, or `None` for all.
+    pub fn scope(&self) -> Option<Vec<String>> {
+        (!self.all).then(|| self.shown.clone())
+    }
+
+    /// The count for the scope `all` is there. A count of the other scope changes nothing.
+    pub fn counted(&mut self, all: bool, rows: Result<RangeCount, String>) {
+        if self.all == all {
+            self.rows = match rows {
+                Ok(rows) => RowCount::Rows(rows),
+                Err(error) => RowCount::Failed(error),
+            };
+        }
+    }
+
+    /// The scope holds a row to delete.
+    fn has_rows(&self) -> bool {
+        matches!(&self.rows, RowCount::Rows(rows) if rows.samples + rows.minutes > 0)
+    }
+}
+
+impl ToolsUi {
+    /// The button "Delete" of the dialog "Delete data".
+    pub fn confirm_delete(&mut self, history: &HistoryHandle) -> Option<Receiver<HistoryReply>> {
+        let delete = self.delete.take_if(|delete| delete.has_rows())?;
+        let request = HistoryRequest::DeleteRange {
+            range: delete.range,
+            scope: delete.scope(),
+        };
+        send(request, history)
+    }
+}
+
+/// One scope of the dialog "Delete data".
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScopeOption {
+    pub all: bool,
+    pub text: String,
+    pub selected: bool,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeleteDataDialog {
+    pub dialog: DeleteDialog,
+    pub scope_label: String,
+    pub scopes: Vec<ScopeOption>,
+    /// "No series is shown."
+    pub scope_reason: Option<String>,
+    pub note: String,
+}
+
+/// `now` gives the present day: a range of today has no date in its text.
+pub fn delete_data_dialog(locale: Locale, ui: &DeleteUi, now: i64) -> DeleteDataDialog {
+    let us = |t: i64| t.max(0) as u64 * 1_000_000;
+    let day = |t: i64| date_time(us(t))[..10].to_owned();
+    let today = day(ui.range.from) == day(now) && day(ui.range.to) == day(now);
+    let time = |t: i64| {
+        if today {
+            clock(us(t))
+        } else {
+            date_time_seconds(us(t))
+        }
+    };
+    let text = match &ui.rows {
+        RowCount::Counting => locale.tr("settings.history.counting"),
+        RowCount::Failed(error) => error.clone(),
+        RowCount::Rows(_) if !ui.has_rows() => locale.tr("history.delete.none"),
+        RowCount::Rows(rows) => locale.fmt(
+            "history.delete.question",
+            &[
+                (
+                    "samples",
+                    &rows_text(locale, "history.rows.samples", rows.samples, &[]),
+                ),
+                (
+                    "minutes",
+                    &rows_text(locale, "history.rows.minutes", rows.minutes, &[]),
+                ),
+                (
+                    "series",
+                    &rows_text(locale, "history.rows.series", rows.series as u64, &[]),
+                ),
+                ("from", &time(ui.range.from)),
+                ("to", &time(ui.range.to)),
+            ],
+        ),
+    };
+    let scope = |all: bool, key: &str| ScopeOption {
+        all,
+        text: locale.tr(key),
+        selected: ui.all == all,
+        enabled: all || !ui.shown.is_empty(),
+    };
+    DeleteDataDialog {
+        dialog: DeleteDialog {
+            title: locale.tr("history.delete.title"),
+            text,
+            counting: ui.rows == RowCount::Counting,
+            confirm: locale.tr("history.delete.delete"),
+            enabled: ui.has_rows(),
+            cancel: locale.tr("history.cancel"),
+        },
+        scope_label: locale.tr("history.delete.scope"),
+        scopes: vec![
+            scope(false, "history.delete.shown"),
+            scope(true, "history.delete.all"),
+        ],
+        scope_reason: ui
+            .shown
+            .is_empty()
+            .then(|| locale.tr("history.delete.no_series")),
+        note: locale.tr("history.delete.note"),
     }
 }
 

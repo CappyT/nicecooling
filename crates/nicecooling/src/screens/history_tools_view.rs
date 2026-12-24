@@ -16,16 +16,17 @@ use gpui_component::{Disableable as _, h_flex, v_flex};
 use crate::app::now_us;
 use crate::history::HistoryDb;
 use crate::history::csv::system_offset;
+use crate::history::delete::count_range;
 use crate::history::export::{Export, ExportError, holds_samples, proposed_name};
 use crate::icons::{NcIcon, icon};
 use crate::screen_view::ScreenView;
 use crate::screens::controls::act;
 use crate::screens::history_tools::{
-    ChartCommand, ExportDialog, ExportRunning, ExportUi, chart_menu, export_dialog, export_notice,
-    export_row, shown_columns,
+    ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, chart_menu,
+    delete_data_dialog, export_dialog, export_notice, export_row, shown_columns,
 };
 use crate::screens::settings::StoreState;
-use crate::screens::settings_view::read_count;
+use crate::screens::settings_view::{delete_dialog, read_count};
 use crate::screens::ui::{caption, label, modal, popover, seg, seg_item, with_menu};
 use crate::tokens::Palette;
 
@@ -89,6 +90,7 @@ impl ScreenView {
                         this.tools.menu_open = false;
                         match command {
                             ChartCommand::Export => this.open_export(cx),
+                            ChartCommand::Delete => this.open_delete_data(cx),
                         }
                     },
                 )));
@@ -129,10 +131,19 @@ impl ScreenView {
             .export
             .as_ref()
             .map(|ui| export_dialog(locale, ui));
-        export
-            .map(|dialog| self.export_modal(&dialog, p, window, cx))
-            .into_iter()
-            .collect()
+        let delete = self
+            .tools
+            .delete
+            .as_ref()
+            .map(|ui| delete_data_dialog(locale, ui, now_s()));
+        let mut dialogs = Vec::new();
+        if let Some(dialog) = export {
+            dialogs.push(self.export_modal(&dialog, p, window, cx));
+        }
+        if let Some(dialog) = delete {
+            dialogs.push(self.delete_data_modal(&dialog, p, window, cx));
+        }
+        dialogs
     }
 
     fn export_modal(
@@ -222,6 +233,112 @@ impl ScreenView {
             p,
         )
         .into_any_element()
+    }
+
+    fn delete_data_modal(
+        &mut self,
+        model: &DeleteDataDialog,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity();
+        let mut scopes = seg("history-delete-scope", p, window, cx);
+        for scope in &model.scopes {
+            let all = scope.all;
+            let item = seg_item(
+                SharedString::from(format!("delete-scope-{all}")),
+                scope.text.clone(),
+                scope.selected,
+                scope.enabled,
+                p,
+                window,
+                cx,
+            );
+            scopes = scopes.child(if scope.enabled {
+                item.on_click(act(&view, move |this, _, cx| {
+                    this.set_delete_scope(all, cx);
+                }))
+            } else {
+                item
+            });
+        }
+        let extra = vec![
+            dialog_row(model.scope_label.clone(), scopes).into_any_element(),
+            v_flex()
+                .children(model.scope_reason.clone().map(|text| caption(text, p)))
+                .child(caption(model.note.clone(), p))
+                .into_any_element(),
+        ];
+        delete_dialog(
+            &model.dialog,
+            extra,
+            act(&view, |this, _, _| this.tools.delete = None),
+            act(&view, |this, _, cx| this.confirm_delete_data(cx)),
+            p,
+        )
+        .into_any_element()
+    }
+
+    /// "Delete data": open the dialog for the shown range and count its rows.
+    pub fn open_delete_data(&mut self, cx: &mut Context<Self>) {
+        let now = now_s();
+        let shown = self
+            .history
+            .selected
+            .iter()
+            .filter(|id| !self.history.hidden.contains(*id))
+            .cloned()
+            .collect();
+        self.tools.delete = Some(DeleteUi::new(shown, self.history.window(now), now));
+        self.count_delete_data(cx);
+    }
+
+    /// The scope of the dialog "Delete data".
+    pub fn set_delete_scope(&mut self, all: bool, cx: &mut Context<Self>) {
+        if let Some(delete) = &mut self.tools.delete {
+            delete.set_scope(all);
+            self.count_delete_data(cx);
+        }
+    }
+
+    fn count_delete_data(&mut self, cx: &mut Context<Self>) {
+        let (Some(path), Some(delete)) = (
+            self.model.read(cx).history_path.clone(),
+            self.tools.delete.clone(),
+        ) else {
+            return;
+        };
+        let (range, all) = (delete.range, delete.all);
+        let count = cx.background_executor().spawn(async move {
+            read_count(&path, |db| {
+                count_range(db, delete.range, delete.scope().as_deref())
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let rows = count.await;
+            let _ = this.update(cx, |this, cx| {
+                // The user can have closed this dialog and opened another one.
+                if let Some(open) = &mut this.tools.delete
+                    && open.range == range
+                {
+                    open.counted(all, rows);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn confirm_delete_data(&mut self, cx: &mut Context<Self>) {
+        let Some(history) = self.model.read(cx).history.clone() else {
+            return;
+        };
+        if let Some(answer) = self.tools.confirm_delete(&history) {
+            self.await_history(answer, cx);
+        }
+        cx.notify();
     }
 
     /// The row under the toolbar while an export runs.
@@ -394,6 +511,7 @@ impl ScreenView {
     /// Close the dialogs of the history: Escape. It does not stop an export.
     pub(crate) fn close_history_dialogs(&mut self) {
         self.tools.export = None;
+        self.tools.delete = None;
         self.settings_ui.confirm = None;
         self.settings_ui.recorded = None;
         self.settings_ui.delete = None;

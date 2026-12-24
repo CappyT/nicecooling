@@ -682,6 +682,8 @@ impl ScreenView {
     /// A history operation ended: read the store again.
     pub(crate) fn history_changed(&mut self, cx: &mut Context<Self>) {
         self.history_cache = None;
+        // A read that started before the change can still hold the deleted rows.
+        self.history_pending = None;
         self.read_history_store(cx);
         cx.notify();
     }
