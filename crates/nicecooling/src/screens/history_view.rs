@@ -9,9 +9,7 @@ use gpui::{
 };
 use gpui_component::{Disableable as _, h_flex, v_flex};
 
-use crate::history::query::Resolution;
 use crate::icons::NcIcon;
-use crate::model::Severity;
 use crate::screen_view::{Drag, ScreenView};
 use crate::screens::controls::{HISTORY_PICKER, act};
 use crate::screens::format::clock;
@@ -19,13 +17,14 @@ use crate::screens::history::{
     ChartModel, HistoryModel, HistoryState, SeriesModel, Side, missing_rows, picker_rows_with,
     series_color,
 };
+use crate::screens::history_layout::{Ink, Shape, labels, layout};
 use crate::screens::sensors_view::PickRow;
 use crate::screens::ui::{
     TagKind, caption, card, heading, page, seg, seg_item, select_trigger, severity_icon, tag,
     with_popover,
 };
 use crate::tokens::Palette;
-use crate::widgets::paint::{at, hatch, polygon, polyline, rect};
+use crate::widgets::paint::{at, hatch, polygon, polyline, rect, trace};
 
 const CHART_HEIGHT: f32 = 340.0;
 const LEFT: f32 = 44.0;
@@ -314,25 +313,8 @@ impl ScreenView {
     ) -> AnyElement {
         let view = cx.entity();
         let (from, to) = model.window;
-        let span = (to - from).max(1) as f32;
         let colors = p.clone();
-        let (grid, axis_color, dash_color, hatch_color, alarm, warning, cursor_color) = (
-            p.border,
-            p.border_strong,
-            p.fg_dim,
-            p.border_strong,
-            p.alarm,
-            p.warning,
-            p.fg,
-        );
-        let series: Vec<(SeriesModel, usize)> = chart
-            .series
-            .iter()
-            .map(|i| (model.series[*i].clone(), *i))
-            .collect();
-        let axes = chart.axes.clone();
-        let gaps = model.gaps.clone();
-        let markers: Vec<_> = model.markers.iter().map(|m| (m.t, m.severity)).collect();
+        let (drawn, drawn_chart) = (model.clone(), chart.clone());
         let hover = self.hover;
         let drag_start = match self.drag {
             Some(Drag::HistoryZoom { start }) => Some(start),
@@ -352,84 +334,8 @@ impl ScreenView {
             },
             move |bounds: Bounds<Pixels>, _, window, _| {
                 let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-                let x_of = |t: i64| ((t - from) as f32 / span * w).clamp(0.0, w);
-                for step in 0..4 {
-                    let y = h * step as f32 / 4.0;
-                    polyline(
-                        window,
-                        &[at(bounds.origin, 0.0, y), at(bounds.origin, w, y)],
-                        1.0,
-                        grid,
-                        None,
-                    );
-                }
-                polyline(
-                    window,
-                    &[at(bounds.origin, 0.0, h), at(bounds.origin, w, h)],
-                    1.0,
-                    axis_color,
-                    None,
-                );
-                for (start, end) in &gaps {
-                    let region = Bounds::new(
-                        at(bounds.origin, x_of(*start), 0.0),
-                        size(px((x_of(*end) - x_of(*start)).max(1.0)), px(h)),
-                    );
-                    hatch(window, region, 8.0, hatch_color.opacity(0.5));
-                }
-                for (t, severity) in &markers {
-                    let color = if *severity == Severity::Alarm {
-                        alarm
-                    } else {
-                        warning
-                    };
-                    polyline(
-                        window,
-                        &[
-                            at(bounds.origin, x_of(*t), 0.0),
-                            at(bounds.origin, x_of(*t), h),
-                        ],
-                        1.5,
-                        color,
-                        None,
-                    );
-                }
-                for (model_series, _) in &series {
-                    if model_series.hidden {
-                        continue;
-                    }
-                    let Some(axis) = axes.iter().find(|a| a.unit == model_series.unit) else {
-                        continue;
-                    };
-                    let y_of = |v: f64| h - (((v - axis.min) / (axis.max - axis.min)) as f32 * h);
-                    let color = series_color(model_series.color, &colors);
-                    for segment in &model_series.segments {
-                        if model_series.resolution == Resolution::Minutes && segment.len() > 1 {
-                            // The band from the minimum to the maximum, at 20 % opacity.
-                            let mut outline: Vec<_> = segment
-                                .iter()
-                                .map(|pt| at(bounds.origin, x_of(pt.t), y_of(pt.max)))
-                                .collect();
-                            outline.extend(
-                                segment
-                                    .iter()
-                                    .rev()
-                                    .map(|pt| at(bounds.origin, x_of(pt.t), y_of(pt.min))),
-                            );
-                            polygon(window, &outline, color.opacity(0.2));
-                        }
-                        let trace: Vec<_> = segment
-                            .iter()
-                            .map(|pt| at(bounds.origin, x_of(pt.t), y_of(pt.mean)))
-                            .collect();
-                        crate::widgets::paint::trace(
-                            window,
-                            &trace,
-                            2.0,
-                            color,
-                            model_series.dashed.then_some((6.0, 4.0)),
-                        );
-                    }
+                for shape in layout(&drawn, &drawn_chart, (w, h)).shapes {
+                    paint_shape(window, bounds, &shape, &colors);
                 }
                 if let Some(fraction) = hover {
                     let x = fraction * w;
@@ -437,14 +343,14 @@ impl ScreenView {
                         window,
                         &[at(bounds.origin, x, 0.0), at(bounds.origin, x, h)],
                         1.0,
-                        cursor_color,
+                        colors.fg,
                         Some((3.0, 3.0)),
                     );
                 }
                 if let (Some(start), Some(now)) = (drag_start, hover) {
                     let (a, b) = (start.min(now) * w, start.max(now) * w);
                     let selection = Bounds::new(at(bounds.origin, a, 0.0), size(px(b - a), px(h)));
-                    rect(window, selection, 0.0, dash_color.opacity(0.15), None);
+                    rect(window, selection, 0.0, colors.fg_dim.opacity(0.15), None);
                 }
             },
         )
@@ -467,37 +373,35 @@ impl ScreenView {
             .text_size(px(12.))
             .line_height(px(16.))
             .text_color(p.fg_dim);
-        // The y axes: one for each unit, at most two.
         let locale = self.model.read(cx).locale;
-        for axis in &chart.axes {
-            // A narrow range needs a decimal: two ticks never show the same number.
-            let digits = usize::from(axis.max - axis.min < 8.0);
-            for step in 0..=4 {
-                let value = axis.max - (axis.max - axis.min) * step as f64 / 4.0;
-                let top = TOP - 8.0 + (CHART_HEIGHT - TOP - BOTTOM) * step as f32 / 4.0;
+        // The x of a label is a fraction: the frame gives the plot its width.
+        let labels = labels(model, chart, (1.0, CHART_HEIGHT - TOP - BOTTOM));
+        // The y axes: one for each unit, at most two.
+        for axis in &labels.axes {
+            for (y, value) in &axis.ticks {
                 let label = div()
                     .absolute()
-                    .top(px(top))
+                    .top(px(TOP - 8.0 + y))
                     .w(px(LEFT - 8.0))
-                    .child(locale.decimal(value, digits));
+                    .child(locale.decimal(*value, axis.digits));
                 frame = frame.child(match axis.side {
                     Side::Left => label.left(px(0.)).text_right(),
                     Side::Right => label.right(px(0.)),
                 });
             }
-            let title = div().absolute().top(px(0.)).child(axis.unit_text.clone());
+            let title = div().absolute().top(px(0.)).child(axis.unit.clone());
             frame = frame.child(match axis.side {
                 Side::Left => title.left(px(LEFT + 6.0)),
                 Side::Right => title.right(px(RIGHT + 6.0)),
             });
         }
         // The x axis: 5 times.
-        for step in 0..=4 {
-            let t = from + (to - from) * step / 4;
+        for (x, t) in &labels.times {
+            let us = *t as u64 * 1_000_000;
             let label = if to - from > 2 * 24 * 3600 {
-                crate::screens::format::date_time(t as u64 * 1_000_000)
+                crate::screens::format::date_time(us)
             } else {
-                clock(t as u64 * 1_000_000)
+                clock(us)
             };
             frame = frame.child(
                 div()
@@ -508,8 +412,8 @@ impl ScreenView {
                     .child(
                         div()
                             .absolute()
-                            .left(gpui::relative(step as f32 / 4.0))
-                            .ml(px(if step == 4 { -60.0 } else { 0.0 }))
+                            .left(gpui::relative(*x))
+                            .ml(px(if *x == 1.0 { -60.0 } else { 0.0 }))
                             .child(label),
                     ),
             );
@@ -526,7 +430,7 @@ impl ScreenView {
             );
         }
         for (marker_index, marker) in model.markers.iter().enumerate() {
-            let fraction = ((marker.t - from) as f32 / span).clamp(0.0, 1.0);
+            let fraction = labels.markers[marker_index];
             let instance = marker.instance.clone();
             let view = view.clone();
             frame = frame.child(
@@ -695,5 +599,48 @@ impl ScreenView {
             _ => return,
         }
         cx.notify();
+    }
+}
+
+/// Draw a shape of the chart layout.
+fn paint_shape(window: &mut Window, bounds: Bounds<Pixels>, shape: &Shape, p: &Palette) {
+    let color = |ink: Ink| match ink {
+        Ink::Grid => p.border,
+        Ink::Axis => p.border_strong,
+        Ink::Alarm => p.alarm,
+        Ink::Warning => p.warning,
+        Ink::Series(color) => series_color(color, p),
+    };
+    let place = |points: &[(f32, f32)]| -> Vec<_> {
+        points
+            .iter()
+            .map(|(x, y)| at(bounds.origin, *x, *y))
+            .collect()
+    };
+    match shape {
+        Shape::Line {
+            points,
+            width,
+            ink,
+            dash,
+        } => {
+            let line = match ink {
+                Ink::Series(_) => trace,
+                _ => polyline,
+            };
+            line(window, &place(points), *width, color(*ink), *dash);
+        }
+        Shape::Area {
+            points,
+            ink,
+            opacity,
+        } => polygon(window, &place(points), color(*ink).opacity(*opacity)),
+        Shape::Gap { x, width } => {
+            let region = Bounds::new(
+                at(bounds.origin, *x, 0.0),
+                size(px(*width), bounds.size.height),
+            );
+            hatch(window, region, 8.0, p.border_strong.opacity(0.5));
+        }
     }
 }
