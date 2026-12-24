@@ -290,6 +290,22 @@ overview:
     manual: Manuell
     manual_detail: Regelgruppen warten, bis Sie die manuelle Aktivierung aufheben.
     down_detail: Profile und Regelgruppen brauchen den Daemon.
+dashboards:
+  limit:
+    above: "über %{value}"
+    below: "unter %{value}"
+    warning: "Warngrenze: %{limit}"
+    alarm: "Alarmgrenze: %{limit}"
+  age: "vor %{seconds} s"
+  range: "Bereich: %{min} bis %{max}"
+  span: "Zeitraum: %{span}"
+  spans:
+    m5: "5 min"
+    m15: "15 min"
+    m60: "1 h"
+    m360: "6 h"
+    m1440: "24 h"
+    other: "%{count} min"
 sensors:
   empty: Kein Sensor gefunden. Prüfen Sie, ob die hwmon-Treiber des Mainboards geladen sind.
   search: Sensoren suchen

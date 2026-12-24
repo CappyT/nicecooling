@@ -290,6 +290,22 @@ overview:
     manual: Manuale
     manual_detail: I gruppi di regole attendono finché non lo revochi.
     down_detail: I Profili e i gruppi di regole richiedono il demone.
+dashboards:
+  limit:
+    above: "sopra %{value}"
+    below: "sotto %{value}"
+    warning: "Limite di avviso: %{limit}"
+    alarm: "Limite di allarme: %{limit}"
+  age: "%{seconds} s fa"
+  range: "Intervallo: da %{min} a %{max}"
+  span: "Periodo: %{span}"
+  spans:
+    m5: "5 min"
+    m15: "15 min"
+    m60: "1 h"
+    m360: "6 h"
+    m1440: "24 h"
+    other: "%{count} min"
 sensors:
   empty: Nessun sensore trovato. Controlla che i driver hwmon della Scheda siano caricati.
   search: Cerca sensori

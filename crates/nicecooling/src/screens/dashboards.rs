@@ -1,6 +1,6 @@
 //! The Dashboards screen (`docs/ui/screens/dashboards.md`): the view of each Tile.
 
-use crate::dashboards::{Kind, TextKind, Tile};
+use crate::dashboards::{Direction, Kind, TextKind, Tile, TileLimit};
 use crate::i18n::Locale;
 use crate::screens::ScreenInput;
 use crate::screens::format::{digits, unit_text};
@@ -28,6 +28,63 @@ pub enum NumberStyle {
     Numeral,
 }
 
+/// Whether the value of a Tile is over a limit of the user. It is not an Alarm of the daemon.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LimitState {
+    #[default]
+    None,
+    Warning,
+    Alarm,
+}
+
+/// The icon before the title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TileIcon {
+    Warning,
+    Alarm,
+    /// The sensor has no value.
+    Missing,
+}
+
+/// A token of `docs/ui/DESIGN.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TileColor {
+    Card,
+    /// The ground of a heading.
+    Transparent,
+    WarningTint,
+    AlarmTint,
+    Fg,
+    FgDim,
+    Warning,
+    Alarm,
+    S1,
+    Track,
+}
+
+/// The color of each part of a Tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileColors {
+    pub ground: TileColor,
+    pub number: TileColor,
+    /// The filled part of a ring or a bar.
+    pub filled: TileColor,
+    /// The rest of a ring or a bar.
+    pub track: TileColor,
+    /// The line of a chart.
+    pub line: TileColor,
+    /// The title, the unit and the caption.
+    pub text: TileColor,
+}
+
+/// The dashed line of a Tile limit in a chart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LimitLine {
+    pub value: f64,
+    pub color: TileColor,
+    pub label: String,
+}
+
 /// What a Tile shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TileView {
@@ -49,11 +106,20 @@ pub struct TileView {
     pub fraction: Option<f64>,
     /// The text of a text Tile.
     pub text: Option<(TextKind, String)>,
+    pub limit: LimitState,
+    pub icon: Option<TileIcon>,
+    pub colors: TileColors,
+    /// "above 35.0 °C", in a limit state and from 2 rows up.
+    pub caption: Option<String>,
+    pub limit_lines: Vec<LimitLine>,
+    /// The lines of the tooltip. A text Tile has none.
+    pub tooltip: Vec<String>,
+    pub accessible: String,
 }
 
 impl TileView {
     pub fn build(tile: &Tile, input: &ScreenInput<'_>) -> Self {
-        let state = input.state;
+        let (state, locale) = (input.state, input.locale);
         let info = state.snapshot.sensors.get(&tile.sensor);
         let unit = info.map_or("", |info| unit_text(&info.unit));
         let value = state.sensor_value(&tile.sensor);
@@ -67,7 +133,112 @@ impl TileView {
         } else {
             tile.title.clone()
         };
+        let number = value.map_or_else(
+            || "--".to_owned(),
+            |value| locale.decimal(value, tile.decimals),
+        );
+        let with_unit = |value: f64| {
+            let number = locale.decimal(value, tile.decimals);
+            if unit.is_empty() {
+                number
+            } else {
+                format!("{number} {unit}")
+            }
+        };
+        let limit_text = |limit: TileLimit| {
+            let key = match limit.direction {
+                Direction::Above => "dashboards.limit.above",
+                Direction::Below => "dashboards.limit.below",
+            };
+            locale.fmt(key, &[("value", &with_unit(limit.value))])
+        };
+        let warning = tile.warning.map(|limit| {
+            let text = limit_text(limit);
+            (
+                locale.fmt("dashboards.limit.warning", &[("limit", &text)]),
+                text,
+            )
+        });
+        let alarm = tile.alarm.map(|limit| {
+            let text = limit_text(limit);
+            (
+                locale.fmt("dashboards.limit.alarm", &[("limit", &text)]),
+                text,
+            )
+        });
+
+        let limit = limit_state(tile, value);
+        let state_text = match limit {
+            LimitState::None => None,
+            LimitState::Warning => warning.as_ref(),
+            LimitState::Alarm => alarm.as_ref(),
+        };
+        let shown = value.map_or_else(|| "--".to_owned(), with_unit);
+
+        let mut tooltip = Vec::new();
+        if tile.kind.has_sensor() {
+            tooltip.push(info.map_or_else(|| tile.sensor.clone(), |info| info.name.clone()));
+            tooltip.push(shown.clone());
+            tooltip.extend(
+                [&warning, &alarm]
+                    .into_iter()
+                    .flatten()
+                    .map(|l| l.0.clone()),
+            );
+            if let Some(sample) = state.sensors.as_ref().filter(|_| value.is_some()) {
+                let seconds = input.now_us.saturating_sub(sample.time_us) / 1_000_000;
+                tooltip.push(locale.fmt("dashboards.age", &[("seconds", &seconds.to_string())]));
+            }
+        }
+        if tile.kind.has_range() {
+            let min = locale.decimal(tile.min, tile.decimals);
+            let max = with_unit(tile.max);
+            tooltip.push(locale.fmt("dashboards.range", &[("min", &min), ("max", &max)]));
+        }
+        if tile.kind == Kind::Chart {
+            let span = span_text(locale, tile.span_min);
+            tooltip.push(locale.fmt("dashboards.span", &[("span", &span)]));
+        }
+
+        let accessible = if tile.kind == Kind::Text {
+            tile.text.clone()
+        } else {
+            let mut text = format!("{title} {shown}.");
+            if let Some((limit, _)) = state_text {
+                text.push_str(&format!(" {limit}."));
+            }
+            text
+        };
+        let limit_lines = [
+            (tile.warning, TileColor::Warning),
+            (tile.alarm, TileColor::Alarm),
+        ]
+        .into_iter()
+        .filter(|_| tile.kind == Kind::Chart)
+        .filter_map(|(limit, color)| {
+            let value = limit?.value;
+            Some(LimitLine {
+                value,
+                color,
+                label: locale.decimal(value, tile.decimals),
+            })
+        })
+        .collect();
+
         Self {
+            limit,
+            icon: match limit {
+                LimitState::Warning => Some(TileIcon::Warning),
+                LimitState::Alarm => Some(TileIcon::Alarm),
+                LimitState::None => None,
+            },
+            colors: colors(tile, limit),
+            caption: state_text
+                .filter(|_| tile.row_span >= 2)
+                .map(|(_, caption)| caption.clone()),
+            limit_lines,
+            tooltip,
+            accessible,
             kind: tile.kind,
             col: tile.col,
             row: tile.row,
@@ -76,10 +247,7 @@ impl TileView {
             decimals: tile.decimals,
             title: tile.kind.has_sensor().then_some(title),
             value,
-            number: value.map_or_else(
-                || "--".to_owned(),
-                |value| input.locale.decimal(value, tile.decimals),
-            ),
+            number,
             unit: value.map_or_else(String::new, |_| unit.to_owned()),
             style: if numeral {
                 NumberStyle::Numeral
@@ -91,6 +259,77 @@ impl TileView {
                 .map(|value| ((value - tile.min) / (tile.max - tile.min)).clamp(0.0, 1.0)),
             text: (tile.kind == Kind::Text).then(|| (tile.style, tile.text.clone())),
         }
+    }
+}
+
+/// The limit that the value is over. The alarm limit wins.
+fn limit_state(tile: &Tile, value: Option<f64>) -> LimitState {
+    let over = |limit: Option<TileLimit>| {
+        limit
+            .zip(value)
+            .is_some_and(|(limit, value)| match limit.direction {
+                Direction::Above => value > limit.value,
+                Direction::Below => value < limit.value,
+            })
+    };
+    if over(tile.alarm) {
+        LimitState::Alarm
+    } else if over(tile.warning) {
+        LimitState::Warning
+    } else {
+        LimitState::None
+    }
+}
+
+fn colors(tile: &Tile, limit: LimitState) -> TileColors {
+    let heading = tile.kind == Kind::Text && tile.style == TextKind::Heading;
+    let (ground, number, filled, text) = match limit {
+        LimitState::None => (
+            if heading {
+                TileColor::Transparent
+            } else {
+                TileColor::Card
+            },
+            TileColor::Fg,
+            TileColor::S1,
+            TileColor::FgDim,
+        ),
+        // `fg-dim` has not enough contrast on a tint.
+        LimitState::Warning => (
+            TileColor::WarningTint,
+            TileColor::Warning,
+            TileColor::Warning,
+            TileColor::Fg,
+        ),
+        LimitState::Alarm => (
+            TileColor::AlarmTint,
+            TileColor::Alarm,
+            TileColor::Alarm,
+            TileColor::Fg,
+        ),
+    };
+    TileColors {
+        ground,
+        number,
+        filled,
+        track: TileColor::Track,
+        line: TileColor::S1,
+        text,
+    }
+}
+
+/// The time spans that the Tile settings offer, in minutes.
+pub const SPANS: [usize; 5] = [5, 15, 60, 360, 1440];
+
+/// "1 h" for a time span of the list, "90 min" for another one.
+pub fn span_text(locale: Locale, minutes: usize) -> String {
+    match minutes {
+        5 => locale.tr("dashboards.spans.m5"),
+        15 => locale.tr("dashboards.spans.m15"),
+        60 => locale.tr("dashboards.spans.m60"),
+        360 => locale.tr("dashboards.spans.m360"),
+        1440 => locale.tr("dashboards.spans.m1440"),
+        _ => locale.fmt("dashboards.spans.other", &[("count", &minutes.to_string())]),
     }
 }
 

@@ -1,10 +1,11 @@
 mod support;
 
-use nicecooling::dashboards::{Kind, Tile};
+use nicecooling::dashboards::{Direction, Kind, TextKind, Tile, TileLimit};
 use nicecooling::i18n::{DE, EN, IT, Locale};
 use nicecooling::model::AppState;
 use nicecooling::screens::dashboards::{
-    NumberStyle, TileView, default_decimals, default_range, fit_number, free_width, ring_diameter,
+    LimitState, NumberStyle, TileColor, TileIcon, TileView, default_decimals, default_range,
+    fit_number, free_width, ring_diameter,
 };
 use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::{LEAKSHIELD, NOW_US, full, sensor};
@@ -255,4 +256,249 @@ fn eight_digits_keep_every_digit_and_get_a_factor_below_1() {
     let (text, factor) = fit_number(EN, 12_345_678.0, 3, 104.7, widths);
     assert_eq!(text, "12\u{a0}345\u{a0}678");
     assert!((factor - 0.888).abs() < 0.001, "{factor}");
+}
+
+fn limit(direction: Direction, value: f64) -> Option<TileLimit> {
+    Some(TileLimit { direction, value })
+}
+
+/// A Tile on the water temperature with the limits above 35 and above 40.
+fn limited(kind: Kind, col_span: usize, row_span: usize) -> Tile {
+    Tile {
+        decimals: 1,
+        warning: limit(Direction::Above, 35.0),
+        alarm: limit(Direction::Above, 40.0),
+        ..sized(kind, WATER, col_span, row_span)
+    }
+}
+
+fn at(value: f64) -> AppState {
+    let mut state = full();
+    set_value(&mut state, WATER, value);
+    state
+}
+
+#[test]
+fn value_36_2_is_over_the_warning_limit_above_35() {
+    let view = view(&at(36.2), &limited(Kind::Value, 3, 1));
+    assert_eq!(view.limit, LimitState::Warning);
+    assert_eq!(view.icon, Some(TileIcon::Warning));
+}
+
+#[test]
+fn alarm_limit_wins_over_the_warning_limit() {
+    let view = view(&at(41.0), &limited(Kind::Value, 3, 1));
+    assert_eq!(view.limit, LimitState::Alarm);
+    assert_eq!(view.icon, Some(TileIcon::Alarm));
+}
+
+#[test]
+fn value_equal_to_the_limit_is_not_over_it() {
+    let view = view(&at(35.0), &limited(Kind::Value, 3, 1));
+    assert_eq!((view.limit, view.icon), (LimitState::None, None));
+}
+
+#[test]
+fn value_142_is_under_the_alarm_limit_below_250() {
+    let mut state = full();
+    set_value(&mut state, &pressure(), 142.0);
+    let mut tile = tile(Kind::Gauge, &pressure());
+    tile.alarm = limit(Direction::Below, 250.0);
+    assert_eq!(view(&state, &tile).limit, LimitState::Alarm);
+    set_value(&mut state, &pressure(), 250.0);
+    assert_eq!(view(&state, &tile).limit, LimitState::None);
+}
+
+#[test]
+fn tile_without_a_limit_has_no_state() {
+    let view = view(&at(95.0), &tile(Kind::Value, WATER));
+    assert_eq!(
+        (view.limit, view.colors.ground),
+        (LimitState::None, TileColor::Card)
+    );
+}
+
+#[test]
+fn caption_shows_from_2_rows_up() {
+    let caption = |rows| view(&at(36.2), &limited(Kind::Value, 3, rows)).caption;
+    assert_eq!(caption(1), None);
+    assert_eq!(caption(2).as_deref(), Some("above 35.0 °C"));
+    let alarm = view(&at(41.0), &limited(Kind::Value, 3, 2)).caption;
+    assert_eq!(alarm.as_deref(), Some("above 40.0 °C"));
+    assert_eq!(view(&full(), &limited(Kind::Value, 3, 2)).caption, None);
+}
+
+fn has(view: &TileView, line: &str) {
+    assert!(
+        view.tooltip.iter().any(|text| text == line),
+        "{line} is not in {:?}",
+        view.tooltip
+    );
+}
+
+#[test]
+fn tooltip_and_accessible_text_hold_the_limit() {
+    let mut tile = limited(Kind::Value, 3, 1);
+    tile.alarm = None;
+    let over = view(&at(36.2), &tile);
+    has(&over, "Warning limit: above 35.0 °C");
+    assert_eq!(
+        over.accessible,
+        "Water temperature 36.2 °C. Warning limit: above 35.0 °C."
+    );
+    // Without a limit state the tooltip still has each limit, and the live value has its age.
+    let live = view(&full(), &limited(Kind::Value, 3, 1));
+    assert_eq!(
+        live.tooltip,
+        [
+            "Water temperature",
+            "31.4 °C",
+            "Warning limit: above 35.0 °C",
+            "Alarm limit: above 40.0 °C",
+            "1 s ago",
+        ]
+    );
+    assert_eq!(live.accessible, "Water temperature 31.4 °C.");
+    let italian = view_in(&at(36.2), &tile, IT);
+    has(&italian, "Limite di avviso: sopra 35,0 °C");
+}
+
+#[test]
+fn tooltip_and_accessible_text_hold_the_number_with_all_decimals() {
+    let state = with_sensor("Pressure change", "mbar/min", "leakshield", -12.345);
+    let mut tile = tile(Kind::Value, "Pressure change");
+    tile.decimals = 3;
+    let view = view(&state, &tile);
+    has(&view, "-12.345 mbar/min");
+    assert_eq!(view.accessible, "Pressure change -12.345 mbar/min.");
+}
+
+#[test]
+fn tooltip_of_a_gauge_and_a_bar_has_the_range() {
+    for kind in [Kind::Gauge, Kind::Bar] {
+        let mut tile = tile(kind, &pressure());
+        tile.max = 450.0;
+        has(&view(&full(), &tile), "Range: 0 to 450 mbar");
+        has(&view_in(&full(), &tile, IT), "Intervallo: da 0 a 450 mbar");
+    }
+    let value = view(&full(), &tile(Kind::Value, WATER));
+    assert!(value.tooltip.iter().all(|line| !line.starts_with("Range")));
+}
+
+/// The tooltip of a chart Tile with this time span.
+fn span_view(span_min: usize) -> TileView {
+    let tile = Tile {
+        span_min,
+        ..tile(Kind::Chart, WATER)
+    };
+    view(&full(), &tile)
+}
+
+#[test]
+fn tooltip_of_a_chart_has_the_time_span() {
+    has(&span_view(5), "Time span: 5 min");
+    has(&span_view(15), "Time span: 15 min");
+    has(&span_view(60), "Time span: 1 h");
+    has(&span_view(360), "Time span: 6 h");
+    has(&span_view(1440), "Time span: 24 h");
+}
+
+#[test]
+fn time_span_of_90_minutes_shows_in_minutes() {
+    has(&span_view(90), "Time span: 90 min");
+}
+
+#[test]
+fn limit_state_comes_from_the_value_and_not_from_the_rounded_number() {
+    let state = with_sensor("change", "mbar/min", "leakshield", -12.345);
+    let mut tile = tile(Kind::Value, "change");
+    tile.decimals = 0;
+    tile.warning = limit(Direction::Below, -12.3);
+    let view = view(&state, &tile);
+    assert_eq!(
+        (view.number.as_str(), view.limit),
+        ("-12", LimitState::Warning)
+    );
+}
+
+#[test]
+fn warning_state_has_the_tint_and_the_warning_number() {
+    let warning = view(&at(36.2), &limited(Kind::Value, 3, 1)).colors;
+    assert_eq!(
+        (warning.ground, warning.number),
+        (TileColor::WarningTint, TileColor::Warning)
+    );
+    let alarm = view(&at(41.0), &limited(Kind::Value, 3, 1)).colors;
+    assert_eq!(
+        (alarm.ground, alarm.number),
+        (TileColor::AlarmTint, TileColor::Alarm)
+    );
+}
+
+#[test]
+fn unit_and_caption_are_fg_in_a_limit_state() {
+    let text = |value| view(&at(value), &limited(Kind::Value, 3, 2)).colors.text;
+    assert_eq!(text(31.0), TileColor::FgDim);
+    assert_eq!(text(36.2), TileColor::Fg);
+    assert_eq!(text(41.0), TileColor::Fg);
+}
+
+#[test]
+fn filled_part_has_the_text_token_of_the_state() {
+    for kind in [Kind::Gauge, Kind::Bar] {
+        let colors = |value| view(&at(value), &limited(kind, 4, 3)).colors;
+        assert_eq!(colors(31.0).filled, TileColor::S1);
+        assert_eq!(colors(36.2).filled, TileColor::Warning);
+        assert_eq!(colors(41.0).filled, TileColor::Alarm);
+        assert_eq!(colors(41.0).track, TileColor::Track);
+    }
+}
+
+#[test]
+fn chart_has_a_line_for_each_limit() {
+    let lines = view(&full(), &limited(Kind::Chart, 6, 3)).limit_lines;
+    let parts: Vec<_> = lines
+        .iter()
+        .map(|line| (line.value, line.color, line.label.as_str()))
+        .collect();
+    assert_eq!(
+        parts,
+        [
+            (35.0, TileColor::Warning, "35.0"),
+            (40.0, TileColor::Alarm, "40.0"),
+        ]
+    );
+    assert!(
+        view(&full(), &limited(Kind::Value, 6, 3))
+            .limit_lines
+            .is_empty()
+    );
+}
+
+#[test]
+fn chart_state_comes_from_the_live_value() {
+    // The history plays no part: the view takes the newest live value only.
+    let live = view(&at(33.0), &limited(Kind::Chart, 6, 3));
+    assert_eq!(live.limit, LimitState::None);
+    let over = view(&at(36.0), &limited(Kind::Chart, 6, 3));
+    assert_eq!(
+        (over.limit, over.colors.line),
+        (LimitState::Warning, TileColor::S1)
+    );
+}
+
+#[test]
+fn text_tile_has_no_limit() {
+    let mut tile = Tile {
+        text: "Radiators".into(),
+        style: TextKind::Heading,
+        ..Tile::new(Kind::Text)
+    };
+    let heading = view(&at(95.0), &tile);
+    assert_eq!((heading.limit, heading.icon), (LimitState::None, None));
+    assert_eq!(heading.colors.ground, TileColor::Transparent);
+    assert_eq!((heading.title, heading.tooltip.len()), (None, 0));
+    assert_eq!(heading.accessible, "Radiators");
+    tile.style = TextKind::Note;
+    assert_eq!(view(&full(), &tile).colors.ground, TileColor::Card);
 }

@@ -290,6 +290,22 @@ overview:
     manual: Manuel
     manual_detail: Les groupes de règles attendent que vous le révoquiez.
     down_detail: Les Profils et les groupes de règles nécessitent le démon.
+dashboards:
+  limit:
+    above: "au-dessus de %{value}"
+    below: "en dessous de %{value}"
+    warning: "Limite d'avertissement : %{limit}"
+    alarm: "Limite d'alarme : %{limit}"
+  age: "il y a %{seconds} s"
+  range: "Plage : %{min} à %{max}"
+  span: "Période : %{span}"
+  spans:
+    m5: "5 min"
+    m15: "15 min"
+    m60: "1 h"
+    m360: "6 h"
+    m1440: "24 h"
+    other: "%{count} min"
 sensors:
   empty: Aucun capteur trouvé. Vérifiez que les pilotes hwmon de la Carte mère sont chargés.
   search: Rechercher des capteurs

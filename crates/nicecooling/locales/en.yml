@@ -290,6 +290,22 @@ overview:
     manual: Manual
     manual_detail: Rule groups wait until you revoke it.
     down_detail: Profiles and Rule groups need the daemon.
+dashboards:
+  limit:
+    above: "above %{value}"
+    below: "below %{value}"
+    warning: "Warning limit: %{limit}"
+    alarm: "Alarm limit: %{limit}"
+  age: "%{seconds} s ago"
+  range: "Range: %{min} to %{max}"
+  span: "Time span: %{span}"
+  spans:
+    m5: "5 min"
+    m15: "15 min"
+    m60: "1 h"
+    m360: "6 h"
+    m1440: "24 h"
+    other: "%{count} min"
 sensors:
   empty: No sensor found. Check that the hwmon drivers of the Board are loaded.
   search: Search sensors
