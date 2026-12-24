@@ -696,6 +696,10 @@ history:
     show: Show
     too_many: 500 Notes exist. Delete a Note to add a new one.
     empty: No Notes. Make a secondary click in the chart to add one.
+  image:
+    title: Save as image
+    no_chart: No chart to save.
+    saved: Image saved
 profiles:
   list:
     title: Profiles

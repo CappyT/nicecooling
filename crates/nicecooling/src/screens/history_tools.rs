@@ -613,6 +613,7 @@ pub enum ChartCommand {
     Notes,
     AxisLimits,
     Export,
+    SaveImage,
     Delete,
 }
 
@@ -650,9 +651,15 @@ pub fn shown_columns(state: &AppState, ui: &HistoryUi, series: &[SeriesModel]) -
         .collect()
 }
 
-/// The entries of the menu "Chart". `open` is false when the app cannot read the database, and
-/// `busy` is true while a history operation runs.
-pub fn chart_menu(locale: Locale, ui: &HistoryUi, open: bool, busy: bool) -> Vec<MenuEntry> {
+/// The entries of the menu "Chart". `open` is false when the app cannot read the database, `busy`
+/// is true while a history operation runs, and `chart` is true when the screen shows a chart.
+pub fn chart_menu(
+    locale: Locale,
+    ui: &HistoryUi,
+    open: bool,
+    busy: bool,
+    chart: bool,
+) -> Vec<MenuEntry> {
     let shown = ui.selected.iter().any(|id| !ui.hidden.contains(id));
     let blocked = if !open {
         Some("history.not_open")
@@ -670,6 +677,11 @@ pub fn chart_menu(locale: Locale, ui: &HistoryUi, open: bool, busy: bool) -> Vec
         ),
         (ChartCommand::AxisLimits, "history.axes.title", None),
         (ChartCommand::Export, "history.export.title", export),
+        (
+            ChartCommand::SaveImage,
+            "history.image.title",
+            (!chart).then_some("history.image.no_chart"),
+        ),
         (ChartCommand::Delete, "history.delete.title", blocked),
     ]
     .into_iter()
@@ -968,6 +980,23 @@ pub fn export_row(locale: Locale, running: &ExportRunning) -> ExportRow {
         percent: running.percent,
         percent_text: format!("{} %", running.percent),
         cancel: locale.tr("history.cancel"),
+    }
+}
+
+/// The message at the end of "Save as image".
+pub fn image_notice(locale: Locale, path: &Path, result: &std::io::Result<()>) -> Notice {
+    let path = path.display();
+    match result {
+        Ok(()) => Notice {
+            title: locale.tr("history.image.saved"),
+            text: path.to_string(),
+            failure: false,
+        },
+        Err(error) => Notice {
+            title: locale.tr("history.file_error"),
+            text: format!("{path}: {error}"),
+            failure: true,
+        },
     }
 }
 

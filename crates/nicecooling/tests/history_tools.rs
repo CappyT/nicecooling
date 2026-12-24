@@ -23,8 +23,8 @@ use nicecooling::screens::history_tools::{
     AxesUi, ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, Limit,
     MenuEntry, NoteMenu, NoteUi, StyleUi, ToolsUi, ViewCommand, ViewDialog, ViewMenu,
     add_note_entry, axes_dialog, chart_menu, confirm_view_dialog, delete_data_dialog,
-    export_dialog, export_notice, export_row, note_dialog, note_tooltip, notes_dialog, save_view,
-    shown_columns, style_popover, view_dialog, view_menu,
+    export_dialog, export_notice, export_row, image_notice, note_dialog, note_tooltip,
+    notes_dialog, save_view, shown_columns, style_popover, view_dialog, view_menu,
 };
 use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::full;
@@ -78,11 +78,11 @@ fn kinds(dialog: &ExportDialog) -> Vec<(&str, bool)> {
 
 #[test]
 fn chart_menu_has_the_export_entry() {
-    let menu = chart_menu(EN, &selecting(&["nct6798_temp1"]), true, false);
+    let menu = chart_menu(EN, &selecting(&["nct6798_temp1"]), true, false, true);
     let export = entry(menu, ChartCommand::Export);
     assert_eq!(export.label, "Export to CSV");
     assert_eq!(export.reason, None);
-    let menu = chart_menu(EN, &selecting(&["nct6798_temp1"]), false, false);
+    let menu = chart_menu(EN, &selecting(&["nct6798_temp1"]), false, false, true);
     assert_eq!(
         entry(menu, ChartCommand::Export).reason.as_deref(),
         Some("The history database is not open.")
@@ -93,7 +93,7 @@ fn chart_menu_has_the_export_entry() {
 fn export_is_off_without_a_shown_series() {
     let mut ui = selecting(&[]);
     let reason =
-        |ui: &HistoryUi| entry(chart_menu(EN, ui, true, false), ChartCommand::Export).reason;
+        |ui: &HistoryUi| entry(chart_menu(EN, ui, true, false, true), ChartCommand::Export).reason;
     assert_eq!(reason(&ui).as_deref(), Some("Select sensors to export."));
     ui.toggle_sensor("nct6798_temp1");
     ui.toggle_series("nct6798_temp1");
@@ -246,13 +246,13 @@ fn delete_dialog(ui: &DeleteUi) -> DeleteDataDialog {
 fn chart_menu_has_the_delete_entry() {
     // The scope "All series" needs no selected sensor.
     let delete = entry(
-        chart_menu(EN, &selecting(&[]), true, false),
+        chart_menu(EN, &selecting(&[]), true, false, true),
         ChartCommand::Delete,
     );
     assert_eq!(delete.label, "Delete data");
     assert_eq!(delete.reason, None);
     let delete = entry(
-        chart_menu(EN, &selecting(&[]), false, false),
+        chart_menu(EN, &selecting(&[]), false, false, true),
         ChartCommand::Delete,
     );
     assert_eq!(
@@ -595,7 +595,7 @@ fn chart_commands_are_off_while_an_operation_runs() {
     let (handle, _requests) = HistoryHandle::channel();
     let ui = selecting(&["nct6798_temp1"]);
     let reasons = |busy: bool| -> Vec<Option<String>> {
-        let menu = chart_menu(EN, &ui, true, busy);
+        let menu = chart_menu(EN, &ui, true, busy, true);
         [ChartCommand::Export, ChartCommand::Delete]
             .map(|command| entry(menu.clone(), command).reason)
             .to_vec()
@@ -806,7 +806,7 @@ fn view_commands_stay_on_while_an_operation_runs() {
     let _guard = handle.begin();
     let (mut ui, mut store) = with_view();
     ui.toggle_sensor("loop_1_flow");
-    let chart = chart_menu(EN, &ui, true, handle.busy());
+    let chart = chart_menu(EN, &ui, true, handle.busy(), true);
     assert!(chart.iter().any(|entry| entry.reason.is_some()));
     let menu = menu_of(&ui, &store);
     assert!(menu.commands.iter().all(|entry| entry.2.is_none()));
@@ -817,7 +817,7 @@ fn view_commands_stay_on_while_an_operation_runs() {
 #[test]
 fn chart_menu_has_the_axis_limits_entry() {
     for (open, busy) in [(true, false), (false, false), (true, true)] {
-        let menu = chart_menu(EN, &selecting(&[]), open, busy);
+        let menu = chart_menu(EN, &selecting(&[]), open, busy, true);
         let axes = entry(menu, ChartCommand::AxisLimits);
         assert_eq!(axes.label, "Axis limits");
         assert_eq!(axes.reason, None);
@@ -996,7 +996,7 @@ fn note(id: i64, t: i64) -> Note {
 #[test]
 fn chart_menu_has_the_notes_entry() {
     // The list opens while an operation runs.
-    let menu = chart_menu(EN, &selecting(&[]), true, true);
+    let menu = chart_menu(EN, &selecting(&[]), true, true, true);
     assert_eq!(menu[0].command, ChartCommand::Notes);
     assert_eq!(menu[0].label, "Notes");
     assert_eq!(menu[0].reason, None);
@@ -1225,4 +1225,63 @@ fn notes_list_empty_text() {
         Some("No Notes. Make a secondary click in the chart to add one.")
     );
     assert_eq!(dialog.close, "Close");
+}
+
+#[test]
+fn chart_menu_has_five_entries() {
+    let menu = chart_menu(EN, &selecting(&["nct6798_temp1"]), true, false, true);
+    let labels: Vec<&str> = menu.iter().map(|entry| entry.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Notes",
+            "Axis limits",
+            "Export to CSV",
+            "Save as image",
+            "Delete data"
+        ]
+    );
+    assert!(menu.iter().all(|entry| entry.reason.is_none()));
+}
+
+#[test]
+fn save_as_image_is_off_without_a_chart() {
+    let reason = |busy: bool, chart: bool| {
+        let menu = chart_menu(EN, &selecting(&["nct6798_temp1"]), true, busy, chart);
+        entry(menu, ChartCommand::SaveImage).reason
+    };
+    assert_eq!(reason(false, false).as_deref(), Some("No chart to save."));
+    assert_eq!(reason(true, true), None, "it works during an operation");
+}
+
+#[test]
+fn image_saved_message_has_the_path() {
+    let notice = image_notice(EN, Path::new("/home/u/out.png"), &Ok(()));
+    assert_eq!(notice.title, "Image saved");
+    assert_eq!(notice.text, "/home/u/out.png");
+    assert!(!notice.failure);
+}
+
+#[test]
+fn image_error_message_has_the_path_and_the_error() {
+    let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+    let text = denied.to_string();
+    let notice = image_notice(EN, Path::new("/root/out.png"), &Err(denied));
+    assert_eq!(notice.title, "The file cannot be written");
+    assert_eq!(notice.text, format!("/root/out.png: {text}"));
+    assert!(notice.failure);
+}
+
+#[gpui::test]
+fn save_as_image_writes_the_file_that_the_user_picks(cx: &mut gpui::TestAppContext) {
+    let (screen, _) = Screen::open(cx);
+    screen.update(cx, |view, cx| view.save_image(cx));
+    let file = screen.dir.join("out.png");
+    let picked = file.clone();
+    cx.simulate_new_path_selection(move |_| Some(picked));
+    screen.draw(cx);
+    assert!(std::fs::read(&file).unwrap().starts_with(b"\x89PNG"));
+    let notices = screen.update(cx, |view, _| view.notices().to_vec());
+    assert_eq!(notices[0].title, "Image saved");
+    cx.update(|cx| cx.quit());
 }

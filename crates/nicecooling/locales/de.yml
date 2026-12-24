@@ -696,6 +696,10 @@ history:
     show: Zeigen
     too_many: Es gibt 500 Notizen. Lösche eine Notiz, um eine neue hinzuzufügen.
     empty: Keine Notizen. Klicke mit der sekundären Maustaste in das Diagramm, um eine hinzuzufügen.
+  image:
+    title: Als Bild speichern
+    no_chart: Kein Diagramm zum Speichern.
+    saved: Bild gespeichert
 profiles:
   list:
     title: Profile

@@ -27,13 +27,14 @@ use crate::icons::{NcIcon, icon};
 use crate::screen_view::{InputKey, ScreenView};
 use crate::screens::Notice;
 use crate::screens::controls::act;
-use crate::screens::history::{SeriesModel, series_color};
+use crate::screens::history::{HistoryModel, HistoryState, SeriesModel, series_color};
+use crate::screens::history_image::{self, PLOT_WIDTH};
 use crate::screens::history_tools::{
     AxesDialog, AxesUi, ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning,
     ExportUi, Limit, NoteDialog, NoteUi, NotesDialog, StylePopover, StyleUi, ViewCommand,
     ViewDialog, ViewDialogModel, ViewMenu, add_note_entry, axes_dialog, chart_menu,
-    confirm_view_dialog, delete_data_dialog, export_dialog, export_notice, export_row, note_dialog,
-    notes_dialog, save_view, shown_columns, style_popover, view_dialog,
+    confirm_view_dialog, delete_data_dialog, export_dialog, export_notice, export_row,
+    image_notice, note_dialog, notes_dialog, save_view, shown_columns, style_popover, view_dialog,
 };
 use crate::screens::settings::StoreState;
 use crate::screens::settings_view::{delete_dialog, read_count};
@@ -751,7 +752,12 @@ impl ScreenView {
     }
 
     /// The menu button "Chart" at the end of the toolbar.
-    pub(crate) fn chart_menu_button(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn chart_menu_button(
+        &mut self,
+        chart: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let locale = self.model.read(cx).locale;
         let view = cx.entity();
         let menu = self.tools.menu_open.then(|| {
@@ -761,6 +767,7 @@ impl ScreenView {
                 &self.history,
                 self.store_open(),
                 self.history_busy(cx),
+                chart,
             ) {
                 let command = entry.command;
                 let id = format!("chart-{command:?}").to_lowercase();
@@ -772,6 +779,7 @@ impl ScreenView {
                             ChartCommand::Notes => this.tools.notes_open = true,
                             ChartCommand::AxisLimits => this.open_axes(cx),
                             ChartCommand::Export => this.open_export(cx),
+                            ChartCommand::SaveImage => this.save_image(cx),
                             ChartCommand::Delete => this.open_delete_data(cx),
                         }
                     },
@@ -988,6 +996,43 @@ impl ScreenView {
             p,
         )
         .into_any_element()
+    }
+
+    /// "Save as image": ask for the file, then draw the chart in the background.
+    pub fn save_image(&mut self, cx: &mut Context<Self>) {
+        let data = self.history_data(cx);
+        let model = self.with_input(cx, |input| {
+            HistoryModel::build(input, &self.history, &data, now_s(), PLOT_WIDTH)
+        });
+        if model.state != HistoryState::Ready {
+            return;
+        }
+        let locale = self.model.read(cx).locale;
+        let title = history_image::title(locale, &self.history);
+        let palette = Self::palette(cx);
+        let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        let name = history_image::image_name(model.window);
+        let file = cx.prompt_for_new_path(&home, Some(&name));
+        cx.spawn(async move |this, cx| {
+            let (path, result) = match file.await {
+                Ok(Ok(Some(path))) => {
+                    let target = path.clone();
+                    let write = cx.background_executor().spawn(async move {
+                        let svg = history_image::svg(&model, &title, locale, &palette);
+                        history_image::write(&target, &history_image::png(&svg)?)
+                    });
+                    (path, write.await)
+                }
+                Ok(Err(error)) => (home, Err(std::io::Error::other(error))),
+                // The user closed the file dialog.
+                _ => return,
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.notices.push(image_notice(locale, &path, &result));
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// "Delete data": open the dialog for the shown range and count its rows.

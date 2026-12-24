@@ -696,6 +696,10 @@ history:
     show: Mostra
     too_many: Esistono 500 Note. Elimina una Nota per aggiungerne una nuova.
     empty: Nessuna Nota. Fai un clic secondario nel grafico per aggiungerne una.
+  image:
+    title: Salva come immagine
+    no_chart: Nessun grafico da salvare.
+    saved: Immagine salvata
 profiles:
   list:
     title: Profili

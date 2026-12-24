@@ -171,7 +171,7 @@ impl ScreenView {
                     )),
             )
             .child(div().flex_1())
-            .child(self.chart_menu_button(p, cx));
+            .child(self.chart_menu_button(model.state == HistoryState::Ready, p, cx));
 
         let mut content = page().child(toolbar);
         if let Some((text, path)) = &view_menu.error {
