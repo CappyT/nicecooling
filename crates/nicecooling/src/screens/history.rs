@@ -3,19 +3,27 @@
 
 use std::collections::BTreeSet;
 
+use serde::{Deserialize, Serialize};
+
 use crate::history::query::{ChartPoint, Resolution, SeriesData, downsample};
 use crate::model::{AppState, Severity};
 use crate::screens::ScreenInput;
 use crate::screens::format::{number, unit_text, value_text};
 
-/// The ranges of the toolbar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The ranges of the toolbar. The names are those of the Views file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Range {
+    #[serde(rename = "1h")]
     Hour,
+    #[serde(rename = "24h")]
     Day,
+    #[serde(rename = "48h")]
     TwoDays,
+    #[serde(rename = "7d")]
     Week,
+    #[serde(rename = "30d")]
     Month,
+    #[serde(rename = "1y")]
     Year,
 }
 

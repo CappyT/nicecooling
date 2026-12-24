@@ -9,6 +9,7 @@ pub mod prune;
 pub mod query;
 pub mod request;
 pub mod service;
+pub mod views;
 pub mod writer;
 
 pub use db::{HistoryDb, MinuteRow, OpenError, SampleRow};
