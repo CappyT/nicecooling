@@ -66,7 +66,7 @@ pub fn compact(locale: Locale, value: f64) -> String {
 }
 
 /// The decimals that a unit shows.
-fn digits(unit: &str) -> usize {
+pub fn digits(unit: &str) -> usize {
     match unit {
         "degC" | "V" | "A" | "W" | "mbar/min" => 1,
         _ => 0,

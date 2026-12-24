@@ -106,7 +106,7 @@ A new integration test file of the app is under `crates/nicecooling/tests/` and 
 
 ## 2. Tile values, limit states, missing values, chart data and the generator
 
-- [ ] 2.1 Create `crates/nicecooling/src/screens/dashboards.rs` and `crates/nicecooling/tests/dashboards_tiles.rs`. Modify `crates/nicecooling/src/screens/mod.rs` (module line), `crates/nicecooling/src/screens/format.rs` (make `digits` public: the default decimals of a unit) and `crates/nicecooling/src/screens/leakshield/charts.rs` (make `GAUGE_MAX` public: the default maximum for `mbar`). `screens/dashboards.rs` holds `TileView`, the view of one Tile. It builds the view from a Tile and the `ScreenInput`. The file has:
+- [x] 2.1 Create `crates/nicecooling/src/screens/dashboards.rs` and `crates/nicecooling/tests/dashboards_tiles.rs`. Modify `crates/nicecooling/src/screens/mod.rs` (module line), `crates/nicecooling/src/screens/format.rs` (make `digits` public: the default decimals of a unit) and `crates/nicecooling/src/screens/leakshield/charts.rs` (make `GAUGE_MAX` public: the default maximum for `mbar`). `screens/dashboards.rs` holds `TileView`, the view of one Tile. It builds the view from a Tile and the `ScreenInput`. The file has:
   - the title of the view;
   - the number text and the unit text of the view, as two texts;
   - the fraction of a ring or a bar;

@@ -13,7 +13,7 @@ use crate::tokens::Palette;
 use crate::widgets::paint::{at, polygon, polyline, rect};
 
 /// The scale of the pressure gauge in mbar.
-const GAUGE_MAX: f64 = 450.0;
+pub const GAUGE_MAX: f64 = 450.0;
 /// The ticks of the gauge scale in mbar.
 const GAUGE_TICKS: [f64; 6] = [0.0, 100.0, 200.0, 300.0, 400.0, 450.0];
 
