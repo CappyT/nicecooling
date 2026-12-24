@@ -42,6 +42,27 @@ impl SeriesColor {
         (digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))
             .then(|| u32::from_str_radix(digits, 16).ok().map(Self::Custom))?
     }
+
+    /// A custom color that reads as an Alarm or a Warning: a hue from 345 degrees through 0 to 55
+    /// degrees, with a saturation of 40% or more.
+    pub fn is_red_or_amber(self) -> bool {
+        let Self::Custom(rgb) = self else {
+            return false;
+        };
+        let [_, red, green, blue] = rgb.to_be_bytes().map(i32::from);
+        let max = red.max(green).max(blue);
+        let min = red.min(green).min(blue);
+        let chroma = max - min;
+        // The saturation of HSL is `chroma / scale`.
+        let sum = max + min;
+        let scale = if sum <= 255 { sum } else { 510 - sum };
+        // With red as the largest part, the hue is `60 * (green - blue) / chroma` degrees.
+        let hue = 60 * (green - blue);
+        chroma > 0
+            && red == max
+            && 100 * chroma >= 40 * scale
+            && (-15 * chroma..=55 * chroma).contains(&hue)
+    }
 }
 
 impl TryFrom<String> for SeriesColor {

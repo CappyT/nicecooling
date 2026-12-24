@@ -292,3 +292,54 @@ fn deleted_last_view_gives_no_view() {
     std::fs::write(dir.file(), text).unwrap();
     assert_eq!(dir.store().last(), None);
 }
+
+fn custom(text: &str) -> SeriesColor {
+    SeriesColor::parse_custom(text).expect(text)
+}
+
+#[test]
+fn series_color_and_hex_color_parse() {
+    let parse = |text: &str| SeriesColor::try_from(text.to_owned());
+    assert_eq!(parse("s1"), Ok(SeriesColor::Series(0)));
+    assert_eq!(parse("s6"), Ok(SeriesColor::Series(5)));
+    assert_eq!(parse("#2190A4"), Ok(SeriesColor::Custom(0x21_90A4)));
+    assert_eq!(parse("#2190a4"), parse("#2190A4"));
+    assert_eq!(String::from(SeriesColor::Series(5)), "s6");
+    assert_eq!(String::from(custom("#00000f")), "#00000F");
+    for text in [
+        "s0", "s7", "s", "", "2190A4", "#2190A", "#2190A40", "#+190A4", "#2190G4",
+    ] {
+        assert!(parse(text).is_err(), "{text:?}");
+    }
+}
+
+#[test]
+fn text_blue_is_not_a_color() {
+    assert_eq!(SeriesColor::parse_custom("blue"), None);
+    // The input takes a custom color only.
+    assert_eq!(SeriesColor::parse_custom("s1"), None);
+}
+
+#[test]
+fn color_c01c28_is_red_or_amber() {
+    assert!(custom("#C01C28").is_red_or_amber());
+    assert!(custom("#E5A50A").is_red_or_amber(), "amber");
+    // Hue 345 is in, a little below it is out.
+    assert!(custom("#FF003F").is_red_or_amber());
+    assert!(!custom("#FF0040").is_red_or_amber());
+}
+
+#[test]
+fn color_2190a4_is_not_red_or_amber() {
+    assert!(!custom("#2190A4").is_red_or_amber());
+    assert!(!custom("#808080").is_red_or_amber(), "grey has no hue");
+    assert!(!SeriesColor::Series(1).is_red_or_amber());
+}
+
+#[test]
+fn hue_55_with_saturation_40_is_red_or_amber() {
+    // 168, 160, 72: the hue is 60 * 88 / 96 = 55 and the saturation is 96 / 240 = 40%.
+    assert!(custom("#A8A048").is_red_or_amber());
+    assert!(!custom("#A8A148").is_red_or_amber(), "hue above 55");
+    assert!(!custom("#A8A049").is_red_or_amber(), "saturation below 40%");
+}
