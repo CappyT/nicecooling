@@ -4,9 +4,9 @@ use nicecooling::dashboards::chart::{
     ChartEntry, ChartKey, Runs, bucket_width_s, domain, interval_s, is_due, read,
 };
 use nicecooling::dashboards::{Kind, Tile};
-use nicecooling::history::{MinuteRow, SampleRow};
 use nicecooling::history::db::HistoryDb;
 use nicecooling::history::query::{ChartPoint, Resolution, SeriesData, time_buckets};
+use nicecooling::history::{MinuteRow, SampleRow};
 use nicecooling::i18n::EN;
 use nicecooling::screens::dashboards::{Plot, TileView};
 use nicecooling::screens::leakshield::charts::{axis_place, grid_values, row_center, value_axis};
