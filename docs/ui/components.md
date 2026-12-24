@@ -104,14 +104,20 @@ Tabs: Overview, Settings, Sensors, Display, Lighting, Alarms, Status, System, Fi
 
 ### History
 
-- Charts of any set of sensors over 1 h, 24 h, 48 h, 7 days, 30 days and 1 year; 1 s data for 48 h, 1 min aggregates (mean, minimum, maximum) after that.
+- Charts of any set of sensors over 1 h, 24 h, 48 h, 7 days, 30 days and 1 year; 1 s samples in a window of 48 h or less while the store holds them, else 1 minute rows (mean, minimum, maximum).
 - Sensor multi-select, pan and zoom, gaps shown where no session recorded data.
+- Views: menu with the saved chart setups; save, save as, rename, delete; mark for a changed View.
+- Style per Series: color, line width, fill. Fixed or automatic axis limits per unit.
+- Notes: a line with an icon in every chart, a dialog to add and edit, a list of all Notes.
+- Menu "Chart": Notes, axis limits, export to CSV with progress and cancel, save as image, delete data with a count.
+- Tags of a legend row: not recorded, sensor not found.
 
 ### Settings
 
 - Language: system, English, Italiano, Deutsch, Français.
 - Start at login; tray icon; hint to enable the GNOME AppIndicator extension when the tray is not visible.
 - Notification options.
+- History: Sample period and Minute period with their estimates, recorded sensors (dialog with one switch per sensor and Channel), size on disk, delete of the whole history.
 - Daemon connection and version; about.
 
 ### First run

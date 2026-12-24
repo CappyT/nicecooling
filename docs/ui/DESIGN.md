@@ -192,7 +192,7 @@ Rules of the direction:
 | `display` | `#1D1D20` | `#111114` | Ground of a Leakshield display preview: the dark OLED panel |
 | `display-ink` | `#FFFFFF` | `#F2F2F5` | A lit pixel of a Leakshield display preview |
 
-A chart never uses red or amber for a series. A chart with more than six series repeats the colors with a dashed line.
+The app never gives a series red or amber. A user can choose a custom color for a series of the History chart. When that color is red or amber, it applies, and the control shows the caption "Red and amber mark Alarms and Warnings." A chart with more than six series repeats the colors with a dashed line.
 
 ### Named rules
 
@@ -228,7 +228,7 @@ One family: Adwaita Sans, the GNOME interface font. Use tabular figures everywhe
 - Page: padding 12 px top, 24 px sides. Gap between cards 12 px. A page scrolls vertically. It never scrolls or crops horizontally.
 - Card: header 40 px with 18 px side padding, rows 40 px (30 px in a tight list), body padding 18 px.
 - Control height 34 px (28 px for a small button or an inline input). Table row 36 px, or 48 px with a caption line.
-- **One layout.** The layout is the same at every window size from 1100x700 up. The Graph editor is the one exception: below 1280 px its node list is a popover, not a column (`screens/graph-editor.md`). In a list and detail screen the list column has a fixed width (360 px in Channels, 292 px in Loops and Profiles) and the detail column takes the rest. A secondary card is under its main card, not beside it. A card header has one text button at most; other commands are in a menu button.
+- **One layout.** The layout is the same at every window size from 1100x700 up. The Graph editor is the one exception: below 1280 px its node list is a popover, not a column (`screens/graph-editor.md`). In a list and detail screen the list column has a fixed width (360 px in Channels, 292 px in Loops and Profiles) and the detail column takes the rest. A secondary card is under its main card, not beside it. A card header has one text button at most; other commands are in a menu button. A toolbar has one menu button for the commands that are not navigation.
 - **Tab overflow.** A tab strip that does not fit puts its last tabs in a "More" menu.
 
 ## Elevation & Depth
@@ -410,7 +410,12 @@ Four SVG files on a 16 px grid, one color (`#2E3436`). The desktop recolors a sy
 | Alarms: poweroff countdown | `CountdownDialog` (custom), on `dialog` |
 | History: chart | `HistoryChart` (custom), on `plot`: pan, zoom, gaps |
 | History: sensor multi-select, range | `SensorPicker` (custom) with check marks, button group |
+| History: View menu | `button` with a `menu`, `dialog` with `input` for save and rename, `dialog` for delete |
+| History: menu Chart and its dialogs | `button` with a `menu`, `dialog` with button groups, `switch`, number `input` and `button`s, `progress` row for the export, `notification` for the result, file dialog of the system |
+| History: style popover | `popover` with six swatch `button`s, `input`, button group, `switch` |
+| History: Notes | Lines and icons in `HistoryChart` (custom), `tooltip`, `menu` for the secondary click, `dialog` with `input`, `dialog` with list rows |
 | Settings | Settings form. The card "Network" has two halves of form rows |
+| Settings: card History | Settings form: `select`, `button`, `dialog` with `input` and `switch` rows, `dialog` for each delete |
 | First run | `stepper`, composite cards, `LoopDiagram` (custom) as preview |
 
 ## Do's and Don'ts
