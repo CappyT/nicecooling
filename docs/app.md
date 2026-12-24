@@ -265,6 +265,10 @@ The test `history_size_30d_minute_rows_60_sensors` writes 30 days of 1 minute ro
 
 `cargo test --release -p nicecooling --test history history_size_30d_minute_rows_60_sensors -- --ignored --nocapture`
 
+The test `compaction_time_after_48h_to_24h_60_sensors` builds the database of 48 h of 60 sensors and changes the Sample period to 24 hours. It counts the old samples, prunes and compacts. The count takes 0.35 s, the prune 6.42 s and the compaction 8.62 s. The size goes from 238 MB to 111 MB.
+
+`cargo test --release -p nicecooling --test history compaction_time_after_48h_to_24h_60_sensors -- --ignored --nocapture`
+
 ## Downgrade
 
 ### Dashboards

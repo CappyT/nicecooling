@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use nicecooling::history::delete::{Table, count_older_than, disk_size};
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
 use nicecooling::history::{
     HistoryDb, HistoryWriter, MinuteRow, OpenError, SampleRow, WAL_SIZE_LIMIT, prune,
@@ -250,14 +251,10 @@ fn noise() -> impl FnMut() -> f64 {
     }
 }
 
-/// 48 h of 60 sensors at 1 Hz. It writes about 10 million rows, so it runs on request:
-/// `cargo test --release -p nicecooling --test history -- --ignored --nocapture`.
-#[test]
-#[ignore = "writes a 250 MB database"]
-fn history_size_48h_60_sensors() {
-    let dir = scratch_dir("size");
-    let path = dir.join("history.db");
-    let mut writer = HistoryWriter::new(HistoryDb::open(&path).unwrap());
+/// Write 48 h of 60 sensors at 1 Hz to a new database: 10 368 000 Samples. Returns the time of the
+/// last tick.
+fn write_48h_of_60_sensors(path: &Path) -> i64 {
+    let mut writer = HistoryWriter::new(HistoryDb::open(path).unwrap());
     let sensors = sensors();
     let mut noise = noise();
     let seconds = 48 * 3600;
@@ -269,14 +266,60 @@ fn history_size_48h_60_sensors() {
     }
     writer.tick(T0 + seconds).unwrap();
     assert_eq!(writer.db().count("samples").unwrap(), seconds * 60);
-    drop(writer);
-    let size = |name: &str| std::fs::metadata(dir.join(name)).map_or(0, |meta| meta.len());
-    let total = size("history.db") + size("history.db-wal") + size("history.db-shm");
+    T0 + seconds
+}
+
+/// 48 h of 60 sensors at 1 Hz. It writes about 10 million rows, so it runs on request:
+/// `cargo test --release -p nicecooling --test history -- --ignored --nocapture`.
+#[test]
+#[ignore = "writes a 250 MB database"]
+fn history_size_48h_60_sensors() {
+    let dir = scratch_dir("size");
+    let path = dir.join("history.db");
+    write_48h_of_60_sensors(&path);
+    let total = disk_size(&path);
     println!(
         "history size after 48 h of 60 sensors: {} MB",
         total / 1_000_000
     );
     assert!(total <= 300_000_000, "database is {total} bytes");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The time of a change of the Sample period from 48 to 24 hours. It runs on request, as
+/// `history_size_48h_60_sensors`.
+#[test]
+#[ignore = "writes a 250 MB database"]
+fn compaction_time_after_48h_to_24h_60_sensors() {
+    let dir = scratch_dir("compaction");
+    let path = dir.join("history.db");
+    let now = write_48h_of_60_sensors(&path);
+    let before = disk_size(&path);
+    let started = std::time::Instant::now();
+    let reader = HistoryDb::open_reader(&path).unwrap().unwrap();
+    let old = count_older_than(&reader, Table::Samples, now - DAY).unwrap();
+    let count_time = started.elapsed();
+    drop(reader);
+    let mut writer = HistoryWriter::new(HistoryDb::open(&path).unwrap());
+    writer.db().set_sample_period(SamplePeriod::Day).unwrap();
+    let started = std::time::Instant::now();
+    let (samples, _) = writer.prune_now(now).unwrap();
+    let prune_time = started.elapsed();
+    assert_eq!(samples as u64, old);
+    let started = std::time::Instant::now();
+    writer.db().compact().unwrap();
+    let compact_time = started.elapsed();
+    let after = disk_size(&path);
+    println!(
+        "count of {old} Samples: {:.2} s, prune: {:.2} s, compaction: {:.2} s, {} MB -> {} MB",
+        count_time.as_secs_f64(),
+        prune_time.as_secs_f64(),
+        compact_time.as_secs_f64(),
+        before / 1_000_000,
+        after / 1_000_000
+    );
+    assert!(after < before * 3 / 4, "{before} B -> {after} B");
+    drop(writer);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -903,7 +946,7 @@ fn history_size_30d_minute_rows_60_sensors() {
     db.connection()
         .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
         .unwrap();
-    let bytes = nicecooling::history::delete::disk_size(&path);
+    let bytes = disk_size(&path);
     println!(
         "{bytes} B for {rows} Minute rows: {:.1} B per row",
         bytes as f64 / rows as f64
