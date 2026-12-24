@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use nicecooling::history::{
     HistoryDb, HistoryWriter, MINUTE_RETENTION_S, MinuteRow, SAMPLE_RETENTION_S, SampleRow,
+    WAL_SIZE_LIMIT,
 };
 
 /// A Unix time on a minute boundary: 1_800_000_000 is a multiple of 60.
@@ -180,6 +181,33 @@ fn open_creates_a_wal_database_with_the_schema() {
     // A second open keeps the data and the version.
     let db = HistoryDb::open(&path).unwrap();
     assert_eq!(db.schema_version().unwrap(), "1");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn wal_file_shrinks_to_the_limit_after_a_large_transaction() {
+    let dir = scratch_dir("wal-limit");
+    let path = dir.join("history.db");
+    let wal = dir.join("history.db-wal");
+    let db = HistoryDb::open(&path).unwrap();
+    let conn = db.connection();
+    // One transaction of 80 MiB grows the WAL file above the limit, like a large prune.
+    conn.execute_batch(
+        "CREATE TABLE bulk (b BLOB);
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 80)
+         INSERT INTO bulk SELECT randomblob(1048576) FROM n;",
+    )
+    .unwrap();
+    let grown = std::fs::metadata(&wal).unwrap().len();
+    assert!(grown > WAL_SIZE_LIMIT, "WAL file {grown} B");
+    // The automatic checkpoint copies the WAL into the database. The next write starts the WAL
+    // again from the beginning, and SQLite cuts the file to the limit.
+    conn.execute_batch("DROP TABLE bulk;").unwrap();
+    conn.execute_batch("CREATE TABLE small (x); DROP TABLE small;")
+        .unwrap();
+    let left = std::fs::metadata(&wal).unwrap().len();
+    assert!(left <= WAL_SIZE_LIMIT, "WAL file {left} B");
+    drop(db);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

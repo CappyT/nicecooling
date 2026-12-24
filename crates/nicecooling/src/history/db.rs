@@ -51,6 +51,7 @@ impl HistoryDb {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "journal_size_limit", super::WAL_SIZE_LIMIT as i64)?;
         Self::init(conn)
     }
 
