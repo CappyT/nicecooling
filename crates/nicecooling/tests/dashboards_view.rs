@@ -1190,9 +1190,31 @@ fn tab_to(desk: &mut Desk, name: &str) {
     panic!("Tab does not reach {name}");
 }
 
+/// The presses of Tab that take the focus from the start of the window to the grid.
+fn tabs_to_the_grid(desk: &mut Desk) -> usize {
+    for count in 1..60 {
+        desk.keys("tab");
+        let grid = desk.at("dashboard-grid").size.width;
+        if let Some(ring) = desk.find("nc-focus-ring")
+            && ring.size.width > grid
+        {
+            return count;
+        }
+    }
+    panic!("Tab does not reach the grid");
+}
+
 #[gpui::test]
 fn every_command_works_with_the_keyboard_only(cx: &mut TestAppContext) {
-    let mut desk = edit(cx, values(&[(0, 0), (3, 0)]));
+    let boards = || one(values(&[(0, 0), (3, 0)]));
+    let count = tabs_to_the_grid(&mut open(cx, &live(), boards()));
+    let mut desk = open(cx, &live(), boards());
+    // "Edit" is the last stop before the grid.
+    for _ in 1..count {
+        desk.keys("tab");
+    }
+    desk.press("enter");
+    assert!(desk.ui().edit, "Enter on Edit");
     // Add a value Tile on the first sensor of the picker.
     desk.keys("insert");
     desk.press("enter");
@@ -1212,9 +1234,22 @@ fn every_command_works_with_the_keyboard_only(cx: &mut TestAppContext) {
     assert_eq!(desk.ui().settings, None);
     assert_eq!(desk.places(), [(0, 0), (3, 0), (6, 0)]);
     assert_eq!(desk.selected(), Some(2));
-    // Move, resize, undo, redo and remove.
+    // Move, resize, undo and redo.
     desk.keys("alt-down shift-right ctrl-z ctrl-z ctrl-shift-z");
     assert_eq!(desk.places(), [(0, 0), (3, 0), (6, 1)]);
+    // Open the settings of the stored Tile and change its decimals.
+    let before = desk.boards()[0].tiles[2].decimals;
+    desk.keys("enter");
+    let draft = desk.ui().settings.expect("the Tile settings");
+    assert_eq!(draft.index, Some(2));
+    tab_to(&mut desk, "select-tile-decimals");
+    desk.keys("down down enter");
+    // Back over "Title", "Sensor" and "Kind", then round to "Save".
+    desk.keys("shift-tab shift-tab shift-tab shift-tab");
+    desk.press("enter");
+    assert_eq!(desk.ui().settings, None);
+    assert_eq!(desk.boards()[0].tiles[2].decimals, before + 1);
+    // Remove, and end the mode.
     desk.keys("delete");
     assert_eq!(desk.places(), [(0, 0), (3, 0)]);
     desk.keys("escape");
