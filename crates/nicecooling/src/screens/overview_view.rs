@@ -446,7 +446,7 @@ impl ScreenView {
             return Vec::new();
         };
         if self.history_db.is_none() {
-            self.history_db = crate::history::HistoryDb::open(&path).ok();
+            self.history_db = crate::history::HistoryDb::open_reader(&path).ok().flatten();
         }
         let Some(db) = &self.history_db else {
             return Vec::new();

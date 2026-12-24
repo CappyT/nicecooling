@@ -287,6 +287,16 @@ fn store_under_a_file_gives_an_error() {
     assert!(!error.is_empty());
 }
 
+#[test]
+fn missing_store_gives_an_empty_line_for_each_key() {
+    let dir = Dir::new("chart-no-store");
+    let path = dir.path().join("history.db");
+    let keys = [60, 5].map(|span| ChartKey::of(&chart(SENSOR, span)));
+    let lines = read(&path, &keys, T0).expect("no error");
+    assert_eq!(lines, [Runs::new(), Runs::new()]);
+    assert!(!path.exists(), "a read creates no file");
+}
+
 /// The plot of a chart Tile of this size.
 fn plot(entry: Option<&ChartEntry>, col_span: usize, row_span: usize) -> Plot {
     let mut tile = chart(SENSOR, 60);

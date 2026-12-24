@@ -1,11 +1,16 @@
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 
 use super::prefs::{MinutePeriod, SamplePeriod};
 
-const SCHEMA_VERSION: &str = "1";
+const SCHEMA_VERSION: u32 = 2;
+/// A second app process, or the checkpoint of a compaction, can hold the file.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The keys of the two periods in the table `meta`.
 const SAMPLE_PERIOD: &str = "sample_period";
@@ -19,7 +24,41 @@ CREATE TABLE IF NOT EXISTS samples (series INTEGER NOT NULL, t INTEGER NOT NULL,
 CREATE TABLE IF NOT EXISTS minutes (series INTEGER NOT NULL, t INTEGER NOT NULL,
                                     mean REAL, min REAL, max REAL, n INTEGER NOT NULL,
                                     PRIMARY KEY (series, t)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS notes   (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, text TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS notes_t ON notes (t);
 ";
+
+/// Why the history database did not open.
+#[derive(Debug)]
+pub enum OpenError {
+    /// A newer version of the app wrote the file. This version reads and writes nothing.
+    Newer {
+        found: u32,
+    },
+    Sqlite(rusqlite::Error),
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Newer { found } => write!(
+                f,
+                "schema version {found} is newer than version {SCHEMA_VERSION} of this app"
+            ),
+            Self::Sqlite(error) => error.fmt(f),
+            Self::Io(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+impl From<rusqlite::Error> for OpenError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
 
 /// One 1 s sample. `value` is `None` when the sensor had no value.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,35 +87,82 @@ pub struct HistoryDb {
 }
 
 impl HistoryDb {
-    /// Open or create the database in WAL mode.
-    pub fn open(path: &Path) -> rusqlite::Result<Self> {
+    /// The writer open: create the file, or bring it to the present schema version. Only the
+    /// service thread calls it.
+    pub fn open(path: &Path) -> Result<Self, OpenError> {
+        // A read-only look first: a newer file gets no pragma and no checkpoint.
+        if let Err(error @ OpenError::Newer { .. }) = Self::open_reader(path) {
+            return Err(error);
+        }
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+            std::fs::create_dir_all(dir).map_err(OpenError::Io)?;
+        }
+        // `create_new` never opens a file that is there: a close would drop the locks that the
+        // readers of this process hold on it.
+        match std::fs::File::create_new(path) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(OpenError::Io(error)),
         }
         let conn = Connection::open(path)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "journal_size_limit", super::WAL_SIZE_LIMIT as i64)?;
-        Self::init(conn)
+        let db = Self::with(conn);
+        match db.migrate()? {
+            Some(found) => Err(OpenError::Newer { found }),
+            None => Ok(db),
+        }
     }
 
     pub fn open_in_memory() -> rusqlite::Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        let db = Self::with(Connection::open_in_memory()?);
+        db.migrate()?;
+        Ok(db)
     }
 
-    fn init(conn: Connection) -> rusqlite::Result<Self> {
-        conn.execute_batch(SCHEMA)?;
-        conn.execute(
-            "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?1)",
-            [SCHEMA_VERSION],
+    /// The reader open: read-only, with no schema statement. `None` is an empty store: the file
+    /// or its table `meta` is not there.
+    pub fn open_reader(path: &Path) -> Result<Option<Self>, OpenError> {
+        if !path.try_exists().map_err(OpenError::Io)? {
+            return Ok(None);
+        }
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        let db = Self {
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        match stored_version(&conn)? {
+            None => Ok(None),
+            Some(found) if found > SCHEMA_VERSION => Err(OpenError::Newer { found }),
+            Some(_) => Ok(Some(Self::with(conn))),
+        }
+    }
+
+    fn with(conn: Connection) -> Self {
+        Self {
             conn,
             series: HashMap::new(),
-        };
-        db.write_default_periods()?;
-        Ok(db)
+        }
+    }
+
+    /// Bring the file to the present version in one transaction. Gives the version of a newer
+    /// file, which stays unchanged.
+    fn migrate(&self) -> rusqlite::Result<Option<u32>> {
+        // The version is read inside the write lock: a second process can migrate the same file.
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        match stored_version(&tx)? {
+            Some(found) if found > SCHEMA_VERSION => return Ok(Some(found)),
+            Some(SCHEMA_VERSION) => {}
+            _ => {
+                tx.execute_batch(SCHEMA)?;
+                self.set_meta("schema_version", &SCHEMA_VERSION.to_string())?;
+            }
+        }
+        self.write_default_periods()?;
+        tx.commit()?;
+        Ok(None)
     }
 
     pub fn connection(&self) -> &Connection {
@@ -250,6 +336,35 @@ impl HistoryDb {
         };
         self.conn.query_row(sql, [], |row| row.get(0))
     }
+}
+
+/// The schema version of a file. `None`: the file has no table `meta`.
+fn stored_version(conn: &Connection) -> rusqlite::Result<Option<u32>> {
+    let tables: i64 = conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'",
+        [],
+        |row| row.get(0),
+    )?;
+    if tables == 0 {
+        return Ok(None);
+    }
+    let version = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'schema_version'",
+            [],
+            |row| {
+                row.get::<_, String>(0)?.parse().map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        0,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })
+            },
+        )
+        .optional()?;
+    // The first version of the app wrote the table and its version in two steps.
+    Ok(Some(version.unwrap_or(1)))
 }
 
 fn series_id(

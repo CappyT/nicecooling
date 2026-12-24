@@ -394,7 +394,7 @@ impl ScreenView {
             history.pending = true;
             let sensor = format!("{id}_pressure");
             let task = cx.background_executor().spawn(async move {
-                let db = HistoryDb::open(&path).ok()?;
+                let db = HistoryDb::open_reader(&path).ok()??;
                 let series = load_series(&db, &sensor, from, now, now).ok()?;
                 Some(
                     series

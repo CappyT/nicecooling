@@ -70,9 +70,12 @@ pub fn domain(span_min: usize, now: i64) -> (i64, i64) {
 }
 
 /// Read the line of every key, with one open of the history store. One error is the error of
-/// the whole read.
+/// the whole read. A store that is not there gives each key an empty line.
 pub fn read(path: &Path, keys: &[ChartKey], now: i64) -> Result<Vec<Runs>, String> {
-    let db = HistoryDb::open(path).map_err(|error| error.to_string())?;
+    let Some(db) = HistoryDb::open_reader(path).map_err(|error| error.to_string())? else {
+        // The app recorded nothing yet: each chart has no data.
+        return Ok(vec![Runs::new(); keys.len()]);
+    };
     keys.iter()
         .map(|key| {
             let (from, to) = domain(key.span_min, now);

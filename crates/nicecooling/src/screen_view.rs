@@ -535,7 +535,10 @@ impl ScreenView {
             let selected = self.history.selected.clone();
             let shown = path.clone();
             let task = cx.background_executor().spawn(async move {
-                let db = HistoryDb::open(&shown).map_err(|error| error.to_string())?;
+                let Some(db) = HistoryDb::open_reader(&shown).map_err(|error| error.to_string())?
+                else {
+                    return Ok(Vec::new());
+                };
                 selected
                     .iter()
                     .map(|id| crate::history::query::load_series(&db, id, from, to, now))

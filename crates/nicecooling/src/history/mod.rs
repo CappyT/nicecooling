@@ -6,7 +6,7 @@ pub mod prune;
 pub mod query;
 pub mod writer;
 
-pub use db::{HistoryDb, MinuteRow, SampleRow};
+pub use db::{HistoryDb, MinuteRow, OpenError, SampleRow};
 pub use writer::HistoryWriter;
 
 /// Seconds between two write transactions.

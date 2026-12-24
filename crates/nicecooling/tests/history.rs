@@ -1,10 +1,14 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use nicecooling::history::prefs::{MinutePeriod, SamplePeriod};
 use nicecooling::history::{
-    HistoryDb, HistoryWriter, MINUTE_RETENTION_S, MinuteRow, SAMPLE_RETENTION_S, SampleRow,
-    WAL_SIZE_LIMIT,
+    HistoryDb, HistoryWriter, MINUTE_RETENTION_S, MinuteRow, OpenError, SAMPLE_RETENTION_S,
+    SampleRow, WAL_SIZE_LIMIT,
 };
+use rusqlite::Connection;
+
+#[path = "fixtures/old_history_schema.rs"]
+mod old_schema;
 
 /// A Unix time on a minute boundary: 1_800_000_000 is a multiple of 60.
 const T0: i64 = 1_800_000_000;
@@ -172,7 +176,7 @@ fn open_creates_a_wal_database_with_the_schema() {
     let dir = scratch_dir("schema");
     let path = dir.join("nicecooling/history.db");
     let db = HistoryDb::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), "1");
+    assert_eq!(db.schema_version().unwrap(), "2");
     let mode: String = db
         .connection()
         .query_row("PRAGMA journal_mode", [], |row| row.get(0))
@@ -181,7 +185,7 @@ fn open_creates_a_wal_database_with_the_schema() {
     drop(db);
     // A second open keeps the data and the version.
     let db = HistoryDb::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), "1");
+    assert_eq!(db.schema_version().unwrap(), "2");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -360,4 +364,252 @@ fn period_value_3d_reads_as_not_valid() {
     assert_eq!(db.minute_period().unwrap(), None);
     db.set_sample_period(SamplePeriod::TwoDays).unwrap();
     assert_eq!(db.sample_period().unwrap(), Some(SamplePeriod::TwoDays));
+}
+
+/// A version 1 file with 1 000 Samples and 20 Minute rows of one sensor.
+fn version_1_file(path: &Path) {
+    let conn = Connection::open(path).unwrap();
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    conn.execute_batch(old_schema::SCHEMA).unwrap();
+    conn.execute(old_schema::WRITE_VERSION, []).unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO series (sensor, unit) VALUES ('s', 'degC');
+         WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 999)
+         INSERT INTO samples SELECT 1, {T0} + i, i * 0.5 FROM n;
+         WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 19)
+         INSERT INTO minutes SELECT 1, {T0} + i * 60, i, i - 1, i + 1, 60 FROM n;"
+    ))
+    .unwrap();
+}
+
+fn tables(conn: &Connection) -> Vec<String> {
+    conn.prepare("SELECT name FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn version_1_database_migrates_and_keeps_1_000_samples() {
+    let dir = scratch_dir("migrate");
+    let path = dir.join("history.db");
+    version_1_file(&path);
+    let old = HistoryDb::open_reader(&path).unwrap().unwrap();
+    let samples = old.samples("s", 0, i64::MAX).unwrap();
+    let minutes = old.minutes("s", 0, i64::MAX).unwrap();
+    assert_eq!((samples.len(), minutes.len()), (1000, 20));
+    drop(old);
+    let db = HistoryDb::open(&path).unwrap();
+    assert_eq!(db.schema_version().unwrap(), "2");
+    assert_eq!(db.samples("s", 0, i64::MAX).unwrap(), samples);
+    assert_eq!(db.minutes("s", 0, i64::MAX).unwrap(), minutes);
+    assert_eq!(db.count("samples").unwrap(), 1000);
+    assert_eq!(
+        tables(db.connection()),
+        ["meta", "minutes", "notes", "notes_t", "samples", "series"]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn version_1_database_gets_the_periods_48h_and_1y() {
+    let dir = scratch_dir("migrate-periods");
+    let path = dir.join("history.db");
+    version_1_file(&path);
+    let db = HistoryDb::open(&path).unwrap();
+    assert_eq!(meta(&db, "sample_period").as_deref(), Some("48h"));
+    assert_eq!(meta(&db, "minute_period").as_deref(), Some("1y"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn version_2_database_with_no_period_key_gets_the_default() {
+    let dir = scratch_dir("no-period-key");
+    let path = dir.join("history.db");
+    let db = HistoryDb::open(&path).unwrap();
+    db.set_sample_period(SamplePeriod::Month).unwrap();
+    remove_meta(&db, "minute_period");
+    drop(db);
+    let db = HistoryDb::open(&path).unwrap();
+    assert_eq!(meta(&db, "sample_period").as_deref(), Some("30d"));
+    assert_eq!(meta(&db, "minute_period").as_deref(), Some("1y"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn two_openers_migrate_once() {
+    let dir = scratch_dir("two-openers");
+    let path = dir.join("history.db");
+    version_1_file(&path);
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                start.wait();
+                let db = HistoryDb::open(&path).expect("both openers get the store");
+                assert_eq!(db.schema_version().unwrap(), "2");
+                assert_eq!(db.count("samples").unwrap(), 1000);
+            });
+        }
+    });
+    let db = HistoryDb::open(&path).unwrap();
+    let keys: i64 = db
+        .connection()
+        .query_row("SELECT count(*) FROM meta", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(keys, 3, "the version and the two periods, once each");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A file that a later version of the app wrote.
+fn version_3_file(path: &Path) {
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         INSERT INTO meta VALUES ('schema_version', '3');
+         CREATE TABLE samples (other TEXT);",
+    )
+    .unwrap();
+}
+
+#[test]
+fn version_3_database_is_not_changed() {
+    let dir = scratch_dir("version-3");
+    let path = dir.join("history.db");
+    version_3_file(&path);
+    let before = std::fs::read(&path).unwrap();
+    let error = HistoryDb::open(&path).err().expect("no store");
+    assert!(matches!(error, OpenError::Newer { found: 3 }), "{error}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn wal_size_limit_is_64_mib() {
+    let dir = scratch_dir("wal-limit-pragma");
+    let db = HistoryDb::open(&dir.join("history.db")).unwrap();
+    let limit: i64 = db
+        .connection()
+        .query_row("PRAGMA journal_size_limit", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(limit, 67_108_864);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn in_memory_database_has_version_2_and_the_notes_table() {
+    let db = HistoryDb::open_in_memory().unwrap();
+    assert_eq!(db.schema_version().unwrap(), "2");
+    let names = tables(db.connection());
+    assert!(
+        names.contains(&"notes".into()) && names.contains(&"notes_t".into()),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn reader_open_cannot_write() {
+    let dir = scratch_dir("reader-write");
+    let path = dir.join("history.db");
+    HistoryDb::open(&path).unwrap();
+    let mut reader = HistoryDb::open_reader(&path).unwrap().unwrap();
+    assert!(reader.set_sample_period(SamplePeriod::Day).is_err());
+    let row = SampleRow {
+        sensor: "s".into(),
+        unit: "degC".into(),
+        t: T0,
+        value: Some(1.0),
+    };
+    assert!(reader.write_batch(&[row], &[]).is_err());
+    assert_eq!(reader.sample_period().unwrap(), Some(SamplePeriod::TwoDays));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reader_open_reads_while_the_writer_writes() {
+    let dir = scratch_dir("reader-while-writing");
+    let path = dir.join("history.db");
+    let mut db = HistoryDb::open(&path).unwrap();
+    let row = |t| SampleRow {
+        sensor: "s".into(),
+        unit: "degC".into(),
+        t,
+        value: Some(1.0),
+    };
+    db.write_batch(&[row(T0)], &[]).unwrap();
+    db.connection()
+        .execute_batch(&format!(
+            "BEGIN IMMEDIATE; INSERT INTO samples VALUES (1, {}, 2.0);",
+            T0 + 1
+        ))
+        .unwrap();
+    let reader = HistoryDb::open_reader(&path).unwrap().unwrap();
+    assert_eq!(reader.samples("s", 0, i64::MAX).unwrap().len(), 1);
+    db.connection().execute_batch("COMMIT").unwrap();
+    assert_eq!(reader.samples("s", 0, i64::MAX).unwrap().len(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reader_open_of_a_missing_file_gives_none_and_creates_no_file() {
+    let dir = scratch_dir("reader-missing");
+    let path = dir.join("sub/history.db");
+    assert!(HistoryDb::open_reader(&path).unwrap().is_none());
+    assert!(!dir.join("sub").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reader_open_of_a_file_with_no_meta_table_gives_none() {
+    let dir = scratch_dir("reader-no-meta");
+    let path = dir.join("history.db");
+    std::fs::write(&path, "").unwrap();
+    assert!(HistoryDb::open_reader(&path).unwrap().is_none());
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("CREATE TABLE other (x)")
+        .unwrap();
+    assert!(HistoryDb::open_reader(&path).unwrap().is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reader_open_does_not_migrate_a_version_1_file() {
+    let dir = scratch_dir("reader-version-1");
+    let path = dir.join("history.db");
+    version_1_file(&path);
+    let reader = HistoryDb::open_reader(&path).unwrap().unwrap();
+    assert_eq!(reader.schema_version().unwrap(), "1");
+    assert_eq!(reader.samples("s", 0, i64::MAX).unwrap().len(), 1000);
+    assert_eq!(
+        tables(reader.connection()),
+        ["meta", "minutes", "samples", "series"]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reader_open_of_a_version_1_file_reads_the_default_periods() {
+    let dir = scratch_dir("reader-version-1-periods");
+    let path = dir.join("history.db");
+    version_1_file(&path);
+    let reader = HistoryDb::open_reader(&path).unwrap().unwrap();
+    assert_eq!(meta(&reader, "sample_period"), None);
+    assert_eq!(reader.sample_period().unwrap(), Some(SamplePeriod::TwoDays));
+    assert_eq!(reader.minute_period().unwrap(), Some(MinutePeriod::Year));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reader_open_of_a_version_3_file_gives_newer() {
+    let dir = scratch_dir("reader-version-3");
+    let path = dir.join("history.db");
+    version_3_file(&path);
+    assert!(matches!(
+        HistoryDb::open_reader(&path),
+        Err(OpenError::Newer { found: 3 })
+    ));
+    std::fs::remove_dir_all(dir).unwrap();
 }
