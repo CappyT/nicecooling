@@ -21,7 +21,7 @@ use nicecooling::screens::history::{ChartData, HistoryModel, HistoryUi, Range};
 use nicecooling::screens::history_layout::{Ink, Shape, layout};
 use nicecooling::screens::history_tools::{
     AxesUi, ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportRunning, ExportUi, Limit,
-    MenuEntry, NoteMenu, NoteUi, StyleUi, ToolsUi, ViewCommand, ViewDialog, ViewMenu,
+    MenuEntry, NoteMenu, NoteUi, NotesWait, StyleUi, ToolsUi, ViewCommand, ViewDialog, ViewMenu,
     add_note_entry, axes_dialog, chart_menu, confirm_view_dialog, delete_data_dialog,
     export_dialog, export_notice, export_row, image_notice, note_dialog, note_tooltip,
     notes_dialog, save_view, shown_columns, style_popover, view_dialog, view_menu,
@@ -1057,7 +1057,7 @@ fn note_commands_are_off_while_an_operation_runs() {
     let dialog = note_dialog(EN, &NoteUi::edit(&note(1, NOW)), handle.busy());
     assert!(!dialog.save_enabled && !dialog.delete_enabled);
     assert_eq!(dialog.reason.as_deref(), busy);
-    let list = notes_dialog(EN, &[note(1, NOW)], handle.busy());
+    let list = notes_dialog(EN, &[note(1, NOW)], handle.busy(), NotesWait::Nothing);
     assert!(!list.delete_enabled);
     assert_eq!(list.reason.as_deref(), busy);
 }
@@ -1205,7 +1205,12 @@ fn note_dialog_saves_and_deletes() {
 
 #[test]
 fn notes_list_show_moves_the_window() {
-    let dialog = notes_dialog(EN, &[note(2, NOW), note(1, NOW - 60)], false);
+    let dialog = notes_dialog(
+        EN,
+        &[note(2, NOW), note(1, NOW - 60)],
+        false,
+        NotesWait::Nothing,
+    );
     let ids: Vec<i64> = dialog.rows.iter().map(|row| row.0.id).collect();
     assert_eq!(ids, [2, 1]);
     assert_eq!((dialog.show.as_str(), dialog.empty), ("Show", None));
@@ -1222,7 +1227,7 @@ fn notes_list_show_moves_the_window() {
 
 #[test]
 fn notes_list_empty_text() {
-    let dialog = notes_dialog(EN, &[], false);
+    let dialog = notes_dialog(EN, &[], false, NotesWait::Nothing);
     assert_eq!(
         dialog.empty.as_deref(),
         Some("No Notes. Make a secondary click in the chart to add one.")
@@ -1366,5 +1371,74 @@ fn count_that_arrives_late_changes_no_newer_dialog(cx: &mut gpui::TestAppContext
     screen.update(cx, |view, cx| view.confirm_delete_data(cx));
     screen.answer(cx);
     assert_eq!((screen.samples("a"), screen.samples("b")), (0, 600));
+    cx.update(|cx| cx.quit());
+}
+
+#[gpui::test]
+fn double_click_on_delete_removes_one_note(cx: &mut gpui::TestAppContext) {
+    let (mut screen, end) = Screen::open(cx);
+    for i in 0..3 {
+        screen.update(cx, |view, cx| {
+            let mut note = NoteUi::new(end - 100 + i);
+            note.text = format!("Note {i}");
+            view.open_note(note, cx);
+            view.save_note(cx);
+        });
+        screen.answer(cx);
+    }
+    let left = |screen: &Screen, cx: &mut gpui::TestAppContext| -> Vec<i64> {
+        screen.update(cx, |view, _| {
+            view.tools_ui()
+                .notes
+                .iter()
+                .map(|note| note.t - end)
+                .collect()
+        })
+    };
+    screen.update(cx, |view, _| view.tools_ui().notes_open = true);
+    assert_eq!(left(&screen, cx), [-98, -99, -100]);
+    let click = |screen: &Screen, count: usize, cx: &mut gpui::TestAppContext| {
+        let mut visual = gpui::VisualTestContext::from_window(screen.window.into(), cx);
+        // The Notes have the ids 1 to 3, the newest is at the top.
+        let place = visual
+            .debug_bounds("note-delete-3")
+            .or_else(|| visual.debug_bounds("note-delete-2"));
+        let position = place.expect("a button").center();
+        let button = gpui::MouseButton::Left;
+        visual.simulate_event(gpui::MouseDownEvent {
+            position,
+            button,
+            click_count: count,
+            ..Default::default()
+        });
+        visual.simulate_event(gpui::MouseUpEvent {
+            position,
+            button,
+            click_count: count,
+            ..Default::default()
+        });
+        screen.draw(cx);
+    };
+    // The reply comes between the two clicks: the next Note is under the pointer then.
+    click(&screen, 1, cx);
+    screen.answer(cx);
+    assert_eq!(left(&screen, cx), [-99, -100]);
+    click(&screen, 2, cx);
+    screen.answer(cx);
+    assert_eq!(left(&screen, cx), [-99, -100]);
+    // Two slow clicks before the reply: the button is off for the second one.
+    click(&screen, 1, cx);
+    assert_eq!(
+        screen.update(cx, |view, _| view.tools_ui().notes_wait),
+        NotesWait::Reply
+    );
+    click(&screen, 1, cx);
+    screen.update(cx, |view, cx| view.delete_note(1, cx));
+    screen.answer(cx);
+    assert_eq!(left(&screen, cx), [-100]);
+    assert_eq!(
+        screen.update(cx, |view, _| view.tools_ui().notes_wait),
+        NotesWait::Nothing
+    );
     cx.update(|cx| cx.quit());
 }

@@ -30,7 +30,7 @@ use crate::screens::dashboards::DashboardsUi;
 use crate::screens::first_run::FirstRunUi;
 use crate::screens::graphs::GraphsUi;
 use crate::screens::history::{ChartData, HistoryUi};
-use crate::screens::history_tools::{Limit, ToolsUi};
+use crate::screens::history_tools::{Limit, NotesWait, ToolsUi};
 use crate::screens::leakshield::LeakshieldUi;
 use crate::screens::loops::LoopsUi;
 use crate::screens::profiles::ProfilesUi;
@@ -596,7 +596,8 @@ impl ScreenView {
             .as_ref()
             .is_none_or(|(pending, _)| *pending != key)
         {
-            self.history_pending = Some((key.clone(), std::time::Instant::now()));
+            let started = (key.clone(), std::time::Instant::now());
+            self.history_pending = Some(started.clone());
             let selected = self.history.selected.clone();
             let shown = path.clone();
             let task = cx.background_executor().spawn(async move {
@@ -611,23 +612,25 @@ impl ScreenView {
                     .and_then(|series| Ok((series, notes_between(&db, from, to)?, all_notes(&db)?)))
                     .map_err(OpenError::from)
             });
-            let started = key.clone();
             cx.spawn(async move |this, cx| {
                 let result = task.await;
                 let _ = this.update(cx, |this, cx| {
                     // A newer read may have replaced this one.
-                    if this.history_pending.as_ref().map(|(k, _)| k) != Some(&started) {
+                    if this.history_pending.as_ref() != Some(&started) {
                         return;
                     }
                     this.history_pending = None;
                     this.history_cache = Some(HistoryCache {
-                        key: started,
+                        key: started.0,
                         loaded_at: now,
                         stale: false,
                         data: match result {
                             Ok((series, window_notes, notes)) => {
                                 this.history.notes = window_notes;
                                 this.tools.notes = notes;
+                                if this.tools.notes_wait == NotesWait::Read {
+                                    this.tools.notes_wait = NotesWait::Nothing;
+                                }
                                 ChartData::Loaded(series)
                             }
                             Err(OpenError::Newer { .. }) => ChartData::Newer {
@@ -686,6 +689,9 @@ impl ScreenView {
         }
         // A read that started before the change can still hold the deleted rows.
         self.history_pending = None;
+        if self.tools.notes_wait == NotesWait::Reply {
+            self.tools.notes_wait = NotesWait::Read;
+        }
         self.read_history_store(cx);
     }
 

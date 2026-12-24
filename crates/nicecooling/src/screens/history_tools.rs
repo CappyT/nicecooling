@@ -33,6 +33,8 @@ pub struct ToolsUi {
     pub axes: Option<AxesUi>,
     /// Every Note, the newest first, from the last read of the database.
     pub notes: Vec<Note>,
+    /// The list of the Notes follows a change of the user later.
+    pub notes_wait: NotesWait,
     /// The dialog "Notes" is open.
     pub notes_open: bool,
     pub note: Option<NoteUi>,
@@ -227,6 +229,17 @@ pub fn confirm_view_dialog(
     Ok(())
 }
 
+/// What the list of the Notes waits for after a change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NotesWait {
+    #[default]
+    Nothing,
+    /// The reply of the service thread.
+    Reply,
+    /// The read of the database after the reply.
+    Read,
+}
+
 /// The menu of a secondary click in a chart.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoteMenu {
@@ -369,7 +382,9 @@ pub struct NotesDialog {
     pub close: String,
 }
 
-pub fn notes_dialog(locale: Locale, notes: &[Note], busy: bool) -> NotesDialog {
+/// `wait` is not `Nothing` after a change, until the list shows it: a second "Delete" would hit the
+/// Note that moves to this place.
+pub fn notes_dialog(locale: Locale, notes: &[Note], busy: bool, wait: NotesWait) -> NotesDialog {
     NotesDialog {
         title: locale.tr("history.notes.title"),
         rows: notes
@@ -380,7 +395,7 @@ pub fn notes_dialog(locale: Locale, notes: &[Note], busy: bool) -> NotesDialog {
         reason: busy.then(|| locale.tr("history.busy")),
         show: locale.tr("history.notes.show"),
         delete: locale.tr("history.delete.delete"),
-        delete_enabled: !busy,
+        delete_enabled: !busy && wait == NotesWait::Nothing,
         close: locale.tr("history.close"),
     }
 }

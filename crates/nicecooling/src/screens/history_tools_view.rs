@@ -26,7 +26,7 @@ use crate::screens::history::{HistoryModel, HistoryState, SeriesModel, series_co
 use crate::screens::history_image::{self, PLOT_WIDTH};
 use crate::screens::history_tools::{
     AxesDialog, AxesUi, ChartCommand, DeleteDataDialog, DeleteUi, ExportDialog, ExportUi, Limit,
-    NoteDialog, NoteUi, NotesDialog, StylePopover, StyleUi, ViewCommand, ViewDialog,
+    NoteDialog, NoteUi, NotesDialog, NotesWait, StylePopover, StyleUi, ViewCommand, ViewDialog,
     ViewDialogModel, ViewMenu, add_note_entry, axes_dialog, chart_menu, confirm_view_dialog,
     delete_data_dialog, export_dialog, export_row, note_dialog, notes_dialog, save_view,
     shown_columns, style_popover, view_dialog,
@@ -368,6 +368,9 @@ impl ScreenView {
     }
 
     pub fn delete_note(&mut self, id: i64, cx: &mut Context<Self>) {
+        if self.tools.notes_wait != NotesWait::Nothing {
+            return;
+        }
         if self.send_note(HistoryRequest::DeleteNote { id }, cx) {
             self.tools.note = None;
         }
@@ -382,6 +385,7 @@ impl ScreenView {
             return false;
         }
         let answer = history.send(request, None);
+        self.tools.notes_wait = NotesWait::Reply;
         self.model
             .update(cx, |app, cx| app.await_history(answer, cx));
         cx.notify();
@@ -489,7 +493,15 @@ impl ScreenView {
                             None,
                         )
                         .disabled(!dialog.delete_enabled)
-                        .on_click(act(&view, move |this, _, cx| this.delete_note(id, cx))),
+                        .on_click({
+                            let view = view.clone();
+                            move |event, _, cx| {
+                                // The second click of a double click is on the next Note.
+                                if event.click_count() == 1 {
+                                    view.update(cx, |this, cx| this.delete_note(id, cx));
+                                }
+                            }
+                        }),
                     ),
             );
         }
@@ -840,7 +852,7 @@ impl ScreenView {
         }
         let busy = self.history_busy(cx);
         if self.tools.notes_open {
-            let dialog = notes_dialog(locale, &self.tools.notes, busy);
+            let dialog = notes_dialog(locale, &self.tools.notes, busy, self.tools.notes_wait);
             dialogs.push(self.notes_modal(&dialog, p, cx));
         }
         if let Some(note) = &self.tools.note {
