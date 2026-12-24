@@ -2,11 +2,12 @@ mod support;
 
 use nicecooling::dashboards::{Direction, Kind, TextKind, Tile, TileLimit};
 use nicecooling::i18n::{DE, EN, IT, Locale};
-use nicecooling::model::AppState;
+use nicecooling::model::{AppState, FLAG_NO_VALUE, Link};
 use nicecooling::screens::dashboards::{
     LimitState, NumberStyle, TileColor, TileIcon, TileView, default_decimals, default_range,
-    fit_number, free_width, ring_diameter,
+    fit_number, free_width, last_values_line, ring_diameter,
 };
+use nicecooling::screens::format::clock;
 use nicecooling::screens::{Feedback, ScreenInput};
 use support::fixtures::{LEAKSHIELD, NOW_US, full, sensor};
 
@@ -501,4 +502,123 @@ fn text_tile_has_no_limit() {
     assert_eq!(heading.accessible, "Radiators");
     tile.style = TextKind::Note;
     assert_eq!(view(&full(), &tile).colors.ground, TileColor::Card);
+}
+
+/// The live state in which a sensor lost its value.
+fn without_value(id: &str) -> AppState {
+    let mut state = full();
+    let sample = state.sensors.as_mut().expect("values");
+    for row in &mut sample.sensors {
+        if row.0 == id {
+            row.2 = FLAG_NO_VALUE;
+        }
+    }
+    state
+}
+
+/// The state after the daemon went away.
+fn away(mut state: AppState, link: Link) -> AppState {
+    state.link = link;
+    state.sensors = None;
+    state
+}
+
+#[test]
+fn sensor_without_a_value_shows_dashes_and_the_others_stay_live() {
+    let state = without_value(WATER);
+    let lost = view(&state, &tile(Kind::Value, WATER));
+    assert_eq!((lost.number.as_str(), lost.unit.as_str()), ("--", ""));
+    assert_eq!((lost.icon, lost.value), (Some(TileIcon::Missing), None));
+    assert_eq!(lost.not_found, None);
+    assert_eq!(lost.tooltip, ["Water temperature", "--"]);
+    let live = view(&state, &tile(Kind::Value, FAN));
+    assert_eq!((live.number.as_str(), live.icon), ("2\u{a0}840", None));
+}
+
+#[test]
+fn gauge_without_a_value_has_its_track_only() {
+    let view = view(&without_value(WATER), &tile(Kind::Gauge, WATER));
+    assert_eq!((view.fraction, view.number.as_str()), (None, "--"));
+}
+
+#[test]
+fn no_limit_state_without_a_value() {
+    let mut tile = tile(Kind::Value, &pressure());
+    tile.alarm = limit(Direction::Below, 250.0);
+    let view = view(&without_value(&pressure()), &tile);
+    assert_eq!(
+        (view.limit, view.icon),
+        (LimitState::None, Some(TileIcon::Missing))
+    );
+}
+
+#[test]
+fn sensor_out_of_the_list_shows_not_found_and_its_id() {
+    let mut tile = tile(Kind::Chart, "derived_2");
+    tile.warning = limit(Direction::Above, 35.0);
+    let mut state = full();
+    // A value of a sensor that is not in the list does not show.
+    set_value(&mut state, "derived_2", 14.0);
+    let view = view(&state, &tile);
+    let expected = ("Sensor not found".to_owned(), "derived_2".to_owned());
+    assert_eq!(view.not_found, Some(expected));
+    assert_eq!((view.title, view.value, view.icon), (None, None, None));
+    assert_eq!((view.fraction, view.limit_lines.len()), (None, 0));
+    assert_eq!(view.accessible, "derived_2 Sensor not found.");
+}
+
+#[test]
+fn not_found_tile_keeps_its_own_title() {
+    let mut tile = tile(Kind::Value, "derived_2");
+    tile.title = "Delta T".into();
+    let view = view(&full(), &tile);
+    assert_eq!(view.title.as_deref(), Some("Delta T"));
+    assert!(view.not_found.is_some());
+}
+
+#[test]
+fn sensor_that_returns_shows_its_value() {
+    let tile = tile(Kind::Value, "derived_2");
+    assert!(view(&full(), &tile).not_found.is_some());
+    let state = with_sensor("derived_2", "degC", "derived", 14.0);
+    let view = view(&state, &tile);
+    assert_eq!((view.not_found, view.number.as_str()), (None, "14"));
+}
+
+#[test]
+fn offline_shows_the_last_value_dim() {
+    for link in [Link::Offline, Link::Down] {
+        let state = away(full(), link);
+        let mut tile = tile(Kind::Gauge, WATER);
+        tile.decimals = 1;
+        let view = view(&state, &tile);
+        assert_eq!((view.number.as_str(), view.unit.as_str()), ("31.4", "°C"));
+        assert_eq!(view.colors.number, TileColor::FgDim);
+        assert_eq!((view.icon, view.fraction), (None, Some(0.314)));
+        assert!(view.tooltip.iter().all(|line| !line.ends_with("ago")));
+    }
+}
+
+#[test]
+fn offline_tile_has_no_limit_state() {
+    let view = view(&away(at(41.0), Link::Offline), &limited(Kind::Value, 3, 2));
+    assert_eq!((view.limit, view.icon), (LimitState::None, None));
+    assert_eq!((view.colors.ground, view.caption), (TileColor::Card, None));
+}
+
+#[test]
+fn offline_line_has_the_time_of_the_last_values() {
+    let line = |state: &AppState| with_input(state, EN, last_values_line);
+    assert_eq!(line(&full()), None);
+    let expected = format!("Last values {}", clock(NOW_US));
+    assert_eq!(line(&away(full(), Link::Offline)), Some(expected));
+    assert_eq!(line(&AppState::default()), None);
+}
+
+#[test]
+fn never_online_shows_dashes_and_no_not_found() {
+    let state = away(AppState::default(), Link::Offline);
+    let view = view(&state, &tile(Kind::Value, WATER));
+    assert_eq!((view.number.as_str(), view.not_found), ("--", None));
+    assert_eq!(view.icon, Some(TileIcon::Missing));
 }

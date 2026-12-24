@@ -306,6 +306,8 @@ dashboards:
     m360: "6 h"
     m1440: "24 h"
     other: "%{count} min"
+  sensor_not_found: "Sensor nicht gefunden"
+  last_values: "Letzte Werte %{time}"
 sensors:
   empty: Kein Sensor gefunden. Prüfen Sie, ob die hwmon-Treiber des Mainboards geladen sind.
   search: Sensoren suchen

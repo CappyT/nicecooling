@@ -5,6 +5,7 @@ use crate::i18n::Locale;
 use crate::screens::ScreenInput;
 use crate::screens::format::{digits, unit_text};
 use crate::screens::leakshield::charts::GAUGE_MAX;
+use crate::widgets::loop_diagram::last_value_time;
 
 /// The decimals of a new Tile on a sensor with this unit.
 pub fn default_decimals(unit: &str) -> usize {
@@ -94,7 +95,7 @@ pub struct TileView {
     pub col_span: usize,
     pub row_span: usize,
     pub decimals: usize,
-    /// The title line. `None` for a text Tile.
+    /// The title line. `None` for a text Tile, and for a sensor that does not exist.
     pub title: Option<String>,
     /// The value that shows. The view rounds it to the width of the Tile with `fit_number`.
     pub value: Option<f64>,
@@ -115,6 +116,8 @@ pub struct TileView {
     /// The lines of the tooltip. A text Tile has none.
     pub tooltip: Vec<String>,
     pub accessible: String,
+    /// The sensor is not in the sensor list: "Sensor not found" and the stored id.
+    pub not_found: Option<(String, String)>,
 }
 
 impl TileView {
@@ -122,7 +125,19 @@ impl TileView {
         let (state, locale) = (input.state, input.locale);
         let info = state.snapshot.sensors.get(&tile.sensor);
         let unit = info.map_or("", |info| unit_text(&info.unit));
-        let value = state.sensor_value(&tile.sensor);
+        let online = state.is_online();
+        // Without a sensor list of this run the app cannot tell that a sensor does not exist.
+        let is_missing =
+            tile.kind.has_sensor() && info.is_none() && !state.snapshot.sensors.is_empty();
+        // While the daemon is away, the last value shows.
+        let value = if is_missing {
+            None
+        } else if online {
+            state.sensor_value(&tile.sensor)
+        } else {
+            let last = state.last_sensors.as_ref();
+            last.and_then(|sample| sample.sensor_value(&tile.sensor))
+        };
         let numeral = match tile.kind {
             Kind::Value => tile.row_span >= 2,
             Kind::Gauge => tile.col_span >= 3 && tile.row_span >= 3,
@@ -167,13 +182,16 @@ impl TileView {
             )
         });
 
-        let limit = limit_state(tile, value);
+        let limit = limit_state(tile, value.filter(|_| online));
         let state_text = match limit {
             LimitState::None => None,
             LimitState::Warning => warning.as_ref(),
             LimitState::Alarm => alarm.as_ref(),
         };
-        let shown = value.map_or_else(|| "--".to_owned(), with_unit);
+        let not_found = is_missing.then(|| locale.tr("dashboards.sensor_not_found"));
+        let shown = not_found
+            .clone()
+            .unwrap_or_else(|| value.map_or_else(|| "--".to_owned(), with_unit));
 
         let mut tooltip = Vec::new();
         if tile.kind.has_sensor() {
@@ -200,6 +218,12 @@ impl TileView {
             tooltip.push(locale.fmt("dashboards.span", &[("span", &span)]));
         }
 
+        let icon = match limit {
+            LimitState::Warning => Some(TileIcon::Warning),
+            LimitState::Alarm => Some(TileIcon::Alarm),
+            LimitState::None => (tile.kind.has_sensor() && value.is_none() && !is_missing)
+                .then_some(TileIcon::Missing),
+        };
         let accessible = if tile.kind == Kind::Text {
             tile.text.clone()
         } else {
@@ -214,7 +238,7 @@ impl TileView {
             (tile.alarm, TileColor::Alarm),
         ]
         .into_iter()
-        .filter(|_| tile.kind == Kind::Chart)
+        .filter(|_| tile.kind == Kind::Chart && !is_missing)
         .filter_map(|(limit, color)| {
             let value = limit?.value;
             Some(LimitLine {
@@ -227,12 +251,8 @@ impl TileView {
 
         Self {
             limit,
-            icon: match limit {
-                LimitState::Warning => Some(TileIcon::Warning),
-                LimitState::Alarm => Some(TileIcon::Alarm),
-                LimitState::None => None,
-            },
-            colors: colors(tile, limit),
+            icon,
+            colors: colors(tile, limit, online),
             caption: state_text
                 .filter(|_| tile.row_span >= 2)
                 .map(|(_, caption)| caption.clone()),
@@ -245,7 +265,9 @@ impl TileView {
             col_span: tile.col_span,
             row_span: tile.row_span,
             decimals: tile.decimals,
-            title: tile.kind.has_sensor().then_some(title),
+            // Without an own title, the id under "Sensor not found" names the sensor.
+            title: (tile.kind.has_sensor() && !(is_missing && tile.title.is_empty()))
+                .then_some(title),
             value,
             number,
             unit: value.map_or_else(String::new, |_| unit.to_owned()),
@@ -258,8 +280,19 @@ impl TileView {
                 .filter(|_| tile.kind.has_range())
                 .map(|value| ((value - tile.min) / (tile.max - tile.min)).clamp(0.0, 1.0)),
             text: (tile.kind == Kind::Text).then(|| (tile.style, tile.text.clone())),
+            not_found: not_found.map(|text| (text, tile.sensor.clone())),
         }
     }
+}
+
+/// "Last values 21:40:12", while the daemon is offline or down and gave values in this run.
+pub fn last_values_line(input: &ScreenInput<'_>) -> Option<String> {
+    let time = last_value_time(input).filter(|_| !input.state.is_online())?;
+    Some(
+        input
+            .locale
+            .fmt("dashboards.last_values", &[("time", &time)]),
+    )
 }
 
 /// The limit that the value is over. The alarm limit wins.
@@ -281,7 +314,7 @@ fn limit_state(tile: &Tile, value: Option<f64>) -> LimitState {
     }
 }
 
-fn colors(tile: &Tile, limit: LimitState) -> TileColors {
+fn colors(tile: &Tile, limit: LimitState, online: bool) -> TileColors {
     let heading = tile.kind == Kind::Text && tile.style == TextKind::Heading;
     let (ground, number, filled, text) = match limit {
         LimitState::None => (
@@ -290,7 +323,11 @@ fn colors(tile: &Tile, limit: LimitState) -> TileColors {
             } else {
                 TileColor::Card
             },
-            TileColor::Fg,
+            if online {
+                TileColor::Fg
+            } else {
+                TileColor::FgDim
+            },
             TileColor::S1,
             TileColor::FgDim,
         ),
