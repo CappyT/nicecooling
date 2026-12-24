@@ -309,7 +309,7 @@ In this section, tests put Dashboards into the Dashboard store with `set`. The v
   - The section "Downgrade" gets one paragraph "Dashboards" with the steps of the design section "Migration and rollback" and the command that removes the file. When `docs/app.md` has no section "Downgrade", create it with this paragraph. When it has one, add the paragraph and change no other paragraph.
 
   Verify: `rg -c 'dashboards.toml' docs/app.md` prints 2 or more, `rg -c '^## Dashboards' docs/app.md` prints 1, and `rg -c '^#+ Downgrade' docs/app.md` prints 1.
-- [ ] 6.2 Modify `openspec/changes/add-nicecooling-v1/specs/desktop-app/spec.md`: add one requirement "Dashboards" that names the screen, the file `dashboards.toml` and the capability `dashboards`, with one scenario. Remove no requirement. The requirement "App settings" keeps its text. Verify: `openspec validate add-nicecooling-v1 --strict` exits 0, and `rg -c '^### Requirement: Dashboards' openspec/changes/add-nicecooling-v1/specs/desktop-app/spec.md` prints 1.
+- [x] 6.2 Modify `openspec/changes/add-nicecooling-v1/specs/desktop-app/spec.md`: add one requirement "Dashboards" that names the screen, the file `dashboards.toml` and the capability `dashboards`, with one scenario. Remove no requirement. The requirement "App settings" keeps its text. Verify: `openspec validate add-nicecooling-v1 --strict` exits 0, and `rg -c '^### Requirement: Dashboards' openspec/changes/add-nicecooling-v1/specs/desktop-app/spec.md` prints 1.
 - [ ] 6.3 Checkpoint. Verify: the checkpoint command exits 0 and `openspec validate --all --strict` exits 0.
 
 ## 7. MANUAL checks with the owner

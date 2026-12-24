@@ -277,6 +277,13 @@ The app SHALL let the user create, edit, activate and revoke Profiles, set the L
 - **WHEN** the Leakshield part of a Profile switch fails with a write error
 - **THEN** the app shows "Curves applied, Leakshield failed" and offers the restore
 
+### Requirement: Dashboards
+The app SHALL have a screen "Dashboards" that shows the pages that the user builds from Tiles. The app SHALL store them in `dashboards.toml` in the settings directory of the user, and the daemon SHALL NOT read this file. The capability `dashboards` SHALL define the Tiles, the grid, Edit mode and the file.
+
+#### Scenario: Dashboards screen
+- **WHEN** the user opens the entry "Dashboards" of the sidebar and `dashboards.toml` holds two Dashboards
+- **THEN** the screen shows one tab for each of them
+
 ### Requirement: Languages
 The app SHALL offer English, Italian, German and French. The language setting is `system`, `en`, `it`, `de` or `fr`. With `system`, the app uses the first non-empty value of `LC_ALL`, `LC_MESSAGES` and `LANG`: a value that starts with `it`, `de` or `fr` gives that language, and any other value gives English. The language select shows each language name in its own language. German and French write a decimal comma and group the thousands with a no-break space, as Italian does.
 
