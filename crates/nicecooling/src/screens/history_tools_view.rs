@@ -55,7 +55,10 @@ pub(crate) fn menu_item(
 ) -> Button {
     let name: SharedString = name.into();
     let off = reason.is_some();
-    Button::new(id.into())
+    let id = id.into();
+    let selector = id.to_string();
+    Button::new(id)
+        .debug_selector(move || selector)
         .accessibility_label(name.clone())
         .ghost()
         .w_full()
@@ -164,6 +167,7 @@ impl ScreenView {
             window,
             cx,
         )
+        .debug_selector(|| "history-view".to_owned())
         .on_click(act(&view, |this, _, _| {
             this.tools.view_menu_open = !this.tools.view_menu_open;
         }));
@@ -874,6 +878,7 @@ impl ScreenView {
                             window,
                             cx,
                         )
+                        .debug_selector(move || format!("export-{kind:?}"))
                         .on_click(act(&view, move |this, _, _| {
                             if let Some(export) = &mut this.tools.export {
                                 export.kind = Some(kind);
@@ -958,7 +963,8 @@ impl ScreenView {
                 p,
                 window,
                 cx,
-            );
+            )
+            .debug_selector(move || format!("delete-scope-{all}"));
             scopes = scopes.child(if scope.enabled {
                 item.on_click(act(&view, move |this, _, cx| {
                     this.set_delete_scope(all, cx);
@@ -1210,6 +1216,32 @@ impl ScreenView {
         })
         .detach();
         cx.notify();
+    }
+
+    /// A menu or a dialog of the History screen is open.
+    fn history_overlay(&self) -> bool {
+        let tools = &self.tools;
+        self.history.picker_open
+            || tools.menu_open
+            || tools.view_menu_open
+            || tools.view_dialog.is_some()
+            || tools.style.is_some()
+            || tools.axes.is_some()
+            || tools.notes_open
+            || tools.note.is_some()
+            || tools.note_menu.is_some()
+            || tools.export.is_some()
+            || tools.delete.is_some()
+    }
+
+    /// The last menu or dialog closed: its element had the focus, so the chart takes it. The
+    /// keys of the chart then work with no click.
+    pub(crate) fn return_focus_to_chart(&mut self, chart: bool, window: &mut Window, cx: &mut App) {
+        let open = self.history_overlay();
+        let was_open = std::mem::replace(&mut self.overlay_open, open);
+        if was_open && !open && chart {
+            self.focus_chart(window, cx);
+        }
     }
 
     /// Close the dialogs of the history: Escape. It does not stop an export.

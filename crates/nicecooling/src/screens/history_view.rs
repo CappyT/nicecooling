@@ -44,6 +44,7 @@ impl ScreenView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let model = self.history_model(cx);
+        self.return_focus_to_chart(model.state == HistoryState::Ready, window, cx);
         let view_menu = {
             let state = self.state(cx);
             let locale = self.model.read(cx).locale;

@@ -1,0 +1,262 @@
+//! The keys and the texts of the History screen and of the card "History", in the app window at
+//! its minimum size.
+
+mod support;
+
+use std::path::PathBuf;
+
+use gpui::TestAppContext;
+use nicecooling::dashboards::store::DashboardStore;
+use nicecooling::history::request::{HistoryHandle, HistoryRequests};
+use nicecooling::history::{HistoryDb, SampleRow};
+use nicecooling::i18n::Language;
+use nicecooling::screens::history_tools::ExportRunning;
+use nicecooling::shell::Page;
+use support::dashboards::{Desk, open_store};
+use support::fixtures::full;
+use support::graphs::Dir;
+
+const LANGUAGES: [Language; 4] = [
+    Language::English,
+    Language::Italian,
+    Language::German,
+    Language::French,
+];
+const SENSORS: [&str; 2] = ["nct6798_temp1", "nct6798_pwm6"];
+
+struct Rig {
+    desk: Desk,
+    _dir: Dir,
+    _requests: HistoryRequests,
+}
+
+fn now_s() -> i64 {
+    (nicecooling::app::now_us() / 1_000_000) as i64
+}
+
+impl Rig {
+    /// The History screen at 1100x700, with a chart of two sensors.
+    fn open(cx: &mut TestAppContext, name: &str, language: Language) -> Self {
+        let dir = Dir::new(name);
+        let path: PathBuf = dir.path().join("history.db");
+        let now = now_s();
+        let rows: Vec<_> = (0..600)
+            .flat_map(|i| {
+                SENSORS.map(|sensor| SampleRow {
+                    sensor: sensor.into(),
+                    unit: if sensor == SENSORS[0] { "degC" } else { "%" }.into(),
+                    t: now - 600 + i,
+                    value: Some(30.0 + (i % 5) as f64),
+                })
+            })
+            .collect();
+        HistoryDb::open(&path)
+            .unwrap()
+            .write_batch(&rows, &[])
+            .unwrap();
+        let mut desk = open_store(cx, &full(), DashboardStore::default(), language);
+        let (handle, requests) = HistoryHandle::channel();
+        desk.app(|app| {
+            app.history_path = Some(path);
+            app.history = Some(handle);
+            app.page = Page::History;
+        });
+        desk.view(|view, _| {
+            let history = view.history_ui();
+            history.selected = SENSORS.map(str::to_owned).to_vec();
+            history.zoom_to(now - 600, now);
+        });
+        desk.draw();
+        Self {
+            desk,
+            _dir: dir,
+            _requests: requests,
+        }
+    }
+
+    /// The key N adds a Note at the cursor, so the chart has the focus.
+    fn chart_has_the_keys(&mut self, after: &str) {
+        let t = now_s() - 60;
+        self.desk.view(|view, _| view.history_ui().cursor = Some(t));
+        self.desk.keys("n");
+        let note = self.desk.view(|view, _| view.tools_ui().note.take());
+        assert_eq!(note.map(|note| note.t), Some(t), "after {after}");
+        self.desk.draw();
+    }
+}
+
+#[gpui::test]
+fn chart_keys_work_after_a_menu_closes(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "keys-menus", Language::English);
+    for name in ["history-chart-menu", "history-view", "history-sensors"] {
+        rig.desk.click(name);
+        rig.desk.click(name);
+        rig.chart_has_the_keys(&format!("a second click on {name}"));
+        rig.desk.click(name);
+        rig.desk.keys("escape");
+        rig.chart_has_the_keys(&format!("Escape in {name}"));
+    }
+}
+
+#[gpui::test]
+fn chart_keys_work_after_a_dialog_closes(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "keys-dialogs", Language::English);
+    let dialogs = [
+        ("history-chart-menu", "chart-notes", "history-notes-close"),
+        (
+            "history-chart-menu",
+            "chart-axislimits",
+            "history-axes-close",
+        ),
+        (
+            "history-chart-menu",
+            "chart-export",
+            "history-export-cancel",
+        ),
+        (
+            "history-chart-menu",
+            "chart-delete",
+            "history-delete-cancel",
+        ),
+        ("history-view", "view-saveas", "history-view-cancel"),
+    ];
+    for (menu, command, close) in dialogs {
+        for by_key in [false, true] {
+            rig.desk.click(menu);
+            rig.desk.click(command);
+            assert!(rig.desk.find("modal-dialog").is_some(), "{command}");
+            if by_key {
+                rig.desk.keys("escape");
+            } else {
+                rig.desk.click(close);
+            }
+            assert!(rig.desk.find("modal-dialog").is_none(), "{command}");
+            rig.chart_has_the_keys(&format!("{command}, with the key: {by_key}"));
+        }
+    }
+}
+
+#[gpui::test]
+fn shell_keys_work_after_a_dialog_of_the_card_history(cx: &mut TestAppContext) {
+    let mut rig = Rig::open(cx, "keys-settings", Language::English);
+    for (button, close) in [
+        ("settings-recorded", "settings-recorded-close"),
+        ("settings-delete-history", "history-delete-cancel"),
+    ] {
+        rig.desk.app(|app| app.page = Page::Settings);
+        // The card is below the lower edge of the window.
+        rig.desk.resize(1100., 3000.);
+        rig.desk.click(button);
+        assert!(rig.desk.find("modal-dialog").is_some(), "{button}");
+        rig.desk.click(close);
+        assert!(rig.desk.find("modal-dialog").is_none(), "{button}");
+        rig.desk.keys("alt-2");
+        assert_eq!(rig.desk.page(), Page::Dashboards, "after {button}");
+    }
+}
+
+/// Each control is inside `outer`, and no two of them share a place.
+fn fits(desk: &mut Desk, outer: &str, names: &[&str], language: Language) {
+    let room = desk.at(outer);
+    let places: Vec<_> = names.iter().map(|name| (*name, desk.at(name))).collect();
+    for (index, (name, place)) in places.iter().enumerate() {
+        assert!(
+            place.left() >= room.left() && place.right() <= room.right(),
+            "{language:?} {name}: {place:?} in {room:?}"
+        );
+        for (other, taken) in &places[..index] {
+            assert!(
+                !place.intersects(taken),
+                "{language:?} {name} is over {other}"
+            );
+        }
+    }
+}
+
+/// The widths of the controls. A control with cut text is narrower than in a wide window.
+fn widths(desk: &mut Desk, names: &[&str]) -> Vec<gpui::Pixels> {
+    names.iter().map(|name| desk.at(name).size.width).collect()
+}
+
+const TOOLBAR: [&str; 7] = [
+    "history-sensors",
+    "history-view",
+    "history-back",
+    "history-forward",
+    "history-now",
+    "history-reset",
+    "history-chart-menu",
+];
+
+#[gpui::test]
+fn history_controls_fit_in_each_language_at_1100_px(cx: &mut TestAppContext) {
+    for language in LANGUAGES {
+        let mut rig = Rig::open(cx, "fit-history", language);
+        let desk = &mut rig.desk;
+        desk.view(|view, _| view.tools_ui().running = Some(ExportRunning::default()));
+        desk.draw();
+        fits(desk, "screen-scroll", &TOOLBAR, language);
+        fits(desk, "screen-scroll", &["history-export-stop"], language);
+        let narrow = widths(desk, &TOOLBAR);
+        desk.resize(1920., 700.);
+        assert_eq!(widths(desk, &TOOLBAR), narrow, "{language:?}: cut text");
+        desk.resize(1100., 700.);
+
+        desk.view(|view, cx| view.open_export(cx));
+        desk.draw();
+        let buttons = ["history-export-cancel", "history-export-start"];
+        fits(desk, "modal-dialog", &buttons, language);
+        let kinds = ["export-Samples", "export-Minutes"];
+        fits(desk, "modal-dialog", &kinds, language);
+        desk.view(|view, cx| {
+            view.tools_ui().export = None;
+            view.open_delete_data(cx);
+        });
+        desk.draw();
+        let buttons = ["history-delete-cancel", "history-delete-confirm"];
+        fits(desk, "modal-dialog", &buttons, language);
+        let scopes = ["delete-scope-false", "delete-scope-true"];
+        fits(desk, "modal-dialog", &scopes, language);
+        desk.view(|view, cx| {
+            view.tools_ui().delete = None;
+            let note = nicecooling::history::notes::Note {
+                id: 1,
+                t: now_s(),
+                text: "x".repeat(120),
+            };
+            let note = nicecooling::screens::history_tools::NoteUi::edit(&note);
+            view.open_note(note, cx);
+        });
+        desk.draw();
+        let buttons = [
+            "history-note-delete",
+            "history-note-cancel",
+            "history-note-save",
+        ];
+        fits(desk, "modal-dialog", &buttons, language);
+    }
+}
+
+#[gpui::test]
+fn card_history_fits_in_each_language_at_1100_px(cx: &mut TestAppContext) {
+    for language in LANGUAGES {
+        let mut rig = Rig::open(cx, "fit-settings", language);
+        let desk = &mut rig.desk;
+        desk.app(|app| app.page = Page::Settings);
+        desk.resize(1100., 3000.);
+        let controls = [
+            "select-settings-sample-period",
+            "select-settings-minute-period",
+            "settings-recorded",
+            "settings-delete-history",
+        ];
+        fits(desk, "screen-scroll", &controls, language);
+        let narrow = widths(desk, &controls);
+        desk.resize(1920., 3000.);
+        assert_eq!(widths(desk, &controls), narrow, "{language:?}: cut text");
+        desk.resize(1100., 3000.);
+        desk.click("settings-delete-history");
+        let buttons = ["history-delete-cancel", "history-delete-confirm"];
+        fits(desk, "modal-dialog", &buttons, language);
+    }
+}

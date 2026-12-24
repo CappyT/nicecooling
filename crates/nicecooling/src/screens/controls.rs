@@ -473,7 +473,10 @@ impl ScreenView {
 
     /// A button of 34 px with bold text: the default button of the design.
     pub(crate) fn button(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Button {
-        Button::new(id.into())
+        let id = id.into();
+        let name = id.to_string();
+        Button::new(id)
+            .debug_selector(move || name)
             .label(label.into())
             .h(px(34.))
             .px(px(15.))

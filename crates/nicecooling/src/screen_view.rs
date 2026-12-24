@@ -220,6 +220,8 @@ pub struct ScreenView {
     /// The pointer in the History chart, as a fraction of its width.
     pub(crate) hover: Option<f32>,
     pub(crate) chart_focus: Option<gpui::FocusHandle>,
+    /// The last frame of the History screen had an open menu or dialog.
+    pub(crate) overlay_open: bool,
     /// The focus of the Sensors table: Enter on a selected row opens History.
     pub(crate) sensors_focus: Option<gpui::FocusHandle>,
     pub(crate) history_error: Option<String>,
@@ -316,6 +318,7 @@ impl ScreenView {
             history_pending: None,
             hover: None,
             chart_focus: Some(cx.focus_handle()),
+            overlay_open: false,
             sensors_focus: Some(cx.focus_handle()),
             history_error: None,
             open_picker: None,
