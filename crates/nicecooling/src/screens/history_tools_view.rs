@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, px};
+use gpui::{AnyElement, App, Context, Div, FontWeight, SharedString, Window, div, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::progress::Progress;
 use gpui_component::switch::Switch;
@@ -18,6 +18,7 @@ use crate::history::HistoryDb;
 use crate::history::csv::system_offset;
 use crate::history::delete::count_range;
 use crate::history::export::{Export, ExportError, holds_samples, proposed_name};
+use crate::history::request::HistoryHandle;
 use crate::icons::{NcIcon, icon};
 use crate::screen_view::ScreenView;
 use crate::screens::controls::act;
@@ -81,7 +82,12 @@ impl ScreenView {
         let view = cx.entity();
         let menu = self.tools.menu_open.then(|| {
             let mut menu = popover(p).min_w(px(220.)).p(px(4.));
-            for entry in chart_menu(locale, &self.history, self.store_open()) {
+            for entry in chart_menu(
+                locale,
+                &self.history,
+                self.store_open(),
+                self.history_busy(cx),
+            ) {
                 let command = entry.command;
                 let id = format!("chart-{command:?}").to_lowercase();
                 menu = menu.child(menu_item(id, entry.label, entry.reason, p).on_click(act(
@@ -116,6 +122,12 @@ impl ScreenView {
     /// False when the last read did not open the history database.
     pub(crate) fn store_open(&self) -> bool {
         self.settings_ui.store != Some(StoreState::NotOpen)
+    }
+
+    /// True while a history operation runs.
+    pub(crate) fn history_busy(&self, cx: &App) -> bool {
+        let history = &self.model.read(cx).history;
+        history.as_ref().is_some_and(HistoryHandle::busy)
     }
 
     /// The open dialog of the menu "Chart".

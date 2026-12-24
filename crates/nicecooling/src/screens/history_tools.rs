@@ -64,20 +64,21 @@ pub fn shown_columns(state: &AppState, ui: &HistoryUi, series: &[SeriesModel]) -
         .collect()
 }
 
-/// The entries of the menu "Chart". `open` is false when the app cannot read the database.
-pub fn chart_menu(locale: Locale, ui: &HistoryUi, open: bool) -> Vec<MenuEntry> {
+/// The entries of the menu "Chart". `open` is false when the app cannot read the database, and
+/// `busy` is true while a history operation runs.
+pub fn chart_menu(locale: Locale, ui: &HistoryUi, open: bool, busy: bool) -> Vec<MenuEntry> {
     let shown = ui.selected.iter().any(|id| !ui.hidden.contains(id));
-    let export = if !open {
+    let blocked = if !open {
         Some("history.not_open")
-    } else if !shown {
-        Some("history.select_to_export")
+    } else if busy {
+        Some("history.busy")
     } else {
         None
     };
-    let delete = (!open).then_some("history.not_open");
+    let export = blocked.or((!shown).then_some("history.select_to_export"));
     [
         (ChartCommand::Export, "history.export.title", export),
-        (ChartCommand::Delete, "history.delete.title", delete),
+        (ChartCommand::Delete, "history.delete.title", blocked),
     ]
     .into_iter()
     .map(|(command, label, reason)| MenuEntry {
@@ -258,7 +259,9 @@ impl DeleteUi {
 impl ToolsUi {
     /// The button "Delete" of the dialog "Delete data".
     pub fn confirm_delete(&mut self, history: &HistoryHandle) -> Option<Receiver<HistoryReply>> {
-        let delete = self.delete.take_if(|delete| delete.has_rows())?;
+        let delete = self
+            .delete
+            .take_if(|delete| delete.has_rows() && !history.busy())?;
         let request = HistoryRequest::DeleteRange {
             range: delete.range,
             scope: delete.scope(),
@@ -374,6 +377,22 @@ pub fn export_row(locale: Locale, running: &ExportRunning) -> ExportRow {
         percent_text: format!("{} %", running.percent),
         cancel: locale.tr("history.cancel"),
     }
+}
+
+/// The message after a reply: a request that failed, or a file that kept its size.
+pub fn reply_notice(locale: Locale, reply: &HistoryReply) -> Option<Notice> {
+    let (title, text) = match reply {
+        Ok(done) => (
+            locale.tr("history.not_compacted"),
+            done.not_compacted.clone()?,
+        ),
+        Err(error) => (locale.tr("settings.history.title"), error.clone()),
+    };
+    Some(Notice {
+        title,
+        text,
+        failure: true,
+    })
 }
 
 /// The message at the end of an export. A cancel shows none.

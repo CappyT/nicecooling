@@ -72,11 +72,11 @@ fn kinds(dialog: &ExportDialog) -> Vec<(&str, bool)> {
 
 #[test]
 fn chart_menu_has_the_export_entry() {
-    let menu = chart_menu(EN, &selecting(&["nct6798_temp1"]), true);
+    let menu = chart_menu(EN, &selecting(&["nct6798_temp1"]), true, false);
     let export = entry(menu, ChartCommand::Export);
     assert_eq!(export.label, "Export to CSV");
     assert_eq!(export.reason, None);
-    let menu = chart_menu(EN, &selecting(&["nct6798_temp1"]), false);
+    let menu = chart_menu(EN, &selecting(&["nct6798_temp1"]), false, false);
     assert_eq!(
         entry(menu, ChartCommand::Export).reason.as_deref(),
         Some("The history database is not open.")
@@ -86,7 +86,8 @@ fn chart_menu_has_the_export_entry() {
 #[test]
 fn export_is_off_without_a_shown_series() {
     let mut ui = selecting(&[]);
-    let reason = |ui: &HistoryUi| entry(chart_menu(EN, ui, true), ChartCommand::Export).reason;
+    let reason =
+        |ui: &HistoryUi| entry(chart_menu(EN, ui, true, false), ChartCommand::Export).reason;
     assert_eq!(reason(&ui).as_deref(), Some("Select sensors to export."));
     ui.toggle_sensor("nct6798_temp1");
     ui.toggle_series("nct6798_temp1");
@@ -238,10 +239,16 @@ fn delete_dialog(ui: &DeleteUi) -> DeleteDataDialog {
 #[test]
 fn chart_menu_has_the_delete_entry() {
     // The scope "All series" needs no selected sensor.
-    let delete = entry(chart_menu(EN, &selecting(&[]), true), ChartCommand::Delete);
+    let delete = entry(
+        chart_menu(EN, &selecting(&[]), true, false),
+        ChartCommand::Delete,
+    );
     assert_eq!(delete.label, "Delete data");
     assert_eq!(delete.reason, None);
-    let delete = entry(chart_menu(EN, &selecting(&[]), false), ChartCommand::Delete);
+    let delete = entry(
+        chart_menu(EN, &selecting(&[]), false, false),
+        ChartCommand::Delete,
+    );
     assert_eq!(
         delete.reason.as_deref(),
         Some("The history database is not open.")
@@ -575,4 +582,30 @@ fn export_writes_the_file_that_the_user_picks(cx: &mut gpui::TestAppContext) {
     let notices = screen.update(cx, |view, _| view.notices().to_vec());
     assert_eq!(notices[0].title, "Exported 600 rows");
     cx.update(|cx| cx.quit());
+}
+
+#[test]
+fn chart_commands_are_off_while_an_operation_runs() {
+    let (handle, _requests) = HistoryHandle::channel();
+    let ui = selecting(&["nct6798_temp1"]);
+    let reasons = |busy: bool| -> Vec<Option<String>> {
+        let menu = chart_menu(EN, &ui, true, busy);
+        [ChartCommand::Export, ChartCommand::Delete]
+            .map(|command| entry(menu.clone(), command).reason)
+            .to_vec()
+    };
+    let guard = handle.begin();
+    let busy = Some("A history operation is running.".to_owned());
+    assert_eq!(reasons(handle.busy()), [busy.clone(), busy]);
+    // A dialog that is open already starts no second operation, and it stays open.
+    let mut delete = delete_ui();
+    delete.counted(false, Ok(THREE_SERIES));
+    let mut tools = ToolsUi {
+        delete: Some(delete),
+        ..ToolsUi::default()
+    };
+    assert!(tools.confirm_delete(&handle).is_none());
+    assert!(tools.delete.is_some());
+    drop(guard);
+    assert_eq!(reasons(handle.busy()), [None, None]);
 }

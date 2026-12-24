@@ -649,6 +649,8 @@ history:
     none: No rows in this range.
     note: A minute row that is partly in the range is deleted too.
     delete: Delete
+  busy: A history operation is running.
+  not_compacted: The file was not compacted
 profiles:
   list:
     title: Profiles

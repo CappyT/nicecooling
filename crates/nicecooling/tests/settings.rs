@@ -19,6 +19,7 @@ use nicecooling::i18n::{DE, EN, IT, Language, Locale};
 use nicecooling::model::{AppState, BoardInfo, Link};
 use nicecooling::mqtt::client::{FailureClass, MqttFailure, MqttHandle, MqttStatus};
 use nicecooling::screens::format::size_text;
+use nicecooling::screens::history_tools::reply_notice;
 use nicecooling::screens::settings::{
     APP_VERSION, BrokerState, Change, ConnectionKind, DeleteHistoryDialog, HistoryCard,
     NetworkCard, NetworkChange, NetworkError, NetworkField, NetworkRow, NetworkUi, PASSWORD_DOTS,
@@ -1888,4 +1889,37 @@ fn delete_history_cancel_sends_nothing() {
     history.step();
     let db = HistoryDb::open_reader(&history.path()).unwrap().unwrap();
     assert_eq!(db.count("samples").unwrap(), 1);
+}
+
+#[test]
+fn period_rows_are_off_while_an_operation_runs() {
+    let ui = SettingsUi {
+        busy: true,
+        ..default_store()
+    };
+    let card = card_of(&ui);
+    for row in [&card.sample, &card.minute] {
+        assert!(!row.enabled);
+        assert_eq!(row.note.as_deref(), Some("A history operation is running."));
+    }
+    assert_eq!(card.sample.shown, "48 hours");
+    assert!(!card.delete_enabled);
+    assert_eq!(card.delete_caption, "A history operation is running.");
+    // The switches of the recorded sensors work.
+    assert_eq!(card.recorded, "60 of 60 recorded");
+}
+
+#[test]
+fn compaction_that_did_not_run_shows_the_message_with_the_reason() {
+    use nicecooling::history::request::Done;
+    let done = Done {
+        samples: 5,
+        not_compacted: Some("database or disk is full".into()),
+        ..Done::default()
+    };
+    let notice = reply_notice(EN, &Ok(done)).expect("a message");
+    assert_eq!(notice.title, "The file was not compacted");
+    assert_eq!(notice.text, "database or disk is full");
+    assert!(notice.failure, "it stays until the user closes it");
+    assert_eq!(reply_notice(EN, &Ok(Done::default())), None);
 }

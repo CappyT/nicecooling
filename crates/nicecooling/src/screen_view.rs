@@ -31,7 +31,7 @@ use crate::screens::dashboards::DashboardsUi;
 use crate::screens::first_run::FirstRunUi;
 use crate::screens::graphs::GraphsUi;
 use crate::screens::history::{ChartData, HistoryUi};
-use crate::screens::history_tools::ToolsUi;
+use crate::screens::history_tools::{ToolsUi, reply_notice};
 use crate::screens::leakshield::LeakshieldUi;
 use crate::screens::loops::LoopsUi;
 use crate::screens::profiles::ProfilesUi;
@@ -666,13 +666,8 @@ impl ScreenView {
                 }
             };
             let _ = this.update(cx, |this, cx| {
-                if let Err(error) = reply {
-                    this.notices.push(Notice {
-                        title: this.model.read(cx).locale.tr("settings.history.title"),
-                        text: error,
-                        failure: true,
-                    });
-                }
+                let locale = this.model.read(cx).locale;
+                this.notices.extend(reply_notice(locale, &reply));
                 this.history_changed(cx);
             });
         })

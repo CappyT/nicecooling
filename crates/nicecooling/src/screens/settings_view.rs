@@ -288,7 +288,8 @@ impl ScreenView {
     }
 
     /// The model of the screen for this frame.
-    pub fn settings_model(&self, cx: &App) -> SettingsModel {
+    pub fn settings_model(&mut self, cx: &App) -> SettingsModel {
+        self.settings_ui.busy = self.history_busy(cx);
         let app = self.model.read(cx);
         let status = app.mqtt_status();
         self.with_input(cx, |input| {

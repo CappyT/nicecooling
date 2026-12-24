@@ -649,6 +649,8 @@ history:
     none: Nessuna riga in questo intervallo.
     note: Anche una riga al minuto che è solo in parte nell'intervallo viene eliminata.
     delete: Elimina
+  busy: È in corso un'operazione sulla cronologia.
+  not_compacted: Il file non è stato compattato
 profiles:
   list:
     title: Profili

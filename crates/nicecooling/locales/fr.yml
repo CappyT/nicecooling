@@ -649,6 +649,8 @@ history:
     none: Aucune ligne dans cette plage.
     note: Une ligne par minute qui est en partie dans la plage est aussi supprimée.
     delete: Supprimer
+  busy: Une opération sur l'historique est en cours.
+  not_compacted: Le fichier n'a pas été compacté
 profiles:
   list:
     title: Profils

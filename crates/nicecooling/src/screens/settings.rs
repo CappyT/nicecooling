@@ -748,6 +748,8 @@ pub struct SettingsUi {
     /// The bytes on disk. `None` until the first read ends, as `store`.
     pub size: Option<u64>,
     pub store: Option<StoreState>,
+    /// A history operation runs.
+    pub busy: bool,
     pub confirm: Option<PeriodConfirm>,
     /// The dialog "Recorded sensors" is open, with this text in its search.
     pub recorded: Option<String>,
@@ -784,7 +786,7 @@ impl SettingsUi {
     pub fn confirm_delete(&mut self, history: &HistoryHandle) -> Option<Receiver<HistoryReply>> {
         let delete = self
             .delete
-            .take_if(|delete| matches!(delete.rows, RowCount::Rows(_)))?;
+            .take_if(|delete| matches!(delete.rows, RowCount::Rows(_)) && !history.busy())?;
         let notes = delete.notes;
         send(HistoryRequest::DeleteHistory { notes }, history)
     }
@@ -839,7 +841,7 @@ impl SettingsUi {
     pub fn confirm_period(&mut self, history: &HistoryHandle) -> Option<Receiver<HistoryReply>> {
         let confirm = self
             .confirm
-            .take_if(|confirm| matches!(confirm.rows, RowCount::Rows(_)))?;
+            .take_if(|confirm| matches!(confirm.rows, RowCount::Rows(_)) && !history.busy())?;
         send(confirm.change.request(), history)
     }
 }
@@ -1049,9 +1051,11 @@ fn period_row(
                 }
             })
             .collect(),
-        enabled: open,
+        enabled: open && !ui.busy,
         not_valid,
-        note: if not_valid {
+        note: if open && ui.busy {
+            Some(locale.tr("history.busy"))
+        } else if not_valid {
             Some(locale.tr("settings.history.not_valid"))
         } else if ui.store == Some(StoreState::NotOpen) {
             Some(locale.tr("settings.history.not_open"))
@@ -1177,10 +1181,11 @@ fn history_card(input: &ScreenInput<'_>, store: &SettingsStore, ui: &SettingsUi)
         delete_label: locale.tr("settings.history.delete_all"),
         delete_caption: match ui.store {
             Some(StoreState::NotOpen) => locale.tr("settings.history.not_open"),
+            Some(_) if ui.busy => locale.tr("history.busy"),
             _ => locale.tr("settings.history.delete_all_text"),
         },
         delete_button: locale.tr("settings.history.delete"),
-        delete_enabled: matches!(ui.store, Some(StoreState::Open { .. })),
+        delete_enabled: matches!(ui.store, Some(StoreState::Open { .. })) && !ui.busy,
         delete_dialog: ui
             .delete
             .as_ref()

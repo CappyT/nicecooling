@@ -649,6 +649,8 @@ history:
     none: Keine Zeilen in diesem Bereich.
     note: Auch eine Minutenzeile, die nur teilweise im Bereich liegt, wird gelöscht.
     delete: Löschen
+  busy: Ein Vorgang am Verlauf läuft.
+  not_compacted: Die Datei wurde nicht verkleinert
 profiles:
   list:
     title: Profile

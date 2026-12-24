@@ -897,3 +897,102 @@ fn the_sensors_screen_draws_the_graph_sensors_and_opens_the_editor(cx: &mut Test
         .expect("the draft");
     assert_eq!(draft.nodes[0].kind, Kind::SensorEnd);
 }
+
+#[gpui::test]
+fn the_history_card_and_dialogs_draw_in_both_themes(cx: &mut TestAppContext) {
+    use gpui::AppContext as _;
+    use gpui_component::{Theme, ThemeMode};
+    use nicecooling::history::prefs::SamplePeriod;
+    use nicecooling::screen_view::ScreenView;
+    use nicecooling::screens::history_tools::ExportRunning;
+    use nicecooling::screens::settings::PeriodChange;
+
+    let (model, rig) = start(cx, Language::English);
+    let (handle, _requests) = nicecooling::history::request::HistoryHandle::channel();
+    cx.update(|cx| model.update(cx, |app, _| app.history = Some(handle)));
+    rig.events
+        .send(DaemonEvent::Snapshot(Box::new(full().snapshot)))
+        .unwrap();
+    cx.run_until_parked();
+    let (commands, _inbox) = mpsc::unbounded_channel();
+    let window = cx.update(|cx| {
+        cx.open_window(gpui::WindowOptions::default(), |_, cx| {
+            cx.new(|cx| ScreenView::new(model.clone(), commands.clone(), cx))
+        })
+        .expect("a window")
+    });
+    let draw = |cx: &mut TestAppContext| {
+        for _ in 0..2 {
+            cx.run_until_parked();
+            let mut visual = VisualTestContext::from_window(window.into(), cx);
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    };
+    let open = |cx: &mut TestAppContext, page: Page| {
+        cx.update(|cx| {
+            model.update(cx, |app, cx| {
+                app.page = page;
+                cx.notify();
+            });
+        });
+    };
+    let has_dialog = |cx: &mut TestAppContext| {
+        VisualTestContext::from_window(window.into(), cx)
+            .debug_bounds("modal-dialog")
+            .is_some()
+    };
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        cx.update(|cx| Theme::change(mode, None, cx));
+        open(cx, Page::Settings);
+        draw(cx);
+        assert!(!has_dialog(cx));
+        window
+            .update(cx, |view, _, cx| view.open_delete_history(cx))
+            .unwrap();
+        draw(cx);
+        assert!(has_dialog(cx), "the delete of the whole history");
+        // The page opens again: its dialogs are closed.
+        open(cx, Page::History);
+        draw(cx);
+        open(cx, Page::Settings);
+        draw(cx);
+        assert!(!has_dialog(cx));
+        window
+            .update(cx, |view, _, cx| {
+                view.pick_period(PeriodChange::Sample(SamplePeriod::Day), cx);
+            })
+            .unwrap();
+        draw(cx);
+        open(cx, Page::History);
+        window
+            .update(cx, |view, _, cx| {
+                view.history_ui().selected = vec!["nct6798_temp1".into(), "nct6798_pwm6".into()];
+                view.tools_ui().menu_open = true;
+                view.tools_ui().running = Some(ExportRunning::default());
+                cx.notify();
+            })
+            .unwrap();
+        draw(cx);
+        window
+            .update(cx, |view, _, cx| {
+                view.tools_ui().menu_open = false;
+                view.tools_ui().running = None;
+                view.open_export(cx);
+            })
+            .unwrap();
+        draw(cx);
+        assert!(has_dialog(cx), "the export");
+        window
+            .update(cx, |view, _, cx| {
+                view.tools_ui().export = None;
+                view.open_delete_data(cx);
+            })
+            .unwrap();
+        draw(cx);
+        assert!(has_dialog(cx), "the delete of a range");
+        window
+            .update(cx, |view, _, _| view.tools_ui().delete = None)
+            .unwrap();
+    }
+    cx.update(|cx| cx.quit());
+}
