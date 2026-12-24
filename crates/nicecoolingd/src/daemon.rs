@@ -115,6 +115,11 @@ impl Options {
 /// The unit restarts the daemon on this exit status (`RestartForceExitStatus`).
 pub const EXIT_RESTART: u8 = 75;
 
+/// The longest time that a stop waits for the Leakshield writes: a Profile write that waits for
+/// its time (1.5 s), its backup and the save-settings command 4 s after it. It is below
+/// `TimeoutStopSec`.
+const FINISH_WRITES_LIMIT: Duration = Duration::from_secs(8);
+
 /// Why `Daemon::run` returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunEnd {
@@ -447,6 +452,26 @@ impl Daemon {
                     }
                 }
             }
+        }
+    }
+
+    /// Runs the control until no Leakshield write and no save-settings command waits, at most
+    /// for `FINISH_WRITES_LIMIT`. The device gets the command 4 s after the last write.
+    pub async fn finish_writes(&mut self) {
+        if !self.fleet.writes_pending() {
+            return;
+        }
+        let fleet = self.fleet.clone();
+        let done = tokio::time::timeout(FINISH_WRITES_LIMIT, async move {
+            while fleet.writes_pending() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
+        tokio::select! {
+            result = done => if result.is_err() {
+                eprintln!("nicecoolingd: the stop does not wait longer for a Leakshield write");
+            },
+            () = self.runner.run(None) => {}
         }
     }
 }

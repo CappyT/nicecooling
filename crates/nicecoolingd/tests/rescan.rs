@@ -367,6 +367,40 @@ async fn late_channel_waits_for_the_save_settings_command() {
     assert!(sim.commands().iter().any(|c| c.command == 2));
 }
 
+/// A stop: the device gets the command 4 s after the write, and the control goes on until then.
+#[tokio::test(start_paused = true)]
+async fn a_stop_waits_for_the_save_settings_command() {
+    let mut late = Late::new("stop");
+    let sim = with_leakshield(&mut late);
+    late.options.save_settings_delay = Duration::from_secs(4);
+    let mut daemon = late.start().await;
+    daemon.run(Some(5)).await;
+    let saved = || sim.commands().iter().any(|c| c.command == 2);
+
+    let started = tokio::time::Instant::now();
+    daemon.finish_writes().await;
+    assert_eq!(started.elapsed(), Duration::ZERO, "no write waits");
+
+    write_field(&daemon).await;
+    assert!(!saved());
+    let before = daemon.runner.context().now;
+    daemon.finish_writes().await;
+    assert!(saved());
+    assert!(daemon.runner.context().now - before >= Duration::from_secs(3));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_does_not_wait_for_a_leakshield_without_end() {
+    let mut late = Late::new("stop-limit");
+    with_leakshield(&mut late);
+    late.options.save_settings_delay = Duration::from_secs(3600);
+    let mut daemon = late.start().await;
+    write_field(&daemon).await;
+    let started = tokio::time::Instant::now();
+    daemon.finish_writes().await;
+    assert_eq!(started.elapsed().as_secs(), 8);
+}
+
 #[tokio::test]
 async fn a_late_channel_that_the_snapshot_cannot_hold_does_not_restart_the_daemon() {
     let late = Late::new("no-snapshot");

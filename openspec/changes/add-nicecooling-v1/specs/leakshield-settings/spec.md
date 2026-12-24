@@ -288,7 +288,11 @@ Before each write, the daemon SHALL save a backup of reports 3, 5 and 8, keyed b
 - **THEN** the first backup and the last 20 remain, and no backup duplicates another
 
 ### Requirement: Save settings after a write
-After the last report 3 or report 8 write, the daemon SHALL send one output report 2 save-settings command 4 seconds later. The write worker SHALL own the 4 second timer, so that more writes inside 4 seconds give one save-settings command. A failed save-settings command SHALL emit `WriteFailed`.
+After the last report 3 or report 8 write, the daemon SHALL send one output report 2 save-settings command 4 seconds later. The write worker SHALL own the 4 second timer, so that more writes inside 4 seconds give one save-settings command. A failed save-settings command SHALL emit `WriteFailed`. When the daemon stops while a write or the command is pending, it SHALL keep the control running until the command is sent, for at most 8 seconds.
+
+#### Scenario: Stop after a write
+- **WHEN** the service stops 1 second after a report 3 write
+- **THEN** the daemon sends the save-settings command 4 seconds after the write and then exits
 
 #### Scenario: Three writes in 4 seconds
 - **WHEN** the daemon writes report 3 three times within 4 seconds

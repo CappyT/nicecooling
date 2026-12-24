@@ -158,6 +158,7 @@ async fn serve(args: Args) -> ExitCode {
         _ = term.recv() => false,
         _ = tokio::signal::ctrl_c() => false,
     };
+    daemon.finish_writes().await;
     daemon.hub.flush_now();
     // `ExecStopPost` restores the BIOS snapshot.
     if late_channels {
