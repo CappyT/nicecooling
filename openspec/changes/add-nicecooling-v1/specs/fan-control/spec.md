@@ -202,7 +202,7 @@ With a lease, the daemon SHALL keep each entry of the snapshot unchanged and SHA
 - **THEN** the daemon starts, controls the Channels of `nct6798`, and raises `no-bios-snapshot` for the Channel of the power supply
 
 ### Requirement: Chip that loads after the start
-The daemon SHALL look for new hwmon chips every 10 seconds. When a Channel appears after the start, or moves to another hwmon directory, the daemon SHALL end with exit status 75 and the unit SHALL restart it, so that the new start takes the Channel into the BIOS snapshot and controls it. A chip with sensors only SHALL join with no restart. The unit SHALL start after `lm_sensors.service`.
+The daemon SHALL look for new hwmon chips every 10 seconds. A late Channel is a Channel that appears after the start or moves to another hwmon directory. For a late Channel, the daemon SHALL end with exit status 75 under the conditions below, and the unit SHALL restart it, so that the new start takes the Channel into the BIOS snapshot. A chip with sensors only SHALL join with no restart. The unit SHALL start after `lm_sensors.service`.
 
 #### Scenario: Driver of the Super I/O chip loads late
 - **WHEN** the daemon starts at second 0, the `nct6775` driver loads at second 1 and the active Profile has a Curve for `nct6798_pwm6`
@@ -211,6 +211,36 @@ The daemon SHALL look for new hwmon chips every 10 seconds. When a Channel appea
 #### Scenario: Sensor chip loads late
 - **WHEN** the `asusec` chip appears 30 seconds after the start and has no Channel
 - **THEN** its sensors join the Inputs and the daemon does not restart
+
+### Requirement: Conditions of the restart for a late Channel
+The daemon SHALL restart for a late Channel only when it started at most 2 minutes ago, no such restart happened in this boot, and the BIOS snapshot can hold the Channel. It SHALL write the boot id to `late-restart.json` before it ends, and SHALL NOT end without that file. When one of these conditions fails, it SHALL keep running without control of the Channel and write one journal line for it that asks for a restart.
+
+#### Scenario: Chip appears long after the start
+- **WHEN** a chip with the Channel `nct6799_pwm1` appears 121 seconds after the start
+- **THEN** the daemon keeps running, does not control `nct6799_pwm1`, and writes one journal line for it
+
+#### Scenario: Chip that comes and goes
+- **WHEN** the daemon restarted for a late Channel, and a Channel appears or moves again in the same boot
+- **THEN** the daemon keeps running, does not control that Channel, and writes one journal line for it
+
+#### Scenario: Marker file not writable
+- **WHEN** a Channel appears 10 seconds after the start and `late-restart.json` cannot be written
+- **THEN** the daemon keeps running and writes one journal line for the Channel
+
+#### Scenario: Late Channel that the snapshot cannot hold
+- **WHEN** a chip with `pwm1_enable` at mode 0200 appears 10 seconds after the start
+- **THEN** the daemon keeps running and writes one journal line for the Channel
+
+### Requirement: Restart for a late Channel waits
+While an Alarm is active, a poweroff countdown is pending, or a Leakshield write or save-settings command is pending, the daemon SHALL NOT restart for a late Channel, and SHALL check again at the next scan.
+
+#### Scenario: Late Channel during a poweroff countdown
+- **WHEN** a Channel appears 10 seconds after the start while a countdown of 30 seconds runs, and the user cancels the poweroff and the Alarm clears 60 seconds after the start
+- **THEN** the countdown runs without a restart, and the daemon ends with exit status 75 at the first scan after the Alarm cleared
+
+#### Scenario: Late Channel during a Leakshield write
+- **WHEN** a Channel appears 1 second after a report 3 write
+- **THEN** the daemon sends the save-settings command 4 seconds after the write and restarts at a scan after it
 
 ### Requirement: Configured Channel that the hardware does not have
 When the active Profile controls a Channel that the hardware does not have, at the start or later, the daemon SHALL raise the Warning `missing-channel` with the Channel as its source, and SHALL NOT write that Channel. When the Channel is back in the hwmon directory of the start, the Warning SHALL clear and the daemon SHALL control the Channel again. A device error that stays the same from tick to tick SHALL give one journal line.

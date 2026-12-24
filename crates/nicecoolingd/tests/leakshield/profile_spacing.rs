@@ -298,6 +298,33 @@ async fn a_factory_reset_runs_after_the_waiting_profile_write() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_worker_is_pending_while_a_profile_write_waits() {
+    let rig = Rig::new("spacing-pending");
+    let io = rig.io.clone();
+    let (events, _rx) = mpsc::unbounded_channel();
+    // The save-settings command goes out at once, so only the Profile write can be pending.
+    let worker = WriteWorker::spawn(WorkerParts {
+        io,
+        registry: Arc::clone(&rig.registry),
+        backups: rig.backups(),
+        last_known: Arc::clone(&rig.last_known),
+        events,
+        save_delay: Duration::ZERO,
+        info: Arc::new(tokio::sync::watch::channel(Info::default()).0),
+    });
+    let slots = slots(&rig);
+    submit(&rig, &worker, &slots, 2).await.unwrap();
+    sleep(Duration::from_millis(100)).await;
+    assert!(!worker.is_pending());
+    let waiting = worker.request_profile(request(&slots, 3));
+    sleep(Duration::from_millis(1000)).await;
+    assert!(worker.is_pending());
+    waiting.await.unwrap().unwrap();
+    sleep(Duration::from_millis(100)).await;
+    assert!(!worker.is_pending());
+}
+
+#[tokio::test(start_paused = true)]
 async fn save_settings_4s_after_last_profile_write() {
     let rig = Rig::new("spacing-save");
     let (worker, slots) = (start(&rig), slots(&rig));

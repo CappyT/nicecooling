@@ -58,6 +58,11 @@ impl Fleet {
         self.inner().by_id.values().cloned().collect()
     }
 
+    /// A Leakshield has a write, or a save-settings command that is due later.
+    pub fn writes_pending(&self) -> bool {
+        self.all().iter().any(|device| device.writes_pending())
+    }
+
     pub fn at_path(&self, path: &UsbPath) -> Option<Arc<Attached>> {
         let inner = self.inner();
         inner.by_id.get(inner.paths.get(path)?).cloned()

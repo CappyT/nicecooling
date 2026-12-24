@@ -14,7 +14,7 @@ use nicecooling_hwmon::board::select_board_for;
 use nicecooling_hwmon::discovery::discover_with;
 use nicecooling_hwmon::sysfs::Sysfs;
 use nicecooling_protocol::registry::Registry;
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::dbus::stage::ApiStage;
@@ -24,7 +24,7 @@ use crate::leakshield::feed::feed_channel_checked;
 use crate::leakshield::save_settings::SAVE_SETTINGS_DELAY;
 use crate::leakshield::{AttachParams, Attached, DeviceIo, external};
 use crate::lease::Lease;
-use crate::rescan::{self, Rescan};
+use crate::rescan::{self, LateChannel, LateChannels, Rescan};
 use crate::rules::proc_scan::{self, ProcFs};
 use crate::snapshot::{self, SnapshotBoard};
 use crate::sources::hotplug::UsbPath;
@@ -112,6 +112,9 @@ impl Options {
     }
 }
 
+/// The unit restarts the daemon on this exit status (`RestartForceExitStatus`).
+pub const EXIT_RESTART: u8 = 75;
+
 /// Why `Daemon::run` returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunEnd {
@@ -130,7 +133,8 @@ pub struct Daemon {
     pub fleet: Arc<Fleet>,
     sources: Vec<Source>,
     rescan: JoinHandle<()>,
-    late_channels: Arc<Notify>,
+    late: LateChannels,
+    late_rx: mpsc::Receiver<Vec<LateChannel>>,
     /// The Feed sender and the external change detection of each Leakshield.
     leakshield_tasks: Vec<JoinHandle<()>>,
 }
@@ -149,6 +153,7 @@ pub async fn start<N: Notifier + 'static>(
     notifier: N,
 ) -> io::Result<Daemon> {
     let paths = &options.paths;
+    let late = LateChannels::new(&paths.state_dir, options.boot_id.clone(), clock.clone());
     let sysfs = Sysfs::new(&paths.sysfs_root);
     let store = StateStore::new(&paths.state_dir);
     std::fs::create_dir_all(&paths.state_dir)?;
@@ -322,7 +327,7 @@ pub async fn start<N: Notifier + 'static>(
         clock: clock.clone(),
     });
 
-    let late_channels = Arc::new(Notify::new());
+    let (late_tx, late_rx) = mpsc::channel(1);
     let rescan = Rescan {
         sysfs: sysfs.clone(),
         board: board.clone(),
@@ -334,7 +339,7 @@ pub async fn start<N: Notifier + 'static>(
             .iter()
             .map(|c| (c.id.clone(), c.dir.clone()))
             .collect(),
-        late_channels: late_channels.clone(),
+        late: late_tx,
         hub: hub.clone(),
         values: values.clone(),
         clock: clock.clone(),
@@ -420,16 +425,28 @@ pub async fn start<N: Notifier + 'static>(
         fleet,
         sources,
         rescan,
-        late_channels,
+        late,
+        late_rx,
         leakshield_tasks,
     })
 }
 
 impl Daemon {
+    /// The decision on a restart runs between two ticks, so no Alarm rises after it.
     pub async fn run(&mut self, limit: Option<u64>) -> RunEnd {
-        tokio::select! {
-            () = self.runner.run(limit) => RunEnd::Limit,
-            () = self.late_channels.notified() => RunEnd::LateChannels,
+        let mut ticks = std::pin::pin!(self.runner.run(limit));
+        loop {
+            tokio::select! {
+                () = &mut ticks => return RunEnd::Limit,
+                Some(late) = self.late_rx.recv() => {
+                    // A restart starts the 30 s of a countdown again and lowers the fans for a
+                    // moment. It also drops the Leakshield writes that wait.
+                    let held = self.hub.alarm_active() || self.fleet.writes_pending();
+                    if self.late.restart(&late, held) {
+                        return RunEnd::LateChannels;
+                    }
+                }
+            }
         }
     }
 }

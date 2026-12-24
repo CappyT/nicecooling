@@ -894,6 +894,11 @@ impl Attached {
         }
     }
 
+    /// The worker has a write, or a save-settings command that is due later.
+    pub fn writes_pending(&self) -> bool {
+        self.worker.is_pending()
+    }
+
     /// Returns the report 3 that the read-back returned.
     pub async fn restore_backup(&self, backup: &str) -> Result<Report3> {
         let report1 = self.fresh_report1()?;

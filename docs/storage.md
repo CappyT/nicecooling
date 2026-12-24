@@ -25,12 +25,13 @@ systemd creates the directory with `StateDirectory=nicecooling` and `StateDirect
 | `bios-snapshot.json` | JSON | The BIOS snapshot, see below. |
 | `alarm-history.json` | JSON | The Alarm history, see below. |
 | `lease.json` | JSON | The takeover lease: `{"schema_version":1,"created_us":<t>,"boot_id":"<from /proc/sys/kernel/random/boot_id>"}`. The file exists from before the first manual write until a restore whose read-back matches. |
+| `late-restart.json` | JSON | `{"schema_version":1,"boot_id":"<from /proc/sys/kernel/random/boot_id>"}`: the boot in which the daemon last restarted for a Channel that appeared after its start. The daemon writes it before that restart and restarts only once in a boot. |
 | `leakshield/<leakshield id>/last-known-report3.bin` | binary | Report 3 with its report ID byte, as the daemon last read or wrote it. External change detection compares against it, also after a daemon restart. |
 | `backups/<leakshield id>/<UTC yyyymmddThhmmssZ>-<sha256 first 12 hex>/` | directory | One backup: `report3.bin`, `report5.bin`, `report8.bin` (each with its report ID byte) and `meta.json`. |
 | `leakshield/<leakshield id>/refill-history.json` | JSON | The refill history, see below. |
 | `leakshield/<leakshield id>/firmware-update.json` | JSON | The record of a firmware update that is not finished, see below. It exists only from before the restart into the bootloader until the device is back in normal operation. |
 
-Every JSON file above has a `.lkg` copy, except `lease.json`, `firmware-update.json` and the backup `meta.json`.
+Every JSON file above has a `.lkg` copy, except `lease.json`, `late-restart.json`, `firmware-update.json` and the backup `meta.json`.
 
 The daemon creates the files of the four slots of a Leakshield when it first reads the Leakshield. Each slot gets a copy of the report 3 of the device with its own number and a valid CRC. A Profile delete never deletes a slot file.
 

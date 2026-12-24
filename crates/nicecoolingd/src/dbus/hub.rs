@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use nicecooling_api::Error;
 use nicecooling_api::errors::Result;
 use nicecooling_api::ids::{self, Kind};
+use nicecooling_core::alarms::Severity;
 use nicecooling_core::calibration::{CalibrationTable, Preset};
 use nicecooling_core::clock::Clock;
 use nicecooling_core::curve::{Curve, DEFAULT_SMOOTHING_S, DEFAULT_STEP_LIMIT};
@@ -1049,6 +1050,13 @@ impl Hub {
 
     pub fn alarm_rows(&self) -> Vec<Row> {
         lock(&self.alarms).rows()
+    }
+
+    /// An Alarm is active, or a poweroff countdown runs. A Warning can have one too.
+    pub fn alarm_active(&self) -> bool {
+        self.alarm_rows()
+            .iter()
+            .any(|row| row.severity == Severity::Alarm.as_str() || row.poweroff_at_us != 0)
     }
 
     pub fn poweroff_result(&self, instance: &str, result: std::result::Result<(), String>) {

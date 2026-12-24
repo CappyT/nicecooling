@@ -228,6 +228,26 @@ async fn three_writes_in_4s_send_one_save_settings() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_worker_is_pending_until_the_save_settings_command() {
+    let rig = Rig::new("pending");
+    seed_last_known(&rig);
+    let (worker, _events) = start(&rig);
+    assert!(!worker.is_pending());
+
+    let mut job = std::pin::pin!(worker.submit(write_job(&rig, 150)));
+    // The first poll queues the job.
+    let first = std::future::poll_fn(|cx| std::task::Poll::Ready(job.as_mut().poll(cx))).await;
+    assert!(first.is_pending());
+    assert!(worker.is_pending());
+    job.await.unwrap();
+    tokio::time::sleep(Duration::from_millis(3900)).await;
+    assert!(worker.is_pending());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(rig.sim.commands().len(), 1);
+    assert!(!worker.is_pending());
+}
+
+#[tokio::test(start_paused = true)]
 async fn save_settings_failure_emits_write_failed() {
     let rig = Rig::new("save-failed");
     seed_last_known(&rig);

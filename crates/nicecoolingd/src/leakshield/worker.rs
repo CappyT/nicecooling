@@ -1,6 +1,7 @@
 //! The write worker: one task, a queue of one, and the timer of the save-settings command.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nicecooling_core::profile::Slot;
@@ -132,21 +133,48 @@ pub struct WorkerParts {
     pub info: Arc<watch::Sender<Info>>,
 }
 
+/// What the worker still has to do.
+#[derive(Default)]
+struct Pending {
+    /// The messages that are queued or running.
+    messages: AtomicUsize,
+    /// A Profile write waits for its time, or a save-settings command is due.
+    planned: AtomicBool,
+}
+
 /// Handle of the worker task. The task ends when the last handle is dropped.
 #[derive(Clone)]
 pub struct WriteWorker {
     queue: mpsc::UnboundedSender<Queued>,
     slot: Arc<Semaphore>,
+    pending: Arc<Pending>,
 }
 
 impl WriteWorker {
     pub fn spawn(parts: WorkerParts) -> Self {
         let (queue, rx) = mpsc::unbounded_channel();
-        tokio::spawn(run(parts, rx));
+        let pending = Arc::new(Pending::default());
+        tokio::spawn(run(parts, rx, Arc::clone(&pending)));
         Self {
             queue,
             slot: Arc::new(Semaphore::new(1)),
+            pending,
         }
+    }
+
+    fn send(&self, message: Queued) -> Result<(), mpsc::error::SendError<Queued>> {
+        self.pending.messages.fetch_add(1, Ordering::SeqCst);
+        self.queue.send(message)
+    }
+
+    /// The worker has a message, a Profile write that waits, or a save-settings command that is
+    /// due. A worker that ended has nothing.
+    pub fn is_pending(&self) -> bool {
+        // The worker sets `planned` before it counts a message as done, so this order misses
+        // nothing.
+        !self.queue.is_closed()
+            && (self.pending.messages.load(Ordering::SeqCst) > 0
+                || self.pending.planned.load(Ordering::SeqCst))
     }
 
     /// Returns `Busy` at once when a write is queued or running. Else it waits for the result.
@@ -163,7 +191,7 @@ impl WriteWorker {
             reply,
             permit: Some(permit),
         };
-        if self.queue.send(Queued::Job(Box::new(message))).is_err() {
+        if self.send(Queued::Job(Box::new(message))).is_err() {
             return Err(WriteError::Disconnected { backup: None });
         }
         result
@@ -178,7 +206,7 @@ impl WriteWorker {
     pub async fn stored(&self, request: StoredRequest) -> Result<StoredReply, WriteError> {
         let (reply, result) = oneshot::channel();
         let message = Queued::Stored(StoredMessage { request, reply });
-        if self.queue.send(message).is_err() {
+        if self.send(message).is_err() {
             return Err(WriteError::Disconnected { backup: None });
         }
         result
@@ -189,7 +217,7 @@ impl WriteWorker {
     /// Drops the Profile request that waits, in the order of the queue. The request ends with
     /// `Superseded`. Use it when a newer activation has no request to send.
     pub fn cancel_profile(&self) {
-        let _ = self.queue.send(Queued::CancelProfile);
+        let _ = self.send(Queued::CancelProfile);
     }
 
     /// Queues a Profile request. The queue keeps the order of the calls, so the request of the
@@ -198,7 +226,7 @@ impl WriteWorker {
     pub fn request_profile(&self, request: ProfileRequest) -> ProfileTicket {
         let (reply, ticket) = oneshot::channel();
         let message = Queued::Profile(ProfileMessage { request, reply });
-        if let Err(mpsc::error::SendError(Queued::Profile(lost))) = self.queue.send(message) {
+        if let Err(mpsc::error::SendError(Queued::Profile(lost))) = self.send(message) {
             let _ = lost
                 .reply
                 .send(Err(Failure::Write(WriteError::Disconnected {
@@ -592,7 +620,11 @@ fn start_profile(
     }
 }
 
-async fn run(parts: WorkerParts, mut queue: mpsc::UnboundedReceiver<Queued>) {
+async fn run(
+    parts: WorkerParts,
+    mut queue: mpsc::UnboundedReceiver<Queued>,
+    pending: Arc<Pending>,
+) {
     // The time of the save-settings command, and the backup that a failure points at.
     let mut save: Option<(Instant, String)> = None;
     // The spacing of the Profile writes, and the newest Profile request that waits.
@@ -619,6 +651,8 @@ async fn run(parts: WorkerParts, mut queue: mpsc::UnboundedReceiver<Queued>) {
                     {
                         blocking(|| send_save_settings(&parts, &backup));
                     }
+                    let planned = save.is_some() || waiting.is_some();
+                    pending.planned.store(planned, Ordering::SeqCst);
                     continue;
                 }
             },
@@ -662,5 +696,8 @@ async fn run(parts: WorkerParts, mut queue: mpsc::UnboundedReceiver<Queued>) {
                 }
             }
         }
+        let planned = save.is_some() || waiting.is_some();
+        pending.planned.store(planned, Ordering::SeqCst);
+        pending.messages.fetch_sub(1, Ordering::SeqCst);
     }
 }

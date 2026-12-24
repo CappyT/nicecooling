@@ -12,9 +12,6 @@ use nicecoolingd::sources::usb::NusbBus;
 use nicecoolingd::tick_runner::TokioClock;
 use nicecoolingd::watchdog::SystemdNotifier;
 
-/// The unit restarts the daemon on this status (`RestartForceExitStatus`).
-const EXIT_RESTART: u8 = 75;
-
 struct Args {
     restore_bios: bool,
     /// The fan control runs, and no Leakshield is attached or written.
@@ -165,7 +162,7 @@ async fn serve(args: Args) -> ExitCode {
     // `ExecStopPost` restores the BIOS snapshot.
     if late_channels {
         eprintln!("nicecoolingd: a chip with Channels appeared after the start, restarting");
-        ExitCode::from(EXIT_RESTART)
+        ExitCode::from(daemon::EXIT_RESTART)
     } else {
         ExitCode::SUCCESS
     }

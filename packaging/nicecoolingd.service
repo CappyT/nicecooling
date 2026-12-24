@@ -13,7 +13,8 @@ WatchdogSec=10s
 TimeoutAbortSec=5s
 Restart=on-failure
 RestartSec=2s
-# The daemon asks for a restart: a chip with Channels appeared after the start.
+# The daemon asks for a restart: a chip with Channels appeared in the first 2 minutes. It asks once
+# in a boot.
 RestartForceExitStatus=75
 SuccessExitStatus=75
 StateDirectory=nicecooling
