@@ -317,6 +317,87 @@ The export of one Graph is one JSON file. It holds no `sensor_id`, no stored val
 
 `nodes` and `connections` have the form of `graphs.json`. The app refuses a file over 1 MiB and a file with a `format_version` above 1. An import runs the validator on the Graph of the file first and refuses a Graph that fails. Then it drops each parameter that the kind of its node does not define, gives the Graph and its nodes new ids and adds the Graph disabled, with `sensor_id` `null`.
 
+## App Dashboards: `$XDG_CONFIG_HOME/nicecooling/dashboards.toml`
+
+The app is the only writer. The daemon never reads the file. The app writes it with the atomic write of the common rules, and it has no `.lkg` copy. The app creates the file at the first change of a Dashboard: a missing file means no Dashboard.
+
+```toml
+schema_version = 1
+
+[[dashboards]]
+name = "Main loop"
+
+[[dashboards.tiles]]
+kind = "gauge"            # "value", "gauge", "bar", "chart" or "text"
+col = 0                   # 0 to 11
+row = 0                   # 0 to 63
+col_span = 3              # 1 to 12
+row_span = 3              # 1 to 8
+sensor = "leakshield_20417_31072_pressure"
+title = ""                # empty: the name of the sensor
+decimals = 0              # 0 to 3
+min = 0.0                 # gauge and bar
+max = 450.0
+warning = { direction = "below", value = 260.0 }   # optional
+alarm = { direction = "below", value = 250.0 }     # optional
+
+[[dashboards.tiles]]
+kind = "chart"
+col = 3
+row = 1
+col_span = 6
+row_span = 2
+sensor = "nct6798_temp1"
+title = ""
+decimals = 1
+span_min = 60             # chart: 1 to 1440
+
+[[dashboards.tiles]]
+kind = "text"
+col = 0
+row = 3
+col_span = 12
+row_span = 1
+text = "Radiators"        # 1 to 200 characters
+style = "heading"         # "heading" or "note"
+```
+
+`dashboards` holds at most 16 Dashboards, in the order of the tabs. Each one has these fields:
+
+| Field | Type | Range | Default |
+|---|---|---|---|
+| `name` | string | 1 to 40 characters | required |
+| `tiles` | array | at most 48 Tiles, of which at most 12 have the kind `chart` | empty |
+
+Each Tile has these fields:
+
+| Field | Type | Range | Default |
+|---|---|---|---|
+| `kind` | string | `value`, `gauge`, `bar`, `chart`, `text` | required |
+| `col` | integer | 0 to 11 | required |
+| `row` | integer | 0 to 63 | required |
+| `col_span` | integer | 1 to 12, and `col` + `col_span` is 12 or less | required |
+| `row_span` | integer | 1 to 8, and `row` + `row_span` is 64 or less | required |
+| `sensor` | string | a sensor id, for each kind but `text` | required |
+| `title` | string | 0 to 40 characters, for each kind but `text`. Empty: the name of the sensor | `""` |
+| `decimals` | integer | 0 to 3, for each kind but `text` | 0 |
+| `min` | number | a finite number, for `gauge` and `bar` | 0 |
+| `max` | number | a finite number above `min`, for `gauge` and `bar` | 100 |
+| `span_min` | integer | 1 to 1440 minutes, for `chart` | 60 |
+| `text` | string | 1 to 200 characters, for `text` | required |
+| `style` | string | `heading`, `note`, for `text` | `"note"` |
+| `warning` | table | `{ direction, value }`, for each kind but `text`. `direction` is `above` or `below`, `value` is a finite number | off |
+| `alarm` | table | the same as `warning` | off |
+
+The minimum sizes in columns by rows are: `value` 2x1, `gauge` 2x2, `bar` 2x1, `chart` 3x2 and `text` 1x1. Two Tiles of a Dashboard never cover the same cell. A whole number is valid for `min`, `max` and the `value` of a limit.
+
+- The app reads `schema_version` first. A `schema_version` above 1 is a file of a newer version: the app does not show it and does not write it. A missing `schema_version`, and one below 1, are errors. A version that changes a count limit or a minimum size raises `schema_version`.
+- The app writes every field that the kind uses, also with its default value. It writes no field that the kind does not use, and no `warning` or `alarm` that is off. It writes `tiles` in reading order: by row, then by column.
+- The loader puts the Tiles in reading order. It ignores a key that it does not know, and a field that the kind does not use. A file with these is valid.
+- A file that does not parse, or that breaks a rule of this section, is not valid. The app repairs nothing: it does not show the file and does not write it, and it shows the path and the first fault.
+- "Start with no Dashboard" renames a file that is not valid to `dashboards.toml.bad` in the same directory. The next use replaces an older `dashboards.toml.bad`. The app never reads that file.
+- The app writes the file at most once per second, with the newest state, and within 2 s of a change. It writes a change that waits before it quits. A write that fails keeps the change in memory.
+
 ## App history: `$XDG_DATA_HOME/nicecooling/history.db`
 
 SQLite in WAL mode. The app is the only writer.

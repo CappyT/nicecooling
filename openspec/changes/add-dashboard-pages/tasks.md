@@ -30,7 +30,7 @@ A new integration test file of the app is under `crates/nicecooling/tests/` and 
 ## 1. Terms, storage contract, model, grid rules and store
 
 - [x] 1.1 Modify `GLOSSARY.md`: add a section "Dashboards" with the entries Dashboard, Tile, Tile limit and Edit mode. Each entry has the text of the design table "Terms". Dashboard and Tile also get the "Avoid" line of that table. Modify `docs/i18n-terms.md`: the rows Dashboard (Dashboard, Dashboard, Dashboard), Tile (Riquadro, Kachel, Tuile), Tile limit (Limite del riquadro, Kachelgrenze, Limite de tuile) and Edit mode (Modalità modifica, Bearbeitungsmodus, Mode édition). This task comes before the first string. Verify: `rg -c '^\*\*(Dashboard|Tile|Tile limit|Edit mode)\*\*' GLOSSARY.md` prints 4, and `rg -c '^\| (Dashboard|Tile|Tile limit|Edit mode) \|' docs/i18n-terms.md` prints 4.
-- [ ] 1.2 Modify `docs/storage.md`: add a section "App Dashboards: `$XDG_CONFIG_HOME/nicecooling/dashboards.toml`" directly before the section "App history". This task comes before the code that writes the file. The section has:
+- [x] 1.2 Modify `docs/storage.md`: add a section "App Dashboards: `$XDG_CONFIG_HOME/nicecooling/dashboards.toml`" directly before the section "App history". This task comes before the code that writes the file. The section has:
   - the example file of design P13;
   - a table with one row per field: the name in backticks, the type, the range, the default, and the mark "required" for a field with no default;
   - the rules of design P13 for `schema_version`, the fields that the app writes, the keys that the loader ignores, the order of the Tiles, a file that is not valid and a file of a newer version;
