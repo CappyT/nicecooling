@@ -430,6 +430,13 @@ fn the_unit_restarts_the_daemon_on_its_exit_status() {
     assert_eq!(unit_value("SuccessExitStatus"), status);
 }
 
+/// Fedora names the unit `lm_sensors.service`, Debian and Ubuntu `lm-sensors.service`.
+#[test]
+fn the_unit_starts_after_lm_sensors_of_each_distribution() {
+    let after: Vec<_> = unit_value("After").split_whitespace().collect();
+    assert_eq!(after, ["lm_sensors.service", "lm-sensors.service"]);
+}
+
 /// The daemon as a process: a device error that stays gives one journal line, and a late chip
 /// ends the process with the exit status of the unit. The rescan runs 10 s after the start.
 #[test]

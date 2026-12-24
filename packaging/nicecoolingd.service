@@ -2,8 +2,8 @@
 Description=NiceCooling fan and Leakshield daemon
 StartLimitIntervalSec=60s
 StartLimitBurst=5
-# It loads the driver of the Super I/O chip.
-After=lm_sensors.service
+# It loads the driver of the Super I/O chip. Debian and Ubuntu name it lm-sensors.service.
+After=lm_sensors.service lm-sensors.service
 
 [Service]
 Type=notify

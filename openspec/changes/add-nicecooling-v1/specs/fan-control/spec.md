@@ -202,7 +202,7 @@ With a lease, the daemon SHALL keep each entry of the snapshot unchanged and SHA
 - **THEN** the daemon starts, controls the Channels of `nct6798`, and raises `no-bios-snapshot` for the Channel of the power supply
 
 ### Requirement: Chip that loads after the start
-The daemon SHALL look for new hwmon chips every 10 seconds. A late Channel is a Channel that appears after the start or moves to another hwmon directory. For a late Channel, the daemon SHALL end with exit status 75 under the conditions below, and the unit SHALL restart it, so that the new start takes the Channel into the BIOS snapshot. A chip with sensors only SHALL join with no restart. The unit SHALL start after `lm_sensors.service`.
+The daemon SHALL look for new hwmon chips every 10 seconds. A late Channel is a Channel that appears after the start or moves to another hwmon directory. For a late Channel, the daemon SHALL end with exit status 75 under the conditions below, and the unit SHALL restart it, so that the new start takes the Channel into the BIOS snapshot. A chip with sensors only SHALL join with no restart. The unit SHALL start after `lm_sensors.service` and `lm-sensors.service`.
 
 #### Scenario: Driver of the Super I/O chip loads late
 - **WHEN** the daemon starts at second 0, the `nct6775` driver loads at second 1 and the active Profile has a Curve for `nct6798_pwm6`
