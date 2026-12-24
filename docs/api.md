@@ -36,7 +36,7 @@ The daemon keeps the map from identifier to hardware identity in its state (`sto
 - Duty is a percent from 0 to 100 as `d`. Raw is the `pwmN` value 0-255.
 - Temperatures in degrees Celsius, flow in L/h, pressure in mbar, volumes in ml, times in microseconds since the Unix epoch (`t`) unless an argument name says `_s`.
 - `SensorsUpdated` flags, `sensors` array: bit 0 no value (stale for more than 3 s, or missing), bit 1 out of range of its Calibration table.
-- `SensorsUpdated` flags, `channels` array: bit 0 override active (Lost Input or pump stop), bit 1 on its Hardware curve, bit 2 the Curve readout is valid (see Curve readout).
+- `SensorsUpdated` flags, `channels` array: bit 0 override active (Lost Input or pump stop), bit 1 on its Hardware curve (0 while the Channel is missing), bit 2 the Curve readout is valid (see Curve readout).
 - A time that this file adds with design D18 (`LastFeed`, `DwellUntil`, `BiosSnapshot`, the history rows) is in microseconds since the Unix epoch. The daemon reads the wall clock at the transition. A later change of the wall clock does not move a stored time.
 
 ## Channel snapshot, fan sensor and Curve readout

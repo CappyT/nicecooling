@@ -85,7 +85,8 @@ impl Stage for ApiStage {
                 .and_then(|text| text.parse().ok());
             let duty = raw.map_or(0.0, |raw| f64::from(raw) * 100.0 / 255.0);
             let overriding = tick.is_some_and(|t| t.override_active);
-            let on_hardware = tick.is_none_or(|t| t.duty.is_none());
+            // A missing Channel has no `pwmN` to read, and its state is not known.
+            let on_hardware = raw.is_some() && tick.is_none_or(|t| t.duty.is_none());
             let mut flags = 0;
             if overriding {
                 flags |= OVERRIDE_ACTIVE;

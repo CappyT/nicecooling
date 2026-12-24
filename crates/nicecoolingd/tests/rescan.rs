@@ -18,6 +18,7 @@ use nicecooling_protocol::sim::SimDevice;
 use nicecoolingd::alarms::logind::ZbusLogin1;
 use nicecoolingd::daemon::{self, Daemon, Options, Paths, RunEnd};
 use nicecoolingd::dbus::alarms::run_effects;
+use nicecoolingd::dbus::hub::TickReport;
 use nicecoolingd::leakshield::DeviceIo;
 use nicecoolingd::leakshield::fields::FieldValue;
 use nicecoolingd::snapshot::{RestoreOutcome, read_snapshot, restore_bios};
@@ -26,6 +27,7 @@ use nicecoolingd::tick_runner::TokioClock;
 use nicecoolingd::watchdog::Notifier;
 use support::PrivateBus;
 use support::logind_mock::Login1Handles;
+use tokio::sync::mpsc;
 
 struct NoWatchdog;
 
@@ -330,6 +332,42 @@ async fn a_chip_that_replaces_a_controlled_one_does_not_restart_the_daemon() {
     assert!(!late.marker().exists());
     assert!(is_missing(&mut daemon));
     assert_eq!(late.pwm("nct6799", 1), pwm(77, 1));
+}
+
+/// The report of the last tick for `nct6799_pwm1`: the Duty and the flags.
+fn last_report(reports: &mut mpsc::Receiver<TickReport>) -> (f64, u8) {
+    let mut last = None;
+    while let Ok(report) = reports.try_recv() {
+        last = Some(report);
+    }
+    let channels = last.unwrap().channels;
+    let row = channels.iter().find(|c| c.0 == "nct6799_pwm1").unwrap();
+    (row.1, row.4)
+}
+
+#[tokio::test]
+async fn the_api_reads_a_moved_chip_and_does_not_call_a_missing_one_on_its_hardware_curve() {
+    const ON_HARDWARE_CURVE: u8 = 2;
+    let late = Late::new("api");
+    late.load_chip(21);
+    let mut daemon = late.start().await;
+    let mut reports = daemon.hub.take_report_receiver().unwrap();
+    daemon.run(Some(5)).await;
+    let raw = percent_to_raw(60.0);
+    let duty = f64::from(raw) * 100.0 / 255.0;
+    assert_eq!(last_report(&mut reports), (duty, 0));
+
+    late.unload_chip(21);
+    daemon.run(Some(5)).await;
+    let (missing_duty, flags) = last_report(&mut reports);
+    assert_eq!(missing_duty, 0.0);
+    assert_eq!(flags & ON_HARDWARE_CURVE, 0);
+
+    late.load_chip(22);
+    late.write("pwm1", &raw.to_string());
+    late.write("pwm1_enable", "1");
+    daemon.run(Some(20)).await;
+    assert_eq!(last_report(&mut reports), (duty, 0));
 }
 
 /// Two chips under control exchange their hwmon indices. The directory of a virtual chip holds no
