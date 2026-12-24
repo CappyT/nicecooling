@@ -165,6 +165,25 @@ impl HistoryWriter {
         rows
     }
 
+    /// Empty the store and the memory at the time `now`. A sample from before that time that
+    /// arrives later is dropped. Returns the deleted samples, minute rows and notes.
+    pub(super) fn delete_all(
+        &mut self,
+        with_notes: bool,
+        now: i64,
+    ) -> rusqlite::Result<(u64, u64, u64)> {
+        self.pending.clear();
+        self.minutes.clear();
+        self.deleted.push(Deleted {
+            range: TimeRange {
+                from: i64::MIN,
+                to: now - 1,
+            },
+            scope: None,
+        });
+        self.db.delete_all(with_notes)
+    }
+
     fn flush(&mut self, now: i64) -> rusqlite::Result<()> {
         self.last_flush = Some(now);
         let done: Vec<(String, i64)> = self

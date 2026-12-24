@@ -19,6 +19,10 @@ pub enum HistoryRequest {
         /// The sensors, or `None` for all.
         scope: Option<Vec<String>>,
     },
+    /// Delete every sample and every minute row, and the Notes when `notes` is on.
+    DeleteAll {
+        notes: bool,
+    },
 }
 
 /// The rows that a request removed.

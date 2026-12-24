@@ -61,7 +61,7 @@ impl HistoryService {
             StepInput::Event(_) | StepInput::Lost => self.newest.unwrap_or(clock_s),
         };
         while let Some(message) = self.requests.next() {
-            let reply = self.answer(message.request, now);
+            let reply = self.answer(message.request, now, clock_s);
             // The guard goes first: the window reads the state of the operation at the reply.
             drop(message.guard);
             let _ = message.reply.send(reply);
@@ -93,9 +93,9 @@ impl HistoryService {
         }
     }
 
-    fn answer(&mut self, request: HistoryRequest, now: i64) -> HistoryReply {
+    fn answer(&mut self, request: HistoryRequest, now: i64, clock_s: i64) -> HistoryReply {
         let writer = self.writer.as_mut().map_err(|error| error.clone())?;
-        let (samples, minutes) = match request {
+        let (samples, minutes, notes) = match request {
             HistoryRequest::SetSamplePeriod(period) => writer
                 .db()
                 .set_sample_period(period)
@@ -106,17 +106,22 @@ impl HistoryService {
                 .set_minute_period(period)
                 .and_then(|()| writer.prune_now(now))
                 .map(rows),
-            HistoryRequest::DeleteRange { range, scope } => writer.delete_range(range, scope),
+            HistoryRequest::DeleteRange { range, scope } => writer
+                .delete_range(range, scope)
+                .map(|(samples, minutes)| (samples, minutes, 0)),
+            // The clock, and not the time of the newest sample: older samples can still wait.
+            HistoryRequest::DeleteAll { notes } => writer.delete_all(notes, clock_s),
         }
         .map_err(|error| error.to_string())?;
         Ok(Done {
             samples,
             minutes,
+            notes,
             ..Done::default()
         })
     }
 }
 
-fn rows((samples, minutes): (usize, usize)) -> (u64, u64) {
-    (samples as u64, minutes as u64)
+fn rows((samples, minutes): (usize, usize)) -> (u64, u64, u64) {
+    (samples as u64, minutes as u64, 0)
 }

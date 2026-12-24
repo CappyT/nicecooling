@@ -7,13 +7,16 @@ use std::sync::{Arc, Mutex};
 
 use nicecooling::history::db;
 use nicecooling::history::delete::{
-    self, RangeCount, Table, TimeRange, count_older_than, count_range,
+    self, HistoryCount, RangeCount, Table, TimeRange, count_all, count_older_than, count_range,
 };
 use nicecooling::history::prefs::{HistoryPrefs, MinutePeriod, SamplePeriod};
 use nicecooling::history::request::{Done, HistoryHandle, HistoryReply, HistoryRequest};
 use nicecooling::history::service::{HistoryService, StepInput};
 use nicecooling::history::{HistoryDb, MinuteRow, SampleRow};
 use nicecooling::model::{DaemonEvent, SensorSample};
+
+#[path = "fixtures/old_history_schema.rs"]
+mod old_schema;
 
 /// A Unix time on a minute boundary.
 const T0: i64 = 1_800_000_000;
@@ -514,4 +517,161 @@ fn range_delete_keeps_the_notes() {
     let done = rig.delete_range(T0, T0 + 599, None, T0 + 600);
     assert_eq!((done.samples, done.notes), (600, 0));
     assert_eq!(note_count(&path), 5);
+}
+
+#[test]
+fn count_of_the_whole_history() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a", "b"], 0, 600);
+    add_notes(&path, 12);
+    // A series with no row, and one with Minute rows only.
+    let mut db = HistoryDb::open(&path).unwrap();
+    db.write_batch(&[sample("empty", T0)], &[minute("c", T0)])
+        .unwrap();
+    db.connection()
+        .execute_batch(
+            "DELETE FROM samples WHERE series = (SELECT id FROM series WHERE sensor = 'empty')",
+        )
+        .unwrap();
+    assert_eq!(
+        count_all(&reader(&path)).unwrap(),
+        HistoryCount {
+            samples: 1200,
+            minutes: 21,
+            series: 3,
+            notes: 12
+        }
+    );
+}
+
+#[test]
+fn count_of_the_notes_is_0_for_a_version_1_file() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(old_schema::SCHEMA).unwrap();
+    conn.execute(old_schema::WRITE_VERSION, []).unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO series (sensor, unit) VALUES ('a', 'degC');
+         INSERT INTO samples VALUES (1, {T0}, 1.0);"
+    ))
+    .unwrap();
+    drop(conn);
+    assert_eq!(
+        count_all(&reader(&path)).unwrap(),
+        HistoryCount {
+            samples: 1,
+            series: 1,
+            ..HistoryCount::default()
+        }
+    );
+}
+
+#[test]
+fn delete_all_empties_samples_and_minutes() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a", "b"], 0, 600);
+    let mut rig = Rig::new(&path);
+    let done = rig
+        .request(HistoryRequest::DeleteAll { notes: false }, T0 + 700)
+        .unwrap();
+    assert_eq!((done.samples, done.minutes, done.notes), (1200, 20, 0));
+    assert_eq!(count_all(&reader(&path)).unwrap(), HistoryCount::default());
+}
+
+#[test]
+fn delete_all_keeps_the_notes_by_default() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 60);
+    add_notes(&path, 12);
+    let mut rig = Rig::new(&path);
+    rig.request(HistoryRequest::DeleteAll { notes: false }, T0 + 700)
+        .unwrap();
+    assert_eq!(note_count(&path), 12);
+}
+
+#[test]
+fn delete_all_with_the_switch_removes_the_notes() {
+    let dir = Dir::new();
+    let path = dir.database();
+    fill(&path, &["a"], 0, 60);
+    add_notes(&path, 12);
+    let mut rig = Rig::new(&path);
+    let done = rig
+        .request(HistoryRequest::DeleteAll { notes: true }, T0 + 700)
+        .unwrap();
+    assert_eq!(done.notes, 12);
+    assert_eq!(note_count(&path), 0);
+}
+
+#[test]
+fn series_ids_stay_after_delete_all() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    rig.event(T0, T0);
+    let series = |path: &Path| -> Vec<(i64, String)> {
+        reader(path)
+            .connection()
+            .prepare("SELECT id, sensor FROM series ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let before = series(&path);
+    assert_eq!(before.len(), 2);
+    rig.request(HistoryRequest::DeleteAll { notes: true }, T0 + 5)
+        .unwrap();
+    rig.event(T0 + 20, T0 + 20);
+    assert_eq!(series(&path), before);
+    assert_eq!(sample_times(&path, "a"), [20]);
+}
+
+#[test]
+fn sample_before_delete_all_that_arrives_later_is_dropped() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    rig.event(T0, T0);
+    rig.request(HistoryRequest::DeleteAll { notes: false }, T0 + 50)
+        .unwrap();
+    for t in 1..=70 {
+        rig.event(T0 + t, T0 + 70);
+    }
+    rig.service.step(StepInput::NoEvent, T0 + 90);
+    assert_eq!(sample_times(&path, "a"), (50..=70).collect::<Vec<_>>());
+}
+
+#[test]
+fn minute_in_progress_at_delete_all_holds_only_later_samples() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    for t in 0..=30 {
+        rig.event(T0 + t, T0 + t);
+    }
+    rig.request(HistoryRequest::DeleteAll { notes: false }, T0 + 31)
+        .unwrap();
+    for t in 31..=70 {
+        rig.event(T0 + t, T0 + t);
+    }
+    assert_eq!(minute_rows(&path, "a"), [(0, 29)]);
+}
+
+#[test]
+fn next_sample_is_recorded_after_delete_all() {
+    let dir = Dir::new();
+    let path = dir.database();
+    let mut rig = Rig::new(&path);
+    rig.event(T0, T0);
+    rig.request(HistoryRequest::DeleteAll { notes: false }, T0 + 1)
+        .unwrap();
+    rig.event(T0 + 1, T0 + 1);
+    rig.service.step(StepInput::NoEvent, T0 + 20);
+    assert_eq!(sample_times(&path, "a"), [1]);
 }

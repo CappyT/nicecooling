@@ -401,6 +401,21 @@ impl HistoryDb {
         Ok(ids)
     }
 
+    /// Empty `samples` and `minutes`, and `notes` when asked. Returns the deleted rows of each
+    /// table. `series` keeps its rows: a second app process holds their ids.
+    pub(super) fn delete_all(&self, with_notes: bool) -> rusqlite::Result<(u64, u64, u64)> {
+        let tx = self.conn.unchecked_transaction()?;
+        let samples = tx.execute("DELETE FROM samples", [])?;
+        let minutes = tx.execute("DELETE FROM minutes", [])?;
+        let notes = if with_notes {
+            tx.execute("DELETE FROM notes", [])?
+        } else {
+            0
+        };
+        tx.commit()?;
+        Ok((samples as u64, minutes as u64, notes as u64))
+    }
+
     /// The unit of a sensor series, `None` for a sensor that was never recorded.
     pub fn series_unit(&self, sensor: &str) -> rusqlite::Result<Option<String>> {
         self.conn
