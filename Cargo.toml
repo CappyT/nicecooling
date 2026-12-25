@@ -59,3 +59,8 @@ resvg = { version = "0.46", default-features = false, features = ["text", "syste
 
 [workspace.lints.cargo]
 unused_dependencies = "allow"
+
+# Full debug symbols make each test binary hundreds of MB. A backtrace still has the file and the
+# line. For a debugger: `CARGO_PROFILE_DEV_DEBUG=full cargo build`.
+[profile.dev]
+debug = "line-tables-only"
