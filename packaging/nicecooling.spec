@@ -5,7 +5,7 @@
 %global debug_package %{nil}
 
 Name:           nicecooling
-Version:        0.2.0~beta.4
+Version:        0.2.0~beta.5
 Release:        1%{?dist}
 Summary:        Fan, pump and Leakshield control for a water-cooled desktop
 License:        GPL-3.0-or-later
@@ -127,6 +127,11 @@ install -d -m 0700 %{buildroot}%{_sharedstatedir}/nicecooling
 %dir %attr(0700,root,root) %{_sharedstatedir}/nicecooling
 
 %changelog
+* Fri Dec 25 2026 NiceCooling <nicecooling@localhost.invalid> - 0.2.0~beta.5-1
+- History: saved Views, Notes, axis limits, line styles, CSV export and chart image
+- History: choose the periods and the recorded sensors, delete a range or everything
+- Do not delete history rows after a jump of the clock
+
 * Fri Dec 25 2026 NiceCooling <nicecooling@localhost.invalid> - 0.2.0~beta.4-1
 - Fit the Dashboards, the dialogs and the Graph editor in a window with a shadow
 - Round window corners

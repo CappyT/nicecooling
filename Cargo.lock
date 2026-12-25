@@ -4207,7 +4207,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nicecooling"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "chrono",
  "futures-util",
@@ -4242,7 +4242,7 @@ dependencies = [
 
 [[package]]
 name = "nicecooling-api"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "roxmltree 0.21.2",
  "serde",
@@ -4251,7 +4251,7 @@ dependencies = [
 
 [[package]]
 name = "nicecooling-core"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "serde",
  "toml 1.2.2+spec-1.1.0",
@@ -4259,14 +4259,14 @@ dependencies = [
 
 [[package]]
 name = "nicecooling-flow"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "gpui-pre",
 ]
 
 [[package]]
 name = "nicecooling-graph"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fastrand",
  "nicecooling-core",
@@ -4276,7 +4276,7 @@ dependencies = [
 
 [[package]]
 name = "nicecooling-hwmon"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "serde",
  "toml 1.2.2+spec-1.1.0",
@@ -4284,7 +4284,7 @@ dependencies = [
 
 [[package]]
 name = "nicecooling-protocol"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "base64 0.22.1",
  "crc",
@@ -4296,7 +4296,7 @@ dependencies = [
 
 [[package]]
 name = "nicecooling-verify"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "nicecooling-api",
  "nicecooling-protocol",
@@ -4307,7 +4307,7 @@ dependencies = [
 
 [[package]]
 name = "nicecoolingd"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "futures-core",
  "futures-util",
